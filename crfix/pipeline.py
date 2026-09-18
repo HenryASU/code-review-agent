@@ -1,0 +1,212 @@
+"""Resolve one review comment: intent -> grounding -> fix (tool loop) -> verify -> retry."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from . import prompts
+from .checks import apply_edits, run_checks
+from .history import HistoryStore
+from .llm import LLM, Tool
+from .models import (
+    CheckResult,
+    FixPlan,
+    Precedent,
+    RepoContext,
+    Resolution,
+    ReviewComment,
+    ReviewerIntent,
+    Verdict,
+)
+from .repomap import RepoIndex
+
+SEARCH_MAX_HITS = 30
+SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox", "build", "dist"}
+
+
+@dataclass
+class Config:
+    """Each stage can be switched off for ablations (see eval/)."""
+
+    use_repo_map: bool = True
+    use_history: bool = True
+    use_intent: bool = True
+    use_judge: bool = True
+    max_attempts: int = 2
+    precedents_k: int = 4
+
+
+class Resolver:
+    def __init__(
+        self,
+        index: RepoIndex,
+        history: HistoryStore | None,
+        llm: LLM,
+        config: Config | None = None,
+        log: Callable[[str], None] | None = None,
+    ):
+        self.index = index
+        self.repo = index.repo
+        self.history = history or HistoryStore()
+        self.llm = llm
+        self.config = config or Config()
+        self.log = log or (lambda _msg: None)
+
+    # -- stages --------------------------------------------------------------
+
+    def retrieve(self, comment: ReviewComment, context: RepoContext) -> list[Precedent]:
+        if not self.config.use_history:
+            return []
+        # Short symbol names only: dotted module paths would match every thread from the same package.
+        query = " ".join([comment.body, *(s.name.rsplit(".", 1)[-1] for s in context.symbols)])
+        return self.history.search(query, file=comment.file, k=self.config.precedents_k)
+
+    def interpret(self, comment: ReviewComment, context: RepoContext, precedents_text: str) -> ReviewerIntent:
+        if not self.config.use_intent:
+            return ReviewerIntent(requested_action="other", directive=comment.body)
+        return self.llm.parse(
+            prompts.INTENT_SYSTEM,
+            prompts.intent_user(comment, context.commented_code, precedents_text),
+            ReviewerIntent,
+        )
+
+    def ground(self, comment: ReviewComment) -> RepoContext:
+        if self.config.use_repo_map:
+            return self.index.context_for(comment.file, comment.line, comment.end_line)
+        return RepoContext(
+            backend="none",
+            commented_code=self.index.read_lines(comment.file, comment.line - 12, (comment.end_line or comment.line) + 12),
+        )
+
+    def tools(self) -> list[Tool]:
+        tools = [
+            Tool(
+                "read_file",
+                "Read a line range of a repository file (1-indexed, inclusive). Output is line-numbered.",
+                {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "start_line": {"type": "integer"},
+                        "end_line": {"type": "integer"},
+                    },
+                    "required": ["path", "start_line", "end_line"],
+                },
+                lambda path, start_line, end_line: self.index.read_lines(path, start_line, min(end_line, start_line + 400)),
+            ),
+            Tool(
+                "search_code",
+                "Regex search across repository source files. Returns up to 30 `file:line: text` hits.",
+                {"type": "object", "properties": {"pattern": {"type": "string"}}, "required": ["pattern"]},
+                self._search_code,
+            ),
+        ]
+        if self.config.use_repo_map:
+            tools += [
+                Tool(
+                    "find_definition",
+                    "Find where a symbol (function, class, method, field; dotted names allowed) is defined, via the repo map.",
+                    {"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]},
+                    lambda symbol: _fmt_locs(self.index.find_definition(symbol)),
+                ),
+                Tool(
+                    "find_references",
+                    "Find usages of a symbol across the repository, via the repo map.",
+                    {"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]},
+                    lambda symbol: _fmt_locs(self.index.find_references(symbol)),
+                ),
+            ]
+        if self.config.use_history and len(self.history):
+            tools.append(
+                Tool(
+                    "search_review_history",
+                    "Search this project's past PR review threads and the changes that resolved them.",
+                    {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+                    lambda query: prompts.format_precedents(self.history.search(query, k=3)),
+                )
+            )
+        return tools
+
+    def _search_code(self, pattern: str) -> str:
+        try:
+            rx = re.compile(pattern)
+        except re.error as e:
+            raise ValueError(f"invalid regex: {e}") from e
+        hits = []
+        for path in sorted(self.repo.rglob("*")):
+            if not path.is_file() or SKIP_DIRS.intersection(path.relative_to(self.repo).parts):
+                continue
+            try:
+                lines = path.read_text().splitlines()
+            except (UnicodeDecodeError, OSError):
+                continue
+            for i, line in enumerate(lines, 1):
+                if rx.search(line):
+                    hits.append(f"{path.relative_to(self.repo)}:{i}: {line.strip()[:200]}")
+                    if len(hits) >= SEARCH_MAX_HITS:
+                        return "\n".join(hits)
+        return "\n".join(hits)
+
+    def judge(self, comment, intent, diff, plan) -> Verdict | None:
+        if not self.config.use_judge:
+            return None
+        return self.llm.parse(prompts.JUDGE_SYSTEM, prompts.judge_user(comment, intent, diff, plan), Verdict)
+
+    # -- orchestration -------------------------------------------------------
+
+    def resolve(self, comment: ReviewComment) -> Resolution:
+        context = self.ground(comment)
+        self.log(f"repo map [{context.backend}]: {len(context.symbols)} symbols, "
+                 f"{len(context.definitions)} defs, {len(context.references)} refs")
+        precedents = self.retrieve(comment, context)
+        precedents_text = prompts.format_precedents(precedents)
+        self.log(f"precedents: {[(p.pr, p.score) for p in precedents]}")
+        intent = self.interpret(comment, context, precedents_text)
+        self.log(f"intent: {intent.requested_action} — {intent.directive}")
+
+        related = {d.file for d in context.definitions}
+        checks: list[CheckResult] = []
+        diff, plan, verdict, feedback = "", None, None, None
+
+        def validate(p: FixPlan) -> str | None:
+            nonlocal checks, diff
+            checks, diff = run_checks(self.repo, comment, intent, p.edits, related)
+            failed = [c for c in checks if not c.passed]
+            return "\n".join(f"- {c.name}: {c.detail}" for c in failed) or None
+
+        attempt = 0
+        for attempt in range(1, self.config.max_attempts + 1):
+            plan = self.llm.run_tools(
+                prompts.FIX_SYSTEM,
+                prompts.fix_user(comment, intent, context, precedents_text, feedback),
+                self.tools(),
+                submit_name="submit_fix_plan",
+                submit_schema=FixPlan,
+                validate=validate,
+                on_event=lambda name, detail: self.log(f"  tool {name}: {detail}"),
+            )
+            verdict = self.judge(comment, intent, diff, plan)
+            if verdict is None or (verdict.addresses_request and verdict.fixes_root_cause and verdict.scope_ok):
+                break
+            feedback = verdict.reasoning
+            self.log(f"judge rejected attempt {attempt}: {feedback}")
+
+        return Resolution(
+            comment=comment, intent=intent, context=context, precedents=precedents,
+            plan=plan, diff=diff, checks=checks, verdict=verdict, attempts=attempt,
+        )
+
+    def apply(self, resolution: Resolution) -> list[str]:
+        if resolution.plan is None:
+            return []
+        files = apply_edits(self.repo, resolution.plan.edits)
+        for name, (_, after) in files.items():
+            (self.repo / name).write_text(after)
+        return list(files)
+
+
+def _fmt_locs(locs) -> str:
+    return "\n".join(f"{l.file}:{l.line}  {l.snippet}" for l in locs)

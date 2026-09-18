@@ -1,0 +1,172 @@
+"""Thin wrapper over the Anthropic SDK: structured calls and a tool loop that ends in a typed submission."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, Callable, TypeVar
+
+import anthropic
+from pydantic import BaseModel, ValidationError
+
+DEFAULT_MODEL = "claude-opus-5"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MAX_TOKENS = 16000
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    input_schema: dict
+    handler: Callable[..., str]
+
+    def spec(self) -> dict:
+        return {"name": self.name, "description": self.description, "input_schema": self.input_schema}
+
+
+def inline_refs(schema: dict) -> dict:
+    """Pydantic emits $defs/$ref; inline them so tool schemas are self-contained."""
+    defs = schema.get("$defs", {})
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return walk(defs[node["$ref"].rsplit("/", 1)[-1]])
+            return {k: walk(v) for k, v in node.items() if k != "$defs"}
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        return node
+
+    return walk(schema)
+
+
+class LLM:
+    def __init__(self, model: str = DEFAULT_MODEL, effort: str = "high", client: anthropic.Anthropic | None = None,
+                 fallbacks: bool = True):
+        self.client = client or anthropic.Anthropic()
+        self.model = model
+        self.effort = effort
+        self.fallbacks = fallbacks
+        self.usage = {"input_tokens": 0, "output_tokens": 0}
+
+    def _common(self) -> dict:
+        kw: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": MAX_TOKENS,
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": self.effort},
+        }
+        if self.fallbacks:
+            kw["betas"] = [FALLBACK_BETA]
+            kw["fallbacks"] = "default"
+        return kw
+
+    def _track(self, response) -> None:
+        if response.stop_reason == "refusal":
+            details = getattr(response, "stop_details", None)
+            raise LLMError(f"model declined the request: {getattr(details, 'explanation', None) or 'refusal'}")
+        self.usage["input_tokens"] += response.usage.input_tokens
+        self.usage["output_tokens"] += response.usage.output_tokens
+
+    def parse(self, system: str, user: str, schema: type[T]) -> T:
+        response = self.client.beta.messages.parse(
+            **self._common(),
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_format=schema,
+        )
+        self._track(response)
+        if response.parsed_output is None:
+            raise LLMError(f"no structured output (stop_reason={response.stop_reason})")
+        return response.parsed_output
+
+    def run_tools(
+        self,
+        system: str,
+        user: str,
+        tools: list[Tool],
+        submit_name: str,
+        submit_schema: type[T],
+        validate: Callable[[T], str | None] | None = None,
+        max_turns: int = 30,
+        on_event: Callable[[str, str], None] | None = None,
+    ) -> T:
+        """Run a tool loop until the model calls `submit_name` with an input that validates.
+
+        `validate` returns an error message to send back to the model (it then revises),
+        or None to accept.
+        """
+        submit = Tool(
+            name=submit_name,
+            description=f"Submit your final answer. Call exactly once, when done. Input must match the {submit_schema.__name__} schema.",
+            input_schema=inline_refs(submit_schema.model_json_schema()),
+            handler=lambda **_: "",
+        )
+        by_name = {t.name: t for t in tools}
+        specs = [t.spec() for t in tools] + [submit.spec()]
+        messages: list[dict] = [{"role": "user", "content": user}]
+        nudges = 0
+
+        for _ in range(max_turns):
+            response = self.client.beta.messages.create(**self._common(), system=system, tools=specs, messages=messages)
+            self._track(response)
+            messages.append({"role": "assistant", "content": response.content})
+
+            calls = [b for b in response.content if b.type == "tool_use"]
+            if not calls:
+                nudges += 1
+                if nudges > 2:
+                    raise LLMError(f"model stopped without calling {submit_name} (stop_reason={response.stop_reason})")
+                messages.append({"role": "user", "content": f"Continue. When you are done, call {submit_name}."})
+                continue
+
+            results = []
+            accepted: T | None = None
+            for call in calls:
+                if call.name == submit_name:
+                    content, is_error = self._check_submission(call.input, submit_schema, validate)
+                    if not is_error:
+                        accepted = submit_schema.model_validate(call.input)
+                    if on_event:
+                        on_event("submit", "accepted" if not is_error else content)
+                else:
+                    content, is_error = self._run_tool(by_name.get(call.name), call.input)
+                    if on_event:
+                        on_event(call.name, json.dumps(call.input)[:200])
+                results.append({"type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": is_error})
+            if accepted is not None:
+                return accepted
+            # All results for one assistant turn go back in a single user message.
+            messages.append({"role": "user", "content": results})
+
+        raise LLMError(f"no accepted {submit_name} after {max_turns} turns")
+
+    @staticmethod
+    def _run_tool(tool: Tool | None, args: Any) -> tuple[str, bool]:
+        if tool is None:
+            return "unknown tool", True
+        if not isinstance(args, dict):
+            return "tool input must be a JSON object", True
+        try:
+            return tool.handler(**args) or "(no results)", False
+        except TypeError as e:
+            return f"bad arguments: {e}", True
+        except (OSError, ValueError, KeyError) as e:
+            return f"{type(e).__name__}: {e}", True
+
+    @staticmethod
+    def _check_submission(args: Any, schema: type[T], validate) -> tuple[str, bool]:
+        try:
+            obj = schema.model_validate(args)
+        except ValidationError as e:
+            return f"Submission does not match schema:\n{e}", True
+        if validate and (problem := validate(obj)):
+            return f"Submission rejected — revise and resubmit:\n{problem}", True
+        return "accepted", False
