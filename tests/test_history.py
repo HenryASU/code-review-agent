@@ -92,3 +92,27 @@ def test_harvester_end_to_end_offline():
     assert thread.discussion == ["ghost: done"] and thread.resolution == "-CharField\n+JSONField"
     assert sum("/commits/c2" in u for u in log) == 1  # fetched once for both threads
     assert any("page=2" in u for u in log)  # pagination followed; PR 8 (unmerged) skipped
+
+
+def test_load_skips_malformed_lines(tmp_path, capsys):
+    path = tmp_path / "h.jsonl"
+    path.write_text('{"pr": 1, "file": "a.py", "comment": "use foo"}\n'
+                    '{"pr": 2, "file": "b.py", "comm\n'       # truncated write
+                    '{"pr": 3, "file": "c.py"}\n'             # missing required field
+                    '{"pr": 4, "file": "d.py", "comment": "use bar"}\n')
+    store = HistoryStore.load(path)
+    assert [r.pr for r in store.records] == [1, 4]
+    err = capsys.readouterr().err
+    assert "skipped 2 malformed" in err and "lines 2, 3" in err
+
+
+def test_save_is_atomic(tmp_path, monkeypatch):
+    path = tmp_path / "h.jsonl"
+    HistoryStore([Precedent(pr=1, file="a.py", comment="keep me")]).save(path)
+    store = HistoryStore([Precedent(pr=2, file="b.py", comment="new")])
+    monkeypatch.setattr("os.replace", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    try:
+        store.save(path)
+    except OSError:
+        pass
+    assert "keep me" in path.read_text() and not list(tmp_path.glob("*.tmp"))

@@ -8,9 +8,13 @@ precedent touched the same file or the same directory — conventions are local.
 from __future__ import annotations
 
 import math
+import os
 import re
+import sys
 from collections import Counter
 from pathlib import Path, PurePosixPath
+
+from pydantic import ValidationError
 
 from ..models import Precedent
 
@@ -51,10 +55,30 @@ class HistoryStore:
         path = Path(path)
         if not path.exists():
             return cls()
-        return cls([Precedent.model_validate_json(line) for line in path.read_text().splitlines() if line.strip()])
+        records, bad = [], []
+        for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                records.append(Precedent.model_validate_json(line))
+            except ValidationError:
+                bad.append(n)
+        if bad:
+            # One hand-edited or truncated line must not take the whole history (and every resolve) down.
+            print(f"crfix: {path}: skipped {len(bad)} malformed line(s): lines {', '.join(map(str, bad[:10]))}"
+                  + (" ..." if len(bad) > 10 else ""), file=sys.stderr)
+        return cls(records)
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text("".join(r.model_dump_json(exclude={"score"}) + "\n" for r in self.records))
+        """Write atomically: an interrupted harvest leaves the previous file intact, not half a line."""
+        path = Path(path)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("".join(r.model_dump_json(exclude={"score"}) + "\n" for r in self.records))
+        try:
+            os.replace(tmp, path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
 
     # -- indexing ------------------------------------------------------------
 

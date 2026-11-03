@@ -65,6 +65,11 @@ Grounding results for all 10 instances are in `results/step4prep_grounding.jsonl
 | H3 | A reply from a deleted GitHub account (`user: null`). | review | `TypeError` aborted the harvest. | **Fixed.** Shown as `ghost`. `test_harvester_end_to_end_offline` |
 | H4 | The same commit probed for several threads. | review | One API call per thread per commit, which burns rate limit. | **Fixed.** Commit files are cached. Covered by the same test. |
 | H5 | A live run against the real GitHub API. | real | Never run before. | **Ran** against `HenryASU/code-review-agent`, the only repository this session's token reaches. Auth, pagination and the merged filter all worked; PR #1 has no review comments, so 0 threads. A run on a repo with real review traffic is still open. |
+| H6 | A history JSONL with one truncated or invalid line (hand-edited, or a harvest killed mid-write). | probe (overwatch) | `HistoryStore.load` raised, so `context`, `resolve` and `eval` all failed on that repo. | **Fixed.** Bad lines are skipped with a warning naming them, and `save` writes atomically. `test_load_skips_malformed_lines`, `test_save_is_atomic` |
+
+## Overwatch log
+
+Each row above marked *probe (overwatch)* came from the recurring QA loop: one new probe per tick, with a test written before the fix.
 
 ## Not done, and why
 
