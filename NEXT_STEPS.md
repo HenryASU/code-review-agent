@@ -1,10 +1,10 @@
 # Next steps
 
-Status and plan as of 2026-11-03. Written so a fresh session — local or cloud — can pick this up without prior context. See `README.md` for how the pipeline works and `CLAUDE.md` for conventions.
+Status and plan as of 2026-11-03 (updated after the first validation session, the same day). Written so a fresh session — local or cloud — can pick this up without prior context. See `README.md` for how the pipeline works and `CLAUDE.md` for conventions.
 
 ## Where this stands in one paragraph
 
-The `crfix` prototype is complete and passes 28 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo.
+The `crfix` prototype is complete and passes 37 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo. Steps 0 and 3 are done. Step 1 is half done: the registry side is confirmed, but the actual pull is still open. Results are in [`validation/README.md`](validation/README.md).
 
 ## What exists, and what is actually verified
 
@@ -15,7 +15,8 @@ The `crfix` prototype is complete and passes 28 offline tests, but **every test 
 | `crfix/history/github.py` — PR harvester | — | Everything; never hit the GitHub API |
 | Intent stage | — | Needs a live model |
 | Fix agent tool loop | Loop logic, against a fake client | Needs a live model |
-| `crfix/checks.py` — deterministic guards | Yes, 8 tests, both failure modes caught | — |
+| `crfix/checks.py` — deterministic guards | Yes, 11 tests: both failure modes, no-change guards, test-run check | `tests_pass` against a real project suite |
+| "No change needed" outcome | Checks + judge prompt wiring, scripted client | The model's actual use of it |
 | Judge stage | Retry wiring only | The judgment itself |
 | `crfix/evaluate.py` — scorer + ablations | Yes, on synthetic diffs | Against real instances |
 
@@ -55,17 +56,26 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 | Claude Code reviews | baseline | **Track B** — the grounding effect |
 | CodeRabbit reviews | **Track A** — the new number | both changes at once |
 
+## Progress log
+
+**2026-11-03, cloud session** ([details](validation/README.md)):
+- **Step 0 done.** 28/28 passed before changes. The entry point for each stage is recorded. No Anthropic credential resolves in the cloud session.
+- **Step 1, registry side done.** Prebuilt images live at `ghcr.io/c-crab-benchmark/<slug>:latest`, where `<slug>` is the instance ID before the `@`, lowercased. Retag each one to `reviewbench/<slug>` for the harness. **182 of 184** Stage-4 manifests resolve anonymously; `PostHog__posthog-7569` and `skypilot-org__skypilot-3017` return 401. All 182 together are about 212 GB compressed (median 0.78 GB each). The pull itself failed in the cloud session, because its egress policy blocks the GHCR blob CDN (`pkg-containers.githubusercontent.com`). That is an environment limit, not a registry problem.
+- **Step 3 done (provisional).** Ten instances were chosen deterministically, about 9.3 GB of images in total. The pinned model is `claude-opus-5` for both resolvers; pass `--model claude-opus-5` to the stock resolver. Re-select if any of the ten fails to pull.
+- **Both crfix gaps closed.** There is now a "no change needed" outcome, and `--test-cmd` runs tests as a check. See "Known gaps" below.
+
 ## Immediate next actions
 
-1. **Decide who provides an Anthropic API credential.** This blocks Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
-2. **Install Docker and run Step 1.** This is the single largest risk. If the prebuilt images do not pull, rebuilding 184 environments is a different project. Worth doing before anything else, and it needs no API key.
-3. Run Steps 0–3. None of them need an API key, and they settle whether the harness works at all.
+1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.
+2. **Decide who provides an Anthropic API credential.** This blocks Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
+3. Run Step 2 (stock harness smoke test) on a machine with Docker and the Claude subscription login.
 4. Decide the four open questions below with the team.
+5. Write the Step 8 adapter that lets crfix stand in for the stock resolver (`agent_resolver.py` / `run_batch_agent_resolution.py`). It is not started; it needs the Step 2 run to confirm the interface.
 
 ## Known gaps in `crfix` itself
 
-- **No "no change needed" outcome.** `FixPlan` always carries edits, so the pipeline cannot conclude that a comment warrants no change. Needed before we can claim anything about reducing comment noise.
-- **No test execution as a check.** Our guards are static; c-CRAB's gate is execution-based. Running the project's own tests on the patched tree is the natural bridge and would make our checks comparable to the benchmark's.
+- ~~No "no change needed" outcome.~~ **Done.** `FixPlan.outcome` is now `"edit"` or `"no_change"`, and `"no_change"` requires a `no_change_reason`. `check_no_change` rejects it when the reviewer explicitly asked for something the file still lacks or still contains, and the judge then judges the conclusion. In eval cases, `"no_change": true` expects an empty diff. It has not run against a live model yet.
+- ~~No test execution as a check.~~ **Done for local runs.** `Config.test_command` (`crfix resolve --test-cmd …`) runs on a scratch copy of the patched repo, inside the loop and only after the static checks pass. It fails only on regressions: a suite that is red before the fix is reported but not enforced. **Still open:** running it inside the c-CRAB image instead of on the host, which the Step 8 adapter would need.
 - **Python only in practice.** The SCIP backend is language-agnostic by design but has only been exercised on hand-written JSON. Not currently blocking, since c-CRAB is effectively Python-only.
 
 ## Open questions for the team
@@ -91,4 +101,4 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest -q          # expect 28 passed
 ```
 
-A cloud session will not have Docker or the Claude credentials file, so Steps 1, 2 and 7 are local-only. Steps 0, 3 and the `crfix` code work anywhere.
+A cloud session has the Docker binaries, and the daemon can be started with `dockerd &`, but the default network policy blocks the GHCR blob CDN, so image pulls fail. The session also has no Claude credentials file. Steps 1, 2 and 7 are therefore local-only, unless the environment's network policy allows `pkg-containers.githubusercontent.com`. In cloud sessions, keep the c-CRAB clone outside the repo and do not run its code there. Read its data files from scripts in `validation/`.

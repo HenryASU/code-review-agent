@@ -1,0 +1,116 @@
+{
+  "eligible": 130,
+  "criteria": "Step 3: choose the 8-10 instance validation subset from c-CRAB Stage 4.\n\nDeterministic, so the choice can be re-derived. Criteria, in order:\n  1. a prebuilt image whose manifest resolved in Step 1 (status 200);\n  2. exactly one reference review comment that is anchored to a .py file, so each\n     instance is one comment -> one fix and maps directly onto crfix's input;\n  3. a small patch under review (fewer changed lines first) and a small image;\n  4. at most one instance per repository, for spread.",
+  "instances": [
+    {
+      "instance_id": "sympy__sympy-19913@d466e06",
+      "repo": "sympy/sympy",
+      "patch_changed_lines": 3,
+      "image": "ghcr.io/c-crab-benchmark/sympy__sympy-19913:latest",
+      "image_compressed_mb": 626.9,
+      "difficulty": "low",
+      "comment_path": "sympy/printing/tests/test_pycode.py",
+      "comment_line": 79,
+      "comment_text": "@user1:\n```suggestion\r\n    assert p.doprint(loggamma(x)) == 'mpmath.loggamma(x)'\r\n```"
+    },
+    {
+      "instance_id": "ManimCommunity__manim-509@1cbc24f",
+      "repo": "ManimCommunity/manim",
+      "patch_changed_lines": 3,
+      "image": "ghcr.io/c-crab-benchmark/manimcommunity__manim-509:latest",
+      "image_compressed_mb": 648.3,
+      "difficulty": "low",
+      "comment_path": "manim/mobject/value_tracker.py",
+      "comment_line": 61,
+      "comment_text": "@user1:\nI like this approach, but it creates a new instance of `ValueTracker` instead of mutating the existing one. This has two problems:\r\n- references to the old object won't see the change\r\n- it's inefficient to create a new object\r\n\r\nIt might be better to instead use the `increment_value` method, and then return `self`. \n\n@author:\nThanks for the review! That is exactly what I was trying to figure out (not creating a new `ValueTracker`). Fixed in the next commit."
+    },
+    {
+      "instance_id": "ansible__ansible-59946@fbe8544",
+      "repo": "ansible/ansible",
+      "patch_changed_lines": 4,
+      "image": "ghcr.io/c-crab-benchmark/ansible__ansible-59946:latest",
+      "image_compressed_mb": 705.7,
+      "difficulty": "low",
+      "comment_path": "lib/ansible/utils/display.py",
+      "comment_line": 113,
+      "comment_text": "@user1:\nshouldn't we keep the previous check also (make it an `and`) to avoid `None` values instead of list or list of empty items?\n\n@author:\nProbably\n\n@author:\nDone."
+    },
+    {
+      "instance_id": "networkx__networkx-7159@7e65b7d",
+      "repo": "networkx/networkx",
+      "patch_changed_lines": 4,
+      "image": "ghcr.io/c-crab-benchmark/networkx__networkx-7159:latest",
+      "image_compressed_mb": 767.8,
+      "difficulty": "low",
+      "comment_path": "networkx/readwrite/tests/test_gml.py",
+      "comment_line": 558,
+      "comment_text": "@user1:\nI'm not too sure what is even being tested here?\r\n\r\n``` python\r\n>>> gml = \"graph [edge [ source wow target wow ] node [ id wow label lol ]]\"\r\n>>> nx.parse_gml(gml)._adj\r\n{'lol': {'lol': {}}}\r\n>>>  gml = \"graph [edge [ source wow target wow ] node [ id wow label \u4200 ]]\"\r\n>>> nx.parse_gml(gml)._adj\r\n...\r\n...\r\nNetworkXError: cannot tokenize \u4200 ]] at (1, 59)\r\n```\r\n\r\nWhy can't a unicode character just be tokenised like a string? The GML parser doesn't seem right here?\r\n\r\nThis was added in https://github.com/networkx/networkx/pull/3603/\n\n@author:\n> Why can't a unicode character just be tokenised like a string? The GML parser doesn't seem right here?\r\n\r\nI don't know - maybe gml only supports a limited unicode character range (or ascii only)?\r\n\r\nFWIW there's a slightly more informative chained exception with the following:\r\n\r\n```python\r\n# Taken directly from the updated test:\r\n>>> gml = \"graph [edge [ source u'u\\\\4200' target u'u\\\\4200' ] node [ id u'u\\\\4200' label b ] ]\"\r\nTraceback (most recent call last)\r\n   ...\r\nNetworkXError: cannot tokenize 'u\\4200' target u'u\\4200' ] node [ id u'u\\4200' label b ] ] at (1, 23)\r\n\r\nDuring handling of the above exception, another exception occurred:\r\n\r\nTraceback (most recent call last)\r\n   ...\r\nNetworkXError: expected an int, float, string, '[' or string convertible ASCII value for node id or label, found 'u' at (1, 22)\r\n```\n\n@user2:\nThe link on our docs (which is a webarchive link) has a link to [a technical report pdf](https://web.archive.org/web/20190303094704/http://www.fim.uni-passau.de/fileadmin/files/lehrstuhl/brandenburg/projekte/gml/gml-technical-report.pdf) whcih on page two says:\r\n\r\n> Further reglementations are a maximum line length and a maximum key size of 254 characters (this is necessary since some operating systems and editors do not handle longer lines), and the use of 7-bit ASCII characters only. Any other characters are coded in the ISO 8859-1 character set, and have the form &name;. Especially, the characters \" and & within strings must be coded this way to avoid ambiguity. The ISO 8859-1 ist also used by HTML, which is the most common format for distributing data on the world wide web.\r\n\r\nSo if we want unicode, I think the preferred option is to store it in ASCII form by converting it to [ISO 8859-1](https://en.wikipedia.org/wiki/ISO/IEC_8859-1) which is a pretty restricted set of characters compared to unicode.  If we want to store unicode more generally, we can break the GML minimal standard by writing and reading some other thing. Our [current parser](https://github.com/networkx/networkx/blob/1c2fa4b9372df1a1428444d89fe6a72359e1a2cb/networkx/readwrite/gml.py#L312) doesn't seem to handle unicode explicitly.  \r\n\r\nSo then... what is this test doing?  I think it is trying to test that we are using a string with a unicode character **not** represented properly.\r\n\r\nI propose that we make this:  `  ...  '\\u4200'` as that is IIC a standard python way to represent the unicode character with code 4200. Does this make any sense? I am way out of my wheelhouse here. :}\n\n@user1:\n> I propose that we make this:   ...  '\\u4200' as that is IIC a standard python way to represent the unicode character with code 4200. Does this make any sense? I am way out of my wheelhouse here. :}\r\n\r\nYes I think that's sounds good for now. I guess the first priority here is to fix the syntaxwarning.\n\n@author:\n> I propose that we make this:   ...  '\\u4200' as that is IIC a standard python way to represent the unicode character with code 4200. Does this make any sense? I am way out of my wheelhouse here. :}\r\n\r\nThe test is an `assert_parse_error` test, i.e. checking that the nx gml parser *fails* to read the line correctly... Funnily enough all three proposals (`u\\4200`, `u\\\\4200` and `\\u4200`) pass the test :upside_down_face: . So there likely is a deeper issue with the gml parser tokenization - but for the purposes of fixing the syntax warning, I switched to `\\u4200` in e5e528c\n\n@user2:\nThe GML technical doc explicitly says it does NOT support unicode (must be converted to html style 8859-1 chars like &amp).  So I think we want to put in valid unicode and check that it doesn't work.\r\n\r\nDo we need the `u` in front of the single quotes?  I think we should probs remove them too (?? python2 historical cruft??).\n\n@author:\n>  So I think we want to put in valid unicode and check that it doesn't work.\r\n\r\nSounds good - as of e5e528c the `\\u4200` values are valid unicode characters!\r\n\r\n> Do we need the u in front of the single quotes? I think we should probs remove them too (?? python2 historical cruft??).\r\n\r\nNope, those are no longer necessary either - removed in 62887bd"
+    },
+    {
+      "instance_id": "netbox-community__netbox-10171@249b8b0",
+      "repo": "netbox-community/netbox",
+      "patch_changed_lines": 6,
+      "image": "ghcr.io/c-crab-benchmark/netbox-community__netbox-10171:latest",
+      "image_compressed_mb": 628.8,
+      "difficulty": "medium",
+      "comment_path": "netbox/extras/tables/tables.py",
+      "comment_line": 196,
+      "comment_text": "@user1:\nHere we want to override the column's default accessor (the instance's `object_repr` attribute) with `changed_object`, to ensure that it gets picked up by the table for prefetching.\r\n\r\n```suggestion\r\n        accessor=tables.A('changed_object'),\r\n```"
+    },
+    {
+      "instance_id": "pytorch__vision-4457@231054c",
+      "repo": "pytorch/vision",
+      "patch_changed_lines": 6,
+      "image": "ghcr.io/c-crab-benchmark/pytorch__vision-4457:latest",
+      "image_compressed_mb": 2035.8,
+      "difficulty": "low",
+      "comment_path": "torchvision/transforms/autoaugment.py",
+      "comment_line": 337,
+      "comment_text": "@user1:\n```suggestion\r\n    If img is PIL Image, it is expected to be in mode \"RGB\".\r\n```\n\n@author:\nHi @user1 ,\r\n\r\nThe below snippet still works when I pass a pillow image with the mode is `'L'`. This definition of \"work\" here is that it does not raise the above issue. I've also checked some of the results and see that they are all good. If then, does it come from the tensor transformation side?\r\n\r\n```python\r\nfrom PIL import Image\r\nfrom pathlib import Path\r\nimport torch\r\nimport torchvision\r\nfrom torchvision import transforms\r\n\r\nimage_path = 'n02100877_4699.jpg'\r\nraw_image = Image.open(image_path).convert('L')  # try with 'L', 'RGB\r\nprint(image.size, image.mode) \r\ntf = transforms.AutoAugment(transforms.autoaugment.AutoAugmentPolicy.CIFAR10)\r\nfor seed in range(0, 2000):\r\n    torch.manual_seed(seed)\r\n    image = tf(raw_image)\r\n    image.save(out_dir / f\"{seed}.png\", 'png')\r\n```\n\n@author:\nHere is the already setup colab notebook that you could manually check yourself: https://colab.research.google.com/drive/1WtlOAASAGJA927oeFECN2YSFAhlMJ6j2?usp=sharing\n\n@user1:\nHmm, thanks for investigating. It seems that PIL supports the colour operators even when the image is grayscale. \r\n\r\nI think we have a few options:\r\n1. Update the documentation for Tensors only since PIL supports `L`\r\n2. Update the documentation for both to avoid confusing people\r\n3. Update the implementations of colour transforms of TorchVision that don't support Grayscale images to align them with PIL.\r\n\r\nI think option 3 is worth exploring but it will take longer and needs to happen carefully. So I would be in favour of doing 1 or 2 in this PR and follow up on 3 on a separate one. I don't have strong opinion over how we go, so let me know what you prefer.\n\n@author:\nYeah, I think that this PR is just for updating the documentation only to keep it relates to the original issue. Furthermore, since we have already declared some policies such as ImageNet, CIFAR10 that their input is not a grayscale image. Thus, changing to support grayscale images would have some conflicts with the policy definitions as well that we might have further discussion in another thread.\r\n\r\nIn conclusion, in this PR, I would change the document so that this transformation only supports RGB for now."
+    },
+    {
+      "instance_id": "pandas-dev__pandas-23480@ab05b87",
+      "repo": "pandas-dev/pandas",
+      "patch_changed_lines": 7,
+      "image": "ghcr.io/c-crab-benchmark/pandas-dev__pandas-23480:latest",
+      "image_compressed_mb": 940.6,
+      "difficulty": "low",
+      "comment_path": "pandas/tests/test_multilevel.py",
+      "comment_line": 225,
+      "comment_text": "@user1:\nmove in pandas/tests/series where reindex tests are"
+    },
+    {
+      "instance_id": "mlflow__mlflow-1658@3f53b0b",
+      "repo": "mlflow/mlflow",
+      "patch_changed_lines": 8,
+      "image": "ghcr.io/c-crab-benchmark/mlflow__mlflow-1658:latest",
+      "image_compressed_mb": 1818.8,
+      "difficulty": "medium",
+      "comment_path": "mlflow/store/local_artifact_repo.py",
+      "comment_line": 75,
+      "comment_text": "@author:\nThe spark UDF test (`pytest tests/pyfunc/test_spark.py::test_spark_udf --large`) was failing due to leaked mlruns directory from another test run (we should fix that separately), see [this travis log](https://travis-ci.org/mlflow/mlflow/jobs/562924587). The failure revealed that we currently have a bug/edge case in how we handle downloading artifacts from empty directories (in ArtifactRepository.download_artifacts, we assume that an empty result from list_artifacts implies that an artifact path is a file, but it could actually be an empty directory, e.g. the `mlruns` directory in the above failure). I changed this code to get the test to pass on the PR, but this is probably not the right solution (will think about this more tomorrow)\n\n@user1:\nI don't understand why do you want to add the list_dir to the result. Can you elaborate on what caused the error and how does this fixes it? From looking at it briefly I don't think the list_dir should be returned. If anything, I don't understand why list artifacts pointing to a file does not return the file itself. \n\n@author:\nYeah agreed, adding `list_dir` is just a hack to get the tests to pass against the file-based artifact repo, because it allows us to distinguish between listing an empty directory & a file.\r\n\r\nAgree that it'd make sense for list_artifacts pointing a file to return the file itself (similar to how `ls` behaves), but that's a broader change that requires modifications across the different artifact repository implementations, so I just worked around this for now by removing the problematic empty `mlruns` directory in the `projects` tests that create it."
+    },
+    {
+      "instance_id": "python-telegram-bot__python-telegram-bot-3514@d5c0a5c",
+      "repo": "python-telegram-bot/python-telegram-bot",
+      "patch_changed_lines": 11,
+      "image": "ghcr.io/c-crab-benchmark/python-telegram-bot__python-telegram-bot-3514:latest",
+      "image_compressed_mb": 440.9,
+      "difficulty": "medium",
+      "comment_path": "telegram/_utils/markup.py",
+      "comment_line": 44,
+      "comment_text": "@user1:\nAt this point we haven't yet established that the rows are sequences as well. `check_keyboard_type([1])` would raise an exception with this addition IISC \u2026"
+    },
+    {
+      "instance_id": "numpy__numpy-12123@1c2abd3",
+      "repo": "numpy/numpy",
+      "patch_changed_lines": 13,
+      "image": "ghcr.io/c-crab-benchmark/numpy__numpy-12123:latest",
+      "image_compressed_mb": 679.0,
+      "difficulty": "low",
+      "comment_path": "numpy/lib/type_check.py",
+      "comment_line": 496,
+      "comment_text": "@user1:\nI think we are headed toward using the version deprecated rather than the version in which we intend to remove it. The latter may change, the first is fixed and helps folks downstream know how to set up version dependent workarounds.\n\n@author:\nThanks for fixing"
+    }
+  ]
+}

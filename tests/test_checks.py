@@ -1,5 +1,5 @@
-from crfix.checks import run_checks
-from crfix.models import Edit, ReviewComment, ReviewerIntent
+from crfix.checks import check_no_change, regression_check, run_checks, run_tests
+from crfix.models import Edit, FixPlan, ReviewComment, ReviewerIntent
 
 SHOP_COMMENT = ReviewComment(file="shop/models.py", line=16, body="payloads get cut off")
 TRIG_COMMENT = ReviewComment(file="physics/kinematics.py", line=9, body="Use trigsimp() instead of simplify()")
@@ -64,3 +64,46 @@ def test_far_away_edit_is_not_local(physics):
     results, _ = run_checks(physics, far, TRIG_INTENT,
                             [Edit(file="physics/kinematics.py", old="    return simplify(expr)", new="    return trigsimp(expr)")])
     assert "addresses_commented_code" in _failed(results)
+
+
+# -- no-change outcome -------------------------------------------------------
+
+def _no_change(reason="already handled", edits=()):
+    return FixPlan(outcome="no_change", no_change_reason=reason, restated_request="-", root_cause="-",
+                   why_not_symptom_fix="-", edits=list(edits))
+
+
+def test_no_change_needs_reason_and_no_edits(physics):
+    question = ReviewerIntent(requested_action="question", directive="why simplify?")
+    assert _failed(check_no_change(physics, TRIG_COMMENT, question, _no_change())) == set()
+    stray = Edit(file="physics/kinematics.py", old="    return simplify(expr)", new="    return trigsimp(expr)")
+    assert _failed(check_no_change(physics, TRIG_COMMENT, question, _no_change(reason=" ", edits=[stray]))) == {
+        "no_change_explained", "no_change_has_no_edits"}
+
+
+def test_no_change_cannot_skip_an_explicit_request(physics):
+    # The reviewer asked for trigsimp instead of simplify; the file still has simplify and no trigsimp.
+    failed = _failed(check_no_change(physics, TRIG_COMMENT, TRIG_INTENT, _no_change()))
+    assert failed == {"no_change_but_missing:trigsimp", "no_change_but_present:simplify"}
+
+
+# -- test execution ----------------------------------------------------------
+
+
+def test_run_tests_uses_scratch_copy(physics):
+    target = "physics/kinematics.py"
+    before = (physics / target).read_text()
+    patched = {target: (before, before.replace("simplify(expr)", "trigsimp(expr)"))}
+    cmd = f"grep -q 'trigsimp(expr)' {target}"
+    assert run_tests(physics, patched, cmd, timeout=30) == (True, "")
+    assert run_tests(physics, {}, cmd, timeout=30)[0] is False
+    assert (physics / target).read_text() == before  # the real tree is untouched
+    assert run_tests(physics, {}, "sleep 5", timeout=1) == (False, "timed out after 1s")
+
+
+def test_regression_check():
+    assert regression_check(True, (True, ""), "t").passed
+    red = regression_check(True, (False, "1 failed"), "t")
+    assert not red.passed and "1 failed" in red.detail
+    already_red = regression_check(False, (False, "1 failed"), "t")
+    assert already_red.passed and "already fails" in already_red.detail

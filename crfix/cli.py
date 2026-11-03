@@ -70,7 +70,8 @@ def cmd_resolve(args) -> int:
 
     _, index, history = _load(args)
     config = Config(use_history=not args.no_history, use_repo_map=not args.no_repo_map,
-                    use_judge=not args.no_judge, max_attempts=args.attempts)
+                    use_judge=not args.no_judge, max_attempts=args.attempts,
+                    test_command=args.test_cmd, test_timeout=args.test_timeout)
     llm = LLM(model=args.model, effort=args.effort)
     resolver = Resolver(index, history, llm, config, log=lambda m: print(f"[crfix] {m}", file=sys.stderr))
     res = resolver.resolve(_comment(args))
@@ -80,7 +81,9 @@ def cmd_resolve(args) -> int:
     else:
         plan = res.plan
         print(f"Request     : {res.intent.directive}")
-        if plan:
+        if res.no_change:
+            print(f"Outcome     : no change needed — {plan.no_change_reason}")
+        elif plan:
             print(f"Root cause  : {plan.root_cause}")
             print(f"Not the fix : {plan.why_not_symptom_fix}")
             for ev in plan.evidence:
@@ -91,7 +94,7 @@ def cmd_resolve(args) -> int:
             v = res.verdict
             print(f"Judge       : request={v.addresses_request} root_cause={v.fixes_root_cause} scope={v.scope_ok}")
         print()
-        print(res.diff or "(no diff)")
+        print(res.diff or ("(no change needed)" if res.no_change else "(no diff)"))
         if plan and plan.follow_ups:
             print("Follow-ups:\n" + "\n".join(f"  - {f}" for f in plan.follow_ups))
     print(f"[crfix] tokens: {llm.usage}", file=sys.stderr)
@@ -100,7 +103,8 @@ def cmd_resolve(args) -> int:
         if not res.accepted:
             print("[crfix] not applying: fix did not pass checks", file=sys.stderr)
             return 2
-        print(f"[crfix] wrote {', '.join(resolver.apply(res))}", file=sys.stderr)
+        written = resolver.apply(res)
+        print(f"[crfix] wrote {', '.join(written)}" if written else "[crfix] nothing to write", file=sys.stderr)
     return 0 if res.accepted else 2
 
 
@@ -146,6 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-repo-map", action="store_true")
     p.add_argument("--no-judge", action="store_true")
     p.add_argument("--attempts", type=int, default=2)
+    p.add_argument("--test-cmd", help="shell command run on a scratch copy of the patched repo; "
+                   "a regression is fed back to the fix agent (e.g. 'pytest -x -q tests')")
+    p.add_argument("--test-timeout", type=int, default=900, help="seconds per test run")
     p.add_argument("--model", default="claude-opus-5")
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.set_defaults(fn=cmd_resolve)

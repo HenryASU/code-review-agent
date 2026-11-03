@@ -49,6 +49,11 @@ check how callers use them, and check whether a past thread shows the project's 
 comment. Keep the change as small as the request allows; if the request implies changes you cannot make here \
 (a data migration, callers in other services), list them in follow_ups.
 
+Not every comment warrants an edit. If, after reading the code, the right resolution is to change nothing — \
+the reviewer asked a question the code already answers, the request is already satisfied, or the suggestion \
+would be wrong here — submit outcome "no_change" with no edits and say why in no_change_reason. Do not use \
+it to avoid a change the reviewer explicitly asked for.
+
 Edits are exact search/replace: `old` must be copied verbatim from the file and occur exactly once — include \
 enough surrounding lines to make it unique. Read the file region before editing it."""
 
@@ -102,10 +107,27 @@ Judge three things independently:
 - addresses_request: does the diff make the change you asked for (not a different change nearby)?
 - fixes_root_cause: does it remove the underlying cause, rather than masking the symptom?
 - scope_ok: does it avoid unrequested changes beyond what the fix needs?
+If the author concluded that no code change is needed, judge that conclusion instead: addresses_request and \
+fixes_root_cause hold only if the comment genuinely needs no change and the author's reason is correct; an \
+unmet request answered with "no change" fails both.
 Be strict: a fix that looks productive but changes something else fails addresses_request."""
 
 
 def judge_user(comment, intent, diff: str, plan) -> str:
+    if plan.outcome == "no_change":
+        proposal = f"""<author_explanation>
+The author concluded that this comment needs no code change.
+Reason: {plan.no_change_reason}
+</author_explanation>"""
+    else:
+        proposal = f"""<author_explanation>
+Root cause: {plan.root_cause}
+Why not the shallow fix: {plan.why_not_symptom_fix}
+</author_explanation>
+
+<diff>
+{diff}
+</diff>"""
     return f"""\
 <review_comment file="{comment.file}" line="{comment.line}">
 {comment.body}
@@ -115,14 +137,7 @@ def judge_user(comment, intent, diff: str, plan) -> str:
 {intent.model_dump_json(indent=2)}
 </reviewer_intent>
 
-<author_explanation>
-Root cause: {plan.root_cause}
-Why not the shallow fix: {plan.why_not_symptom_fix}
-</author_explanation>
-
-<diff>
-{diff}
-</diff>"""
+{proposal}"""
 
 
 def format_precedents(precedents) -> str:

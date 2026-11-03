@@ -4,6 +4,7 @@ Each case pins one failure mode. Scoring is deterministic over the produced diff
   symptom_patch  — only numeric constants changed
   intent_drift   — the requested change is missing, or unrequested code was touched
   resolved       — neither, and the requested change is present
+A case with `"no_change": true` expects an empty diff: any edit counts as intent drift.
 Runs every case under several pipeline variants so the contribution of each
 grounding source (repo map, history, intent stage, judge) can be measured.
 """
@@ -60,6 +61,10 @@ def score(expect: dict, diff: str) -> Score:
     added, removed = diff_lines(diff)
     a, r = "\n".join(added), "\n".join(removed)
     notes = []
+    if expect.get("no_change"):
+        if diff.strip():
+            return Score(False, False, True, False, ["edited when no change was warranted"])
+        return Score(True, False, False, False, ["no change, as expected"])
     if not diff.strip():
         return Score(False, False, True, False, ["empty diff"])
 
