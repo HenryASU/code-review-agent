@@ -40,6 +40,7 @@ class HistoryStore:
         self._docs: list[Counter] = []
         self._df: Counter = Counter()
         self._avgdl = 0.0
+        self._keys: set[tuple[str, str, str]] = set()
         for r in records or []:
             self.add(r)
 
@@ -62,12 +63,19 @@ class HistoryStore:
         # The path is matched by the file/directory boost in `search`, not lexically.
         return " ".join([r.comment, *r.discussion, r.resolution or ""])
 
-    def add(self, r: Precedent) -> None:
+    def add(self, r: Precedent) -> bool:
+        """Index `r` unless the same thread (pr, file, comment) is already stored. Returns whether it was added,
+        so re-running `crfix harvest` into the same file does not double every thread and skew BM25."""
+        key = (str(r.pr), r.file, r.comment)
+        if key in self._keys:
+            return False
+        self._keys.add(key)
         tf = Counter(tokenize(self._text(r)))
         self.records.append(r)
         self._docs.append(tf)
         self._df.update(tf.keys())
         self._avgdl = sum(sum(d.values()) for d in self._docs) / len(self._docs)
+        return True
 
     def __len__(self) -> int:
         return len(self.records)

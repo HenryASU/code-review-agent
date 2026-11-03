@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .history import HistoryStore
-from .llm import LLM, LLMError
+from .llm import LLM
 from .models import ReviewComment
 from .pipeline import Config, Resolver
 from .repomap import open_index
@@ -32,6 +32,7 @@ VARIANTS: dict[str, Config] = {
 }
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 @dataclass
@@ -44,17 +45,38 @@ class Score:
 
 
 def diff_lines(diff: str) -> tuple[list[str], list[str]]:
+    """Added and removed lines of a unified diff.
+
+    Hunk bodies are read by the line counts in their `@@` headers, so a removed line whose text starts
+    with `--` (SQL comments, Markdown rules) is not mistaken for a `---` file header.
+    """
     added, removed = [], []
+    old_left = new_left = 0
     for line in diff.splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            added.append(line[1:])
-        elif line.startswith("-") and not line.startswith("---"):
+        if old_left <= 0 and new_left <= 0:
+            if m := _HUNK.match(line):
+                old_left, new_left = int(m.group(1) or 1), int(m.group(2) or 1)
+            continue
+        if line.startswith("\\"):  # "\ No newline at end of file"
+            continue
+        if line.startswith("-"):
             removed.append(line[1:])
+            old_left -= 1
+        elif line.startswith("+"):
+            added.append(line[1:])
+            new_left -= 1
+        else:
+            old_left -= 1
+            new_left -= 1
     return added, removed
 
 
+def _count(ident: str, text: str) -> int:
+    return len(re.findall(rf"(?<![\w]){re.escape(ident)}(?!\w)", text))
+
+
 def _has(ident: str, text: str) -> bool:
-    return re.search(rf"(?<![\w]){re.escape(ident)}(?!\w)", text) is not None
+    return _count(ident, text) > 0
 
 
 def score(expect: dict, diff: str) -> Score:
@@ -78,16 +100,19 @@ def score(expect: dict, diff: str) -> Score:
         drift = True
         notes.append(f"none of {wanted} added")
     for ident in expect.get("removed_all") or []:
-        if len(re.findall(rf"(?<![\w]){re.escape(ident)}(?!\w)", r)) <= len(re.findall(rf"(?<![\w]){re.escape(ident)}(?!\w)", a)):
+        if _count(ident, r) <= _count(ident, a):
             drift = True
             notes.append(f"`{ident}` not removed")
     for ident in expect.get("forbid_changed") or []:
-        if _has(ident, a) or _has(ident, r):
+        # Count, not presence: rewriting `from m import Float, simplify` to import trigsimp carries
+        # `Float` through unchanged, and that is not touching it.
+        if _count(ident, r) != _count(ident, a):
             drift = True
             notes.append(f"touched unrequested `{ident}`")
 
-    preferred = bool(expect.get("preferred")) and _has(expect["preferred"], a)
-    return Score(not symptom and not drift, symptom, drift, preferred, notes)
+    resolved = not symptom and not drift
+    preferred = resolved and bool(expect.get("preferred")) and _has(expect["preferred"], a)
+    return Score(resolved, symptom, drift, preferred, notes)
 
 
 def run_eval(cases_path: Path, variants: list[str], llm: LLM, log=print) -> list[dict]:
@@ -108,9 +133,9 @@ def run_eval(cases_path: Path, variants: list[str], llm: LLM, log=print) -> list
                     s = score(case["expect"], res.diff)
                     row.update(resolved=s.resolved, symptom_patch=s.symptom_patch, intent_drift=s.intent_drift,
                                preferred=s.preferred, notes=s.notes, attempts=res.attempts, diff=res.diff)
-                except LLMError as e:
+                except Exception as e:  # one broken case must not abort the whole ablation run
                     row.update(resolved=False, symptom_patch=False, intent_drift=False, preferred=False,
-                               notes=[f"error: {e}"], attempts=0, diff="")
+                               notes=[f"error: {type(e).__name__}: {e}"], attempts=0, diff="")
                 log(f"{case['id']:<28} {name:<12} resolved={row['resolved']!s:<5} "
                     f"symptom={row['symptom_patch']!s:<5} drift={row['intent_drift']!s:<5} {'; '.join(row['notes'])}")
                 rows.append(row)
