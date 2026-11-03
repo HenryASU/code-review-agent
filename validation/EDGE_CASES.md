@@ -26,6 +26,7 @@ R7 was first fixed only in `read_lines`. Its test caught the strict UTF-8 reads 
 | R6 | Attributes set dynamically (`C.ANSIBLE_COW_WHITELIST`, from ansible's generated constants). | real | Jedi resolves it as a local name. | **Open.** This is a static-analysis limit. SCIP would not do better. |
 | R7 | A non-UTF-8 byte in the commented file. | probe | `UnicodeDecodeError` from `read_lines` crashed grounding. | **Fixed.** The file is read with `errors="replace"`. |
 | R8 | The commented file does not exist at the given path. | review | Raw `FileNotFoundError` traceback. | **Fixed (UX).** The CLI prints `crfix: file not found: …` and exits 1. `test_missing_file_is_a_message_not_a_traceback` |
+| R9 | Jedi returns several `goto` targets, and possibly references and search hits, in an order that changes between runs (numpy-12123: two `stacklevel` targets swapped in 1 of 3 runs). | real (reproducibility re-run, `ideas-free.md` C) | The same input gave a different prompt, and the `MAX_LOCATIONS` cut could keep different locations, which undermines the like-for-like 2×2 comparison. | **Fixed.** Results are sorted by location before use. `test_jedi_result_order_is_deterministic`; 3 fresh subset runs gave identical output |
 
 Grounding results for all 10 instances are in `results/step4prep_grounding.jsonl`. Nine of the ten produce symbols; the exception is the docstring case R5. All 10 comment anchors were placed exactly: c-CRAB's `original_line` matched the diff hunk's last line at the reviewed commit in every case.
 

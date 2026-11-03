@@ -43,7 +43,7 @@ class JediIndex(RepoIndex):
         for name in script.get_names(all_scopes=True, definitions=True, references=True):
             if name.line is None or not (start <= name.line <= end):
                 continue
-            targets = _safe(lambda: script.goto(name.line, name.column, follow_imports=True), None) or [name]
+            targets = _ordered(_safe(lambda: script.goto(name.line, name.column, follow_imports=True), None) or [name])
             for target in targets:
                 rel = self._rel(target.module_path) or file
                 key = (target.name, rel, target.line or 0)
@@ -64,7 +64,7 @@ class JediIndex(RepoIndex):
 
     def _search(self, name: str):
         short = name.rsplit(".", 1)[-1]
-        hits = _safe(lambda: list(self.project.search(short, all_scopes=True)), [])
+        hits = _ordered(_safe(lambda: list(self.project.search(short, all_scopes=True)), []))
         if "." in name:
             exact = [h for h in hits if (h.full_name or "").endswith(name)]
             hits = exact or hits
@@ -81,7 +81,7 @@ class JediIndex(RepoIndex):
             if rel is None or rel == EXTERNAL:
                 continue
             script = self._script(rel)
-            refs = _safe(lambda: script.get_references(definition.line, definition.column, scope="project"), [])
+            refs = _ordered(_safe(lambda: script.get_references(definition.line, definition.column, scope="project"), []))
             for ref in refs:
                 # Keep assignments elsewhere (`obj.attr = ...` is a "definition" to Jedi); drop only the declaration itself.
                 if ref.module_path == definition.module_path and ref.line == definition.line:
@@ -96,6 +96,13 @@ def source_roots(repo: Path) -> list[str]:
     so `import ansible` resolves into the repo and names read `ansible.x`, not `lib.ansible.x`."""
     return [str(repo / d) for d in ("src", "lib")
             if (repo / d).is_dir() and any((repo / d).glob("*/__init__.py"))]
+
+
+def _ordered(names):
+    """Jedi returns some results (several `goto` targets, project search hits) in an order that changes
+    between runs. Sort by location so the same input gives the same prompt, and so the MAX_LOCATIONS
+    cut keeps the same locations every time."""
+    return sorted(names, key=lambda n: (str(n.module_path or ""), n.line or 0, n.column or 0, n.name or ""))
 
 
 def _safe(fn, default):

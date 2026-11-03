@@ -143,3 +143,15 @@ def test_non_utf8_commented_file_still_grounds(physics):
     (physics / "physics/latin1.py").write_bytes(b"from physics.cas import simplify\nname = 'caf\xe9'\n")
     ctx = JediIndex(physics).context_for("physics/latin1.py", 2)
     assert "name = 'caf" in ctx.commented_code
+
+
+def test_jedi_result_order_is_deterministic(shop, monkeypatch):
+    """Jedi's own order for multi-target goto / references varies between runs (seen on numpy-12123);
+    crfix must not pass that through to the prompt or to the MAX_LOCATIONS cut."""
+    import jedi
+
+    normal = JediIndex(shop).context_for("shop/models.py", 16)
+    for attr in ("goto", "get_references"):
+        real = getattr(jedi.Script, attr)
+        monkeypatch.setattr(jedi.Script, attr, lambda self, *a, _real=real, **kw: list(reversed(_real(self, *a, **kw))))
+    assert JediIndex(shop).context_for("shop/models.py", 16) == normal
