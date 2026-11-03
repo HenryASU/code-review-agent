@@ -110,9 +110,23 @@ class Edit(BaseModel):
     new: str
 
 
+FixOutcome = Literal[
+    "edit",       # the comment warrants a code change; `edits` carries it
+    "no_change",  # the comment warrants no code change; `no_change_reason` says why and `edits` is empty
+]
+
+
 class FixPlan(BaseModel):
     """The agent's final answer."""
 
+    outcome: FixOutcome = Field(
+        default="edit",
+        description="'edit' to change code, or 'no_change' when the comment needs no code change "
+        "(a question the code already answers, a request already satisfied, a suggestion that would be wrong here).",
+    )
+    no_change_reason: str | None = Field(
+        default=None, description="Required when outcome is 'no_change': why no edit is the right resolution."
+    )
     restated_request: str = Field(description="What the reviewer asked for, restated.")
     root_cause: str = Field(description="The underlying cause the fix addresses.")
     why_not_symptom_fix: str = Field(
@@ -121,7 +135,7 @@ class FixPlan(BaseModel):
     evidence: list[str] = Field(
         default_factory=list, description="Repo-map facts or precedents that support this diagnosis."
     )
-    edits: list[Edit]
+    edits: list[Edit] = Field(default_factory=list, description="Must be empty when outcome is 'no_change'.")
     follow_ups: list[str] = Field(
         default_factory=list, description="Changes that are needed elsewhere (migrations, callers) but not made here."
     )
@@ -152,6 +166,10 @@ class Resolution(BaseModel):
     checks: list[CheckResult]
     verdict: Verdict | None
     attempts: int
+
+    @property
+    def no_change(self) -> bool:
+        return self.plan is not None and self.plan.outcome == "no_change"
 
     @property
     def accepted(self) -> bool:

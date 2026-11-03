@@ -29,12 +29,15 @@ Deterministic checks ([crfix/checks.py](crfix/checks.py)):
 - `addresses_commented_code`: at least one edit is near the comment or in a file that defines its symbols.
 - `introduces:X` / `removes:X`: APIs the reviewer named are actually added or removed. Matching respects word boundaries, so `nsimplify` does not count as `simplify`.
 - `not_just_a_limit_bump`: fails when the only change is to numeric constants.
+- `tests_pass` (opt-in, `--test-cmd`): runs the given command on a scratch copy of the patched repo. It fails only on a regression, meaning the suite passed before the fix and fails after it. It runs only after every other check has passed.
+
+The agent can also conclude that a comment needs **no code change** (`outcome: "no_change"` with a `no_change_reason`). That conclusion has its own checks: the reason must be non-empty, there must be no edits, and the reviewer must not have explicitly asked for something the file still lacks (`must_introduce`) or still contains (`must_remove`). The judge then evaluates the conclusion instead of a diff.
 
 ## Quick start
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest                       # 28 offline tests, no API key needed
+.venv/bin/pytest                       # 37 offline tests, no API key needed
 
 # See the grounding for a comment (no API calls)
 cd eval/fixtures
@@ -104,4 +107,4 @@ Claude Opus 5 (`claude-opus-5`) with adaptive thinking. Effort is configurable w
 - Grow the eval set from real merged PRs: take a harvested thread, revert the resolving commit, and score against the actual fix. Report results per failure mode.
 - Build SCIP indexes for non-Python repos (`scip-typescript`, `scip-java`). The `ScipIndex` backend is language-agnostic.
 - Add embedding retrieval next to BM25 for paraphrased review comments.
-- Run the project's tests on the patched checkout as another check.
+- Run the project's tests inside the c-CRAB Docker image rather than on the host (`--test-cmd` currently runs locally).

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import prompts
-from .checks import apply_edits, run_checks
+from .checks import apply_edits, check_no_change, regression_check, run_checks, run_tests
 from .history import HistoryStore
 from .llm import LLM, Tool
 from .models import (
@@ -37,6 +37,10 @@ class Config:
     use_judge: bool = True
     max_attempts: int = 2
     precedents_k: int = 4
+    # Shell command run in a scratch copy of the patched repo (e.g. "pytest -x -q tests/unit").
+    # None disables the check; a suite that already fails before the fix is reported, not enforced.
+    test_command: str | None = None
+    test_timeout: int = 900
 
 
 class Resolver:
@@ -54,6 +58,15 @@ class Resolver:
         self.llm = llm
         self.config = config or Config()
         self.log = log or (lambda _msg: None)
+        self._baseline_tests: bool | None = None
+
+    def baseline_tests_pass(self) -> bool:
+        """Whether `test_command` passes on the unpatched repo. Run once and cached."""
+        if self._baseline_tests is None:
+            assert self.config.test_command
+            self._baseline_tests, _ = run_tests(self.repo, {}, self.config.test_command, self.config.test_timeout)
+            self.log(f"baseline tests: {'pass' if self._baseline_tests else 'FAIL'}")
+        return self._baseline_tests
 
     # -- stages --------------------------------------------------------------
 
@@ -173,7 +186,13 @@ class Resolver:
 
         def validate(p: FixPlan) -> str | None:
             nonlocal checks, diff
-            checks, diff = run_checks(self.repo, comment, intent, p.edits, related)
+            if p.outcome == "no_change":
+                checks, diff = check_no_change(self.repo, comment, intent, p), ""
+            else:
+                checks, diff = run_checks(self.repo, comment, intent, p.edits, related)
+                # Tests are the expensive check: only run them on a plan that passes everything else.
+                if self.config.test_command and all(c.passed for c in checks):
+                    checks.append(self._test_check(p))
             failed = [c for c in checks if not c.passed]
             return "\n".join(f"- {c.name}: {c.detail}" for c in failed) or None
 
@@ -198,6 +217,13 @@ class Resolver:
             comment=comment, intent=intent, context=context, precedents=precedents,
             plan=plan, diff=diff, checks=checks, verdict=verdict, attempts=attempt,
         )
+
+    def _test_check(self, plan: FixPlan) -> CheckResult:
+        """Called only after `edits_apply` passed, so the edits are known to apply."""
+        command = self.config.test_command
+        assert command
+        patched = run_tests(self.repo, apply_edits(self.repo, plan.edits), command, self.config.test_timeout)
+        return regression_check(self.baseline_tests_pass(), patched, command)
 
     def apply(self, resolution: Resolution) -> list[str]:
         if resolution.plan is None:

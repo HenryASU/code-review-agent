@@ -50,3 +50,10 @@ def test_trig_scores():
 
 def test_empty_diff_is_unresolved():
     assert not score(CASES["physics-trigsimp"]["expect"], "").resolved
+
+
+def test_no_change_expectation():
+    e = {"no_change": True}
+    assert score(e, "").resolved
+    s = score(e, TRIG_OK)
+    assert s.intent_drift and not s.resolved

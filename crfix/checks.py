@@ -9,12 +9,18 @@ from __future__ import annotations
 
 import difflib
 import re
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
-from .models import CheckResult, Edit, ReviewComment, ReviewerIntent
+from .models import CheckResult, Edit, FixPlan, ReviewComment, ReviewerIntent
 
 LOCALITY_RADIUS = 40
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+TEST_OUTPUT_TAIL = 3000
+# Not copied into the scratch tree that tests run in: VCS metadata and caches only.
+_TEST_COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".tox", "node_modules")
 
 
 def _word(identifier: str) -> re.Pattern:
@@ -84,7 +90,7 @@ def run_checks(
         files = apply_edits(repo, edits)
     except EditError as e:
         return [CheckResult(name="edits_apply", passed=False, detail=str(e))], ""
-    results.append(CheckResult(name="edits_apply", passed=bool(edits), detail="" if edits else "no edits"))
+    results.append(CheckResult(name="edits_apply", passed=bool(edits), detail="" if edits else "no edits; submit outcome 'no_change' if none are needed"))
     diff = unified_diff(files)
 
     removed_all, added_all, local = [], [], False
@@ -132,3 +138,66 @@ def run_checks(
             )
         )
     return results, diff
+
+
+def check_no_change(repo: Path, comment: ReviewComment, intent: ReviewerIntent, plan: FixPlan) -> list[CheckResult]:
+    """Guards for a plan that concludes the comment needs no code change.
+
+    Declining to edit is only credible when it is explained, carries no stray edits, and does not
+    contradict an explicit request: if the reviewer asked for `trigsimp` and the file has none, "no
+    change" is the reviewer's request unmet, not a resolution.
+    """
+    reason = (plan.no_change_reason or "").strip()
+    results = [
+        CheckResult(name="no_change_explained", passed=bool(reason),
+                    detail="" if reason else "outcome is no_change but no_change_reason is empty"),
+        CheckResult(name="no_change_has_no_edits", passed=not plan.edits,
+                    detail="" if not plan.edits else "outcome is no_change but edits were submitted; "
+                    "use outcome 'edit' to change code"),
+    ]
+    path = (repo / comment.file).resolve()
+    text = path.read_text() if path.is_relative_to(repo.resolve()) and path.is_file() else ""
+    for ident in intent.must_introduce:
+        ok = bool(_word(ident).search(text))
+        results.append(CheckResult(
+            name=f"no_change_but_missing:{ident}", passed=ok,
+            detail="" if ok else f"reviewer asked for `{ident}`, which {comment.file} does not contain yet"))
+    for ident in intent.must_remove:
+        ok = not _word(ident).search(text)
+        results.append(CheckResult(
+            name=f"no_change_but_present:{ident}", passed=ok,
+            detail="" if ok else f"reviewer asked to remove `{ident}`, which {comment.file} still contains"))
+    return results
+
+
+def run_tests(repo: Path, files: dict[str, tuple[str, str]], command: str, timeout: int) -> tuple[bool, str]:
+    """Run `command` in a scratch copy of `repo` with `files` applied. Returns (passed, output tail).
+
+    The repository itself is never modified.
+    """
+    with tempfile.TemporaryDirectory(prefix="crfix-tests-") as tmp:
+        work = Path(tmp) / "repo"
+        shutil.copytree(repo, work, symlinks=True, ignore=_TEST_COPY_IGNORE)
+        for name, (_, after) in files.items():
+            (work / name).write_text(after)
+        try:
+            proc = subprocess.run(command, shell=True, cwd=work, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return False, f"timed out after {timeout}s"
+        return proc.returncode == 0, (proc.stdout + proc.stderr)[-TEST_OUTPUT_TAIL:]
+
+
+def regression_check(baseline_passed: bool, patched: tuple[bool, str], command: str) -> CheckResult:
+    """Turn a test run into a check. Only a regression fails it.
+
+    If the suite already fails before the fix, a failure afterwards says nothing about the fix, so the
+    check passes and says the suite was red to begin with rather than blocking every submission.
+    """
+    passed, output = patched
+    if passed:
+        return CheckResult(name="tests_pass", passed=True)
+    if not baseline_passed:
+        return CheckResult(name="tests_pass", passed=True,
+                           detail=f"`{command}` already fails without the fix; not enforced")
+    return CheckResult(name="tests_pass", passed=False,
+                       detail=f"`{command}` passes before the fix and fails after it:\n{output}")

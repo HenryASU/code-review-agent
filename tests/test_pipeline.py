@@ -162,3 +162,51 @@ def test_run_tools_refusal():
 def test_inline_refs():
     schema = inline_refs(FixPlan.model_json_schema())
     assert schema["properties"]["edits"]["items"]["properties"]["old"]["type"] == "string"
+
+
+# -- no-change outcome and test execution in the loop ---------------------------
+
+QUESTION = ReviewComment(file="physics/kinematics.py", line=9, body="Is simplify() fast enough here?")
+NO_CHANGE = FixPlan(outcome="no_change", no_change_reason="question only; simplify is the intended call here",
+                    restated_request="is simplify fast enough", root_cause="-", why_not_symptom_fix="-")
+
+
+def test_no_change_is_rejected_when_request_is_explicit(physics):
+    llm = ScriptedLLM(INTENT, [NO_CHANGE, GOOD_PLAN])
+    res = _resolver(physics, llm, use_judge=False).resolve(TRIG)
+    assert "no_change_but_missing:trigsimp" in llm.rejections[0]
+    assert res.plan is GOOD_PLAN and not res.no_change
+
+
+def test_no_change_accepted_and_judged(physics, monkeypatch):
+    intent = ReviewerIntent(requested_action="question", directive="is simplify fast enough here")
+    llm = ScriptedLLM(intent, [NO_CHANGE], [Verdict(addresses_request=True, fixes_root_cause=True,
+                                                     scope_ok=True, reasoning="ok")])
+    seen = []
+    real_parse = llm.parse
+    monkeypatch.setattr(llm, "parse", lambda s, u, schema: (seen.append(u), real_parse(s, u, schema))[1])
+    r = _resolver(physics, llm)
+    res = r.resolve(QUESTION)
+    assert res.accepted and res.no_change and res.diff == "" and not llm.rejections
+    assert "needs no code change" in seen[-1] and "<diff>" not in seen[-1]
+    assert r.apply(res) == []
+
+
+def test_test_command_regression_fed_back(physics):
+    # The "suite" passes while simplify is still imported: `breaks` drops that import, GOOD_PLAN keeps it.
+    swap_import = Edit(file="physics/kinematics.py", old="from physics.cas import Float, cos, simplify, sin",
+                       new="from physics.cas import Float, cos, sin, trigsimp")
+    breaks = FixPlan(restated_request="swap", root_cause="-", why_not_symptom_fix="-", edits=[swap_import] + GOOD_PLAN.edits)
+    keeps = GOOD_PLAN
+    llm = ScriptedLLM(INTENT, [breaks, keeps])
+    cmd = "grep -q 'import Float, cos, simplify' physics/kinematics.py"
+    res = _resolver(physics, llm, use_judge=False, test_command=cmd, test_timeout=30).resolve(TRIG)
+    assert "tests_pass" in llm.rejections[0] and "passes before the fix" in llm.rejections[0]
+    assert res.plan is keeps and {c.name for c in res.checks} >= {"tests_pass"} and res.accepted
+
+
+def test_test_command_not_run_on_structurally_bad_plan(physics):
+    llm = ScriptedLLM(INTENT, [DRIFT_PLAN, GOOD_PLAN])
+    r = _resolver(physics, llm, use_judge=False, test_command="exit 1", test_timeout=30)
+    r.resolve(TRIG)
+    assert "tests_pass" not in llm.rejections[0]  # drift was caught first; tests never ran for it
