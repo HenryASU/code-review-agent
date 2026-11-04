@@ -4,7 +4,7 @@ Status and plan as of 2026-11-03 (updated after the first validation session, th
 
 ## Where this stands in one paragraph
 
-The `crfix` prototype is complete and passes 37 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo. Steps 0 and 3 are done. Step 1 is half done: the registry side is confirmed, but the actual pull is still open. Results are in [`validation/README.md`](validation/README.md).
+The `crfix` prototype is complete and passes 37 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo. Steps 0 and 3 are done. Step 1 is half done: the registry side is confirmed, but the actual pull is still open. **Steps 4–6 have now run against the live model** and are waiting on human sign-off. Results are in [`validation/README.md`](validation/README.md).
 
 ## What exists, and what is actually verified
 
@@ -20,7 +20,7 @@ The `crfix` prototype is complete and passes 37 offline tests, but **every test 
 | Judge stage | Retry wiring only | The judgment itself |
 | `crfix/evaluate.py` — scorer + ablations | Yes, on synthetic diffs | Against real instances |
 
-Everything that does not call a model is tested. Nothing that calls a model has run.
+Everything that does not call a model is tested. As of 2026-11-04, the Intent, Fix agent and Judge stages have also run live, on three real c-CRAB instances (Steps 4–6). The SCIP backend, the PR harvester and `--test-cmd` against a real suite are still unexercised.
 
 ## What we learned about c-CRAB
 
@@ -64,10 +64,20 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 - **Step 3 done (provisional).** Ten instances were chosen deterministically, about 9.3 GB of images in total. The pinned model is `claude-opus-5` for both resolvers; pass `--model claude-opus-5` to the stock resolver. Re-select if any of the ten fails to pull.
 - **Both crfix gaps closed.** There is now a "no change needed" outcome, and `--test-cmd` runs tests as a check. See "Known gaps" below.
 
+**2026-11-04, cloud session with an API key** ([details](validation/README.md)):
+- **Steps 4–6 ran** on `claude-opus-5`, using `ansible-59946`, `python-telegram-bot-3514` and `numpy-12123`.
+  - Step 4: 3/3 intents.
+  - Step 5: 3/3 fixes accepted, each matching upstream's head → merged change in substance.
+  - Step 6: 10/10 Judge verdicts as expected.
+  - Spend: about 69k input and 17k output tokens.
+- **Needs human sign-off** (runbook checkpoints 4–6) before Step 8. The two flagged caveats are in the details.
+- **Found:** `checks._word` does not match `1.16` inside `v1.16`, so numpy's one in-loop rejection was probably a false positive.
+
 ## Immediate next actions
 
 1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.
-2. **Decide who provides an Anthropic API credential.** This blocks Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
+2. **Human sign-off on Steps 4–6** (`validation/results/step{4,5,6}_*.md`), then decide whether to fix the `_word` boundary issue before Step 8. An API key was available for Steps 4–6; confirm the same credential and spend limit cover Step 8.
+   Previously: **Decide who provides an Anthropic API credential.** This blocked Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
 3. Run Step 2 (stock harness smoke test) on a machine with Docker and the Claude subscription login.
 4. Decide the four open questions below with the team.
 5. Write the Step 8 adapter that lets crfix stand in for the stock resolver (`agent_resolver.py` / `run_batch_agent_resolution.py`). It is not started; it needs the Step 2 run to confirm the interface.
