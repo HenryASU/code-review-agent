@@ -46,6 +46,7 @@ PRICES = {  # USD per 1M tokens (input, output)
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-opus-5": (5.0, 25.0),
 }
+INSTALL_TIMEOUT = 1800
 PYTEST = "python -m pytest {path} -x -v --tb=short --no-header -c /dev/null -p no:cacheprovider"
 
 
@@ -130,6 +131,16 @@ class Container:
             Path(f.name).unlink(missing_ok=True)
 
 
+def install(c: Container) -> None:
+    """`pip install -e . --no-deps`, waited out in full.
+
+    A first install can rebuild every C extension (pandas: ~10 minutes). A `docker exec` that times out
+    leaves pip running inside the container, so the tests would import half-built extensions."""
+    r = c.run("pip install -e . --no-deps --quiet", timeout=INSTALL_TIMEOUT)
+    if r.returncode == 124:
+        raise RuntimeError(f"pip install -e . did not finish within {INSTALL_TIMEOUT}s")
+
+
 def image_for(iid: str) -> str:
     return f"ghcr.io/c-crab-benchmark/{iid.split('@')[0].lower()}:latest"
 
@@ -193,8 +204,12 @@ def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budge
 
 def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     out_dir = OUT / ("replay" if args.replay_baseline else args.model) / iid
-    if (out_dir / "result.json").exists():
-        return json.loads((out_dir / "result.json").read_text())
+    previous = json.loads((out_dir / "result.json").read_text()) if (out_dir / "result.json").exists() else None
+    if previous and not args.rescore:
+        return previous
+    if args.rescore and not previous:
+        print(f"[trackb] {iid}: nothing to rescore", file=sys.stderr)
+        return {}
     out_dir.mkdir(parents=True, exist_ok=True)
     rec = src["rec"]
     head = rec["commit_to_review"]["head_commit"]
@@ -216,10 +231,14 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
             r = c.run(f"git checkout --force {head} && git clean -fd --quiet", timeout=120)
             if r.returncode:
                 raise RuntimeError(f"git checkout failed: {r.stderr[:500]}")
-            c.run("pip install -e . --no-deps --quiet", timeout=300)
+            install(c)
 
             if args.replay_baseline:
                 diff = published.get("agent_diff") or ""
+            elif args.rescore:
+                diff = previous.get("diff") or ""
+                result.update(findings=previous.get("findings"), usage=previous.get("usage"),
+                              rescored_from={k: previous.get(k) for k in ("num_tests_passed", "seconds", "error")})
             else:
                 shutil.rmtree(repo, ignore_errors=True)
                 repo.parent.mkdir(parents=True, exist_ok=True)
@@ -237,7 +256,7 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
                 r = c.run("git apply --whitespace=nowarn -", timeout=60, input=diff)
                 if r.returncode:
                     raise RuntimeError(f"git apply failed in container: {r.stderr[:500]}")
-                c.run("pip install -e . --no-deps --quiet", timeout=300)
+                install(c)
                 tr = []
                 for i, code in tests:
                     path = f"/workspace/test_review_comment_{i}.py"
@@ -289,6 +308,8 @@ def main() -> None:
     ap.add_argument("--model", default="claude-sonnet-4-6", choices=sorted(PRICES))
     ap.add_argument("--budget-usd", type=float, default=90.0, help="stop starting new findings past this total spend")
     ap.add_argument("--replay-baseline", action="store_true")
+    ap.add_argument("--rescore", action="store_true",
+                    help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
     args = ap.parse_args()
