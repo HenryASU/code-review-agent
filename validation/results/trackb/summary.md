@@ -4,23 +4,23 @@
 {
   "model": "claude-sonnet-4-6",
   "instances_planned": 20,
-  "instances_done": 15,
-  "tests": 23,
+  "instances_done": 16,
+  "tests": 24,
   "crfix_tests_passed": 8,
   "stock_tests_passed": 10,
-  "crfix_mean_instance_rate": 0.43333333333333335,
-  "stock_mean_instance_rate": 0.48333333333333334,
+  "crfix_mean_instance_rate": 0.40625,
+  "stock_mean_instance_rate": 0.453125,
   "crfix_better": [],
   "stock_better": [
     "netbox-community__netbox-10171@249b8b0",
     "iterative__dvc-2596@37847e7"
   ],
-  "findings": 80,
-  "findings_fixed": 64,
+  "findings": 86,
+  "findings_fixed": 69,
   "findings_no_change": 6,
-  "findings_gave_up": 10,
+  "findings_gave_up": 11,
   "findings_other_error": 0,
-  "recorded_spend_usd": 44.55,
+  "recorded_spend_usd": 51.65,
   "replay_parity": "10/10"
 }
 ```
@@ -45,5 +45,5 @@
 | `pandas-dev__pandas-35974@d0a8a68` | incomplete (budget) | | | | | | |
 | `pandas-dev__pandas-55938@b36d8d1` | incomplete (budget) | | | | | | |
 | `scrapy__scrapy-2456@c7bb2fa` | done | 1 | 0 | 0 | 10 (9 / 0 / 1) | $2.89 | 16.0 |
-| `sqlfluff__sqlfluff-541@c5a16c3` | not run | | | | | | |
+| `sqlfluff__sqlfluff-541@c5a16c3` | done | 1 | 0 | 0 | 6 (5 / 0 / 1) | $7.10 | 0.3 |
 | `tobymao__sqlglot-5284@3f57fcd` | incomplete (budget) | | | | | | |

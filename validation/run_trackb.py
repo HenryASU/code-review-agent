@@ -247,13 +247,19 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
                     raise RuntimeError(f"docker cp failed: {r.stderr[:500]}")
                 rows, usage = resolve_findings(repo, findings, args.model, budget, log)
                 result.update(findings=rows, usage=usage)
-                diff = sh(["git", "-C", str(repo), "diff"]).stdout
+                # Bytes, not text mode: text mode turns CRLF into LF and the diff no longer applies to CRLF files.
+                diff = subprocess.run(["git", "-C", str(repo), "diff"], capture_output=True).stdout.decode(
+                    "utf-8", errors="surrogateescape")
 
             result["diff"] = diff
             if not diff.strip():
                 result["test_results"] = [{"comment_index": i, "test_passed": False, "error": "no changes"} for i, _ in tests]
             else:
                 r = c.run("git apply --whitespace=nowarn -", timeout=60, input=diff)
+                if r.returncode:
+                    # Diffs saved before the bytes fix lost their CRs; line endings are not what is being scored.
+                    r = c.run("git apply --whitespace=nowarn --ignore-whitespace -", timeout=60, input=diff)
+                    result["applied_ignoring_whitespace"] = r.returncode == 0
                 if r.returncode:
                     raise RuntimeError(f"git apply failed in container: {r.stderr[:500]}")
                 install(c)
