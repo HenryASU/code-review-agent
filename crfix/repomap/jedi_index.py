@@ -40,25 +40,35 @@ class JediIndex(RepoIndex):
         for name in script.get_names(all_scopes=True, definitions=True, references=True):
             if name.line is None or not (start <= name.line <= end):
                 continue
-            targets = script.goto(name.line, name.column, follow_imports=True) or [name]
+            # Jedi's inference raises on some real-world code (e.g. AttributeError inside its flow analysis on
+            # sympy). One name it cannot infer must not cost the whole grounding, so skip just that name.
+            try:
+                targets = script.goto(name.line, name.column, follow_imports=True) or [name]
+            except Exception:  # noqa: BLE001 — any Jedi-internal failure
+                targets = [name]
             for target in targets:
                 rel = self._rel(target.module_path) or file
                 key = (target.name, rel, target.line or 0)
                 if key in seen:
                     continue
                 seen.add(key)
-                sigs = target.get_signatures() if target.type in ("function", "class") else []
-                out.append(
-                    SymbolInfo(
-                        name=target.full_name or target.name,
-                        kind=target.type,
-                        file=rel,
-                        line=target.line or 0,
-                        signature=sigs[0].to_string() if sigs else None,
-                        doc=(target.docstring(raw=True) or "")[:400] or None,
-                    )
-                )
+                try:
+                    out.append(self._symbol(target, rel))
+                except Exception:  # noqa: BLE001
+                    continue
         return out
+
+    @staticmethod
+    def _symbol(target, rel: str) -> SymbolInfo:
+        sigs = target.get_signatures() if target.type in ("function", "class") else []
+        return SymbolInfo(
+            name=target.full_name or target.name,
+            kind=target.type,
+            file=rel,
+            line=target.line or 0,
+            signature=sigs[0].to_string() if sigs else None,
+            doc=(target.docstring(raw=True) or "")[:400] or None,
+        )
 
     def _search(self, name: str):
         short = name.rsplit(".", 1)[-1]
