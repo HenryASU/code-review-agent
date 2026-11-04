@@ -176,5 +176,6 @@ class Resolution(BaseModel):
         return (
             self.plan is not None
             and all(c.passed for c in self.checks)
-            and (self.verdict is None or (self.verdict.addresses_request and self.verdict.fixes_root_cause))
+            and (self.verdict is None
+                 or (self.verdict.addresses_request and self.verdict.fixes_root_cause and self.verdict.scope_ok))
         )

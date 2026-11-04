@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Callable
 
 from . import prompts
-from .checks import apply_edits, check_no_change, regression_check, run_checks, run_tests
+from .checks import apply_edits, check_no_change, regression_check, run_checks, run_tests, write_source
 from .history import HistoryStore
-from .llm import LLM, Tool
+from .llm import LLM, LLMError, Tool
 from .models import (
     CheckResult,
     FixPlan,
@@ -196,18 +196,28 @@ class Resolver:
             failed = [c for c in checks if not c.passed]
             return "\n".join(f"- {c.name}: {c.detail}" for c in failed) or None
 
-        attempt = 0
+        attempt, previous = 0, None
         for attempt in range(1, self.config.max_attempts + 1):
-            plan = self.llm.run_tools(
-                prompts.FIX_SYSTEM,
-                prompts.fix_user(comment, intent, context, precedents_text, feedback),
-                self.tools(),
-                submit_name="submit_fix_plan",
-                submit_schema=FixPlan,
-                validate=validate,
-                on_event=lambda name, detail: self.log(f"  tool {name}: {detail}"),
-            )
-            verdict = self.judge(comment, intent, diff, plan)
+            try:
+                plan = self.llm.run_tools(
+                    prompts.FIX_SYSTEM,
+                    prompts.fix_user(comment, intent, context, precedents_text, feedback),
+                    self.tools(),
+                    submit_name="submit_fix_plan",
+                    submit_schema=FixPlan,
+                    validate=validate,
+                    on_event=lambda name, detail: self.log(f"  tool {name}: {detail}"),
+                )
+                verdict = self.judge(comment, intent, diff, plan)
+            except LLMError as e:
+                if previous is None:
+                    raise
+                # A retry that fails outright must not throw away the earlier, checks-passing attempt.
+                self.log(f"attempt {attempt} failed ({e}); keeping attempt {attempt - 1}")
+                plan, diff, checks, verdict = previous
+                attempt -= 1
+                break
+            previous = (plan, diff, list(checks), verdict)
             if verdict is None or (verdict.addresses_request and verdict.fixes_root_cause and verdict.scope_ok):
                 break
             feedback = verdict.reasoning
@@ -230,7 +240,7 @@ class Resolver:
             return []
         files = apply_edits(self.repo, resolution.plan.edits)
         for name, (_, after) in files.items():
-            (self.repo / name).write_text(after)
+            write_source(self.repo / name, after)
         return list(files)
 
 
