@@ -32,7 +32,7 @@ import tempfile
 import threading
 import time
 import traceback
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from crfix.history import HistoryStore
@@ -315,10 +315,23 @@ def main() -> None:
     args = ap.parse_args()
     recs = load(args.data, args.stage4)
     ids = sorted(recs) if args.instances == ["all"] else args.instances
-    budget = Budget(args.budget_usd, args.model, 0.0 if args.replay_baseline else spent_so_far(args.model))
-    print(f"[trackb] {len(ids)} instances, ${budget.spent:.2f} already spent, cap ${budget.cap:.2f}", file=sys.stderr)
-    with ThreadPoolExecutor(args.jobs) as pool:
-        list(pool.map(lambda iid: run_instance(iid, recs[iid], args, budget), ids))
+    spent = 0.0 if args.replay_baseline else spent_so_far(args.model)
+    jobs = max(1, min(args.jobs, len(ids)))
+    print(f"[trackb] {len(ids)} instances, ${spent:.2f} already spent, cap ${args.budget_usd:.2f}, {jobs} jobs",
+          file=sys.stderr)
+    # Jedi is not thread-safe (threads deadlock on its shared inference subprocess), so jobs are processes,
+    # each with an equal share of the remaining budget.
+    share = max(0.0, args.budget_usd - spent) / jobs
+    chunks = [ids[k::jobs] for k in range(jobs)]
+    with ProcessPoolExecutor(jobs) as pool:
+        list(pool.map(_worker, chunks, [args] * jobs, [share] * jobs))
+
+
+def _worker(chunk: list[str], args, share: float) -> None:
+    recs = load(args.data, args.stage4)
+    budget = Budget(share, args.model, 0.0)
+    for iid in chunk:
+        run_instance(iid, recs[iid], args, budget)
 
 
 if __name__ == "__main__":
