@@ -1,0 +1,304 @@
+"""Track B on c-CRAB: crfix resolves the published Claude Code reviews, then the hidden tests score the result.
+
+The baseline cell (Claude Code reviews + stock resolver) is already published in the c-CRAB dataset
+(`raw_results_compressed/results_eval_claude-code.zip`), run with claude-sonnet-4-6. So this script
+runs only the crfix cell, on the same reviews, the same tests and the same model, and mirrors the stock
+scoring in `run_tool_eval.py`:
+
+  reset to head_commit -> pip install -e . --no-deps -> resolve -> (no diff: every test fails)
+  -> pip install -e . --no-deps -> each successful Stage-3 test, run alone with
+  `python -m pytest <file> -x -v --tb=short --no-header -c /dev/null -p no:cacheprovider`
+
+The stock resolver gets all findings in one Claude Code prompt. crfix resolves one comment at a time,
+so here findings are resolved in turn, bottom-up per file, applying each accepted fix before the next.
+
+Usage:
+  python validation/run_trackb.py --data CCRAB_DATA --stage4 STAGE4_JSONL --work WORKDIR \
+      [--model claude-sonnet-4-6] [--budget-usd 90] [--replay-baseline] [--jobs 1] INSTANCE_ID|all ...
+
+CCRAB_DATA holds the unzipped testgen_combined/, reviews_combined/ and results_eval_claude-code/.
+`--replay-baseline` applies the published stock diff instead of running crfix (no API calls): a parity
+check that this harness reproduces the published scores.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from crfix.history import HistoryStore
+from crfix.llm import LLM
+from crfix.models import ReviewComment
+from crfix.pipeline import Config, Resolver
+from crfix.repomap import open_index
+
+OUT = Path(__file__).parent / "results" / "trackb"
+PRICES = {  # USD per 1M tokens (input, output)
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-opus-5": (5.0, 25.0),
+}
+PYTEST = "python -m pytest {path} -x -v --tb=short --no-header -c /dev/null -p no:cacheprovider"
+
+
+class Budget:
+    """Process-wide spend guard. Checked before every finding, so a run stops cleanly near the cap."""
+
+    def __init__(self, cap_usd: float, model: str, already_spent: float):
+        self.cap, self.price, self.spent = cap_usd, PRICES[model], already_spent
+        self.lock = threading.Lock()
+
+    def add(self, usage: dict) -> None:
+        with self.lock:
+            self.spent += (usage["input_tokens"] * self.price[0] + usage["output_tokens"] * self.price[1]) / 1e6
+
+    def exhausted(self) -> bool:
+        return self.spent >= self.cap
+
+
+# -- data ---------------------------------------------------------------------
+
+
+def _truthy(v) -> bool:
+    return v is True or str(v).lower() == "true"
+
+
+def load(data: Path, stage4: Path) -> dict[str, dict]:
+    recs = {}
+    for line in filter(None, stage4.read_text().split("\n")):
+        rec = json.loads(line)
+        iid = rec["instance_id"]
+        base = {
+            "rec": rec,
+            "tests": data / "testgen_combined/testgen_combined" / iid / "result.json",
+            "review": data / "reviews_combined/reviews_combined/claude-code" / iid / "result.json",
+            "published": data / "results_eval_claude-code/results_eval_claude-code" / iid / "result.json",
+        }
+        if all(p.exists() for k, p in base.items() if k != "rec"):
+            recs[iid] = base
+    return recs
+
+
+def stage3_tests(path: Path) -> list[tuple[int, str]]:
+    """Same selection as run_tool_eval.get_stage3_tests: every entry with success=True, by index."""
+    results = json.loads(path.read_text()).get("results", [])
+    return [(i, e["test_code"]) for i, e in enumerate(results) if _truthy(e.get("success"))]
+
+
+# -- docker -------------------------------------------------------------------
+
+
+def sh(cmd: list[str], timeout: int = 600, input: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, input=input)
+
+
+class Container:
+    def __init__(self, image: str, name: str):
+        self.image, self.name = image, name
+
+    def __enter__(self):
+        sh(["docker", "rm", "-f", self.name])
+        r = sh(["docker", "run", "-d", "--name", self.name, "--workdir", "/workspace", self.image, "sleep", "infinity"])
+        if r.returncode:
+            raise RuntimeError(f"docker run failed: {r.stderr[:500]}")
+        return self
+
+    def __exit__(self, *exc):
+        sh(["docker", "rm", "-f", self.name])
+
+    def run(self, command: str, timeout: int = 300, input: str | None = None) -> subprocess.CompletedProcess:
+        flags = ["-i"] if input is not None else []
+        try:
+            return sh(["docker", "exec", *flags, self.name, "bash", "-lc", command], timeout=timeout, input=input)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(command, 124, "", f"timed out after {timeout}s")
+
+    def put(self, text: str, dest: str) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
+            f.write(text)
+        try:
+            sh(["docker", "cp", f.name, f"{self.name}:{dest}"])
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def image_for(iid: str) -> str:
+    return f"ghcr.io/c-crab-benchmark/{iid.split('@')[0].lower()}:latest"
+
+
+def pull(image: str) -> None:
+    if sh(["docker", "image", "inspect", image]).returncode == 0:
+        return
+    for attempt in range(3):
+        r = sh(["docker", "pull", image], timeout=3600)
+        if r.returncode == 0:
+            return
+        time.sleep(5 * (attempt + 1))
+    raise RuntimeError(f"pull failed: {r.stderr[-500:]}")
+
+
+# -- crfix --------------------------------------------------------------------
+
+
+def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budget, log) -> tuple[list[dict], dict]:
+    llm = LLM(model=model, effort="high")
+    resolver = Resolver(open_index(repo), HistoryStore(), llm, Config(), log=log)
+    rows = []
+    # Bottom-up per file, so an accepted edit does not shift the lines later findings point at.
+    order = sorted(range(len(findings)), key=lambda k: (findings[k].get("file") or "", -(findings[k].get("line") or 0)))
+    for k in order:
+        f = findings[k]
+        row = {"finding_index": k, "file": f.get("file"), "line": f.get("line"), "type": f.get("type")}
+        rows.append(row)
+        if budget.exhausted():
+            row["skipped"] = "budget exhausted"
+            continue
+        if not f.get("file") or not (repo / f["file"]).is_file():
+            row["skipped"] = "file not in repository"
+            continue
+        line = int(f.get("line") or 1)
+        body = f.get("description") or ""
+        if f.get("suggestion"):
+            body += f"\n\nSuggested fix: {f['suggestion']}"
+        before = dict(llm.usage)
+        t0 = time.time()
+        try:
+            res = resolver.resolve(ReviewComment(file=f["file"], line=line, body=body))
+            row.update(
+                accepted=res.accepted, no_change=res.no_change, attempts=res.attempts,
+                checks=[c.model_dump() for c in res.checks],
+                verdict=res.verdict.model_dump() if res.verdict else None,
+                intent=res.intent.model_dump(), diff=res.diff,
+            )
+            if res.accepted and not res.no_change:
+                row["written"] = resolver.apply(res)
+        except Exception as e:  # noqa: BLE001 — one failing finding must not sink the instance
+            row["error"] = f"{type(e).__name__}: {e}"[:1500]
+        delta = {key: llm.usage[key] - before[key] for key in llm.usage}
+        budget.add(delta)
+        row.update(tokens=delta, seconds=round(time.time() - t0, 1))
+    return rows, llm.usage
+
+
+# -- one instance -------------------------------------------------------------
+
+
+def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
+    out_dir = OUT / ("replay" if args.replay_baseline else args.model) / iid
+    if (out_dir / "result.json").exists():
+        return json.loads((out_dir / "result.json").read_text())
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rec = src["rec"]
+    head = rec["commit_to_review"]["head_commit"]
+    tests = stage3_tests(src["tests"])
+    findings = json.loads(src["review"].read_text())["tools"]["claude-code"].get("findings", [])
+    published = json.loads(src["published"].read_text())
+    log_lines: list[str] = []
+    log = lambda m: log_lines.append(f"{time.strftime('%H:%M:%S')} {m}")  # noqa: E731
+    result = {"instance_id": iid, "model": None if args.replay_baseline else args.model,
+              "mode": "replay-baseline" if args.replay_baseline else "crfix",
+              "num_findings": len(findings), "num_tests": len(tests),
+              "published_baseline": {k: published.get(k) for k in ("model", "num_tests", "num_tests_passed", "test_pass_rate")}}
+    image = image_for(iid)
+    repo = Path(args.work) / iid.replace("@", "-")
+    t0 = time.time()
+    try:
+        pull(image)
+        with Container(image, f"crfix-{iid.replace('@', '-').lower()}") as c:
+            r = c.run(f"git checkout --force {head} && git clean -fd --quiet", timeout=120)
+            if r.returncode:
+                raise RuntimeError(f"git checkout failed: {r.stderr[:500]}")
+            c.run("pip install -e . --no-deps --quiet", timeout=300)
+
+            if args.replay_baseline:
+                diff = published.get("agent_diff") or ""
+            else:
+                shutil.rmtree(repo, ignore_errors=True)
+                repo.parent.mkdir(parents=True, exist_ok=True)
+                r = sh(["docker", "cp", f"{c.name}:/workspace", str(repo)], timeout=1800)
+                if r.returncode:
+                    raise RuntimeError(f"docker cp failed: {r.stderr[:500]}")
+                rows, usage = resolve_findings(repo, findings, args.model, budget, log)
+                result.update(findings=rows, usage=usage)
+                diff = sh(["git", "-C", str(repo), "diff"]).stdout
+
+            result["diff"] = diff
+            if not diff.strip():
+                result["test_results"] = [{"comment_index": i, "test_passed": False, "error": "no changes"} for i, _ in tests]
+            else:
+                r = c.run("git apply --whitespace=nowarn -", timeout=60, input=diff)
+                if r.returncode:
+                    raise RuntimeError(f"git apply failed in container: {r.stderr[:500]}")
+                c.run("pip install -e . --no-deps --quiet", timeout=300)
+                tr = []
+                for i, code in tests:
+                    path = f"/workspace/test_review_comment_{i}.py"
+                    c.put(code, path)
+                    r = c.run(PYTEST.format(path=path), timeout=120)
+                    tr.append({"comment_index": i, "test_passed": r.returncode == 0,
+                               "test_output": (r.stdout + "\n" + r.stderr)[-3000:]})
+                result["test_results"] = tr
+    except Exception as e:  # noqa: BLE001
+        result["error"] = f"{type(e).__name__}: {e}"[:2000]
+        result["traceback"] = traceback.format_exc()[-3000:]
+        result.setdefault("test_results", [{"comment_index": i, "test_passed": False, "error": "harness error"} for i, _ in tests])
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+        if not args.keep_images:
+            sh(["docker", "rmi", "-f", image])
+    passed = sum(t["test_passed"] for t in result["test_results"])
+    result.update(num_tests_passed=passed, test_pass_rate=passed / len(tests) if tests else 0.0,
+                  seconds=round(time.time() - t0, 1), log=log_lines)
+    if not result.get("error") and any(f.get("skipped") == "budget exhausted" for f in result.get("findings", [])):
+        result["incomplete"] = "budget exhausted mid-instance"
+    if result.get("incomplete") or (result.get("error") and "pull failed" in result["error"]):
+        # Not a real attempt: leave no result.json, so a rerun retries this instance.
+        (out_dir / "partial.json").write_text(json.dumps(result, indent=2))
+    else:
+        (out_dir / "result.json").write_text(json.dumps(result, indent=2))
+    pb = result["published_baseline"]
+    print(f"[trackb] {iid}: {passed}/{len(tests)} (published stock {pb['num_tests_passed']}/{pb['num_tests']})"
+          f"{' ERROR ' + result['error'][:120] if result.get('error') else ''} · ${budget.spent:.2f} spent",
+          file=sys.stderr, flush=True)
+    return result
+
+
+def spent_so_far(model: str) -> float:
+    total = 0.0
+    p = PRICES[model]
+    for f in (OUT / model).glob("*/*.json"):
+        u = json.loads(f.read_text()).get("usage") or {}
+        total += (u.get("input_tokens", 0) * p[0] + u.get("output_tokens", 0) * p[1]) / 1e6
+    return total
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("instances", nargs="+")
+    ap.add_argument("--data", required=True, type=Path)
+    ap.add_argument("--stage4", required=True, type=Path)
+    ap.add_argument("--work", required=True)
+    ap.add_argument("--model", default="claude-sonnet-4-6", choices=sorted(PRICES))
+    ap.add_argument("--budget-usd", type=float, default=90.0, help="stop starting new findings past this total spend")
+    ap.add_argument("--replay-baseline", action="store_true")
+    ap.add_argument("--keep-images", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1)
+    args = ap.parse_args()
+    recs = load(args.data, args.stage4)
+    ids = sorted(recs) if args.instances == ["all"] else args.instances
+    budget = Budget(args.budget_usd, args.model, 0.0 if args.replay_baseline else spent_so_far(args.model))
+    print(f"[trackb] {len(ids)} instances, ${budget.spent:.2f} already spent, cap ${budget.cap:.2f}", file=sys.stderr)
+    with ThreadPoolExecutor(args.jobs) as pool:
+        list(pool.map(lambda iid: run_instance(iid, recs[iid], args, budget), ids))
+
+
+if __name__ == "__main__":
+    main()
