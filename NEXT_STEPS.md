@@ -73,6 +73,16 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 - **Needs human sign-off** (runbook checkpoints 4–6) before Step 8. The two flagged caveats are in the details.
 - **Found:** `checks._word` does not match `1.16` inside `v1.16`, so numpy's one in-loop rejection was probably a false positive.
 
+**2026-11-04/05, Track B run** ([report](validation/report/crfix_test_results.pdf), [summary](validation/results/trackb/summary.md)):
+- **Step 1 is done here.** The cloud environment can now reach the GHCR blob CDN.
+- **The stock-resolver cell is already published.** c-CRAB ships Claude Code reviews and the stock resolver's scores (`claude-sonnet-4-6`) for all 184 instances. Track B therefore ran crfix only, pinned to `claude-sonnet-4-6`, through `validation/run_trackb.py`.
+- **Scoring is trustworthy.** Re-scoring the published stock diffs reproduced the published scores on 10 of 10 instances.
+- **Results:** 16 of 20 instances completed. crfix passed 8/24 hidden tests and the stock resolver 10/24. They tied on 14 instances, stock won 2, crfix won none. Spend: $51.65.
+- **Main finding:** crfix gave up on 11 of 86 comments after 30 turns, and those comments used 66% of the spend. The usual cause is the literal `introduces` check, which rejects correct fixes that are worded differently (64 of 137 failed checks).
+- **Fixed:** a Jedi crash in `JediIndex.symbols_in_range`.
+- **Next:** loosen the `introduces` and `removes` checks, cap turns and tokens per comment, add prompt caching, then re-run the same 20 instances.
+- **Unfinished, out of budget:** ColossalAI-4080, pandas-35974, pandas-55938, sqlglot-5284.
+
 ## Immediate next actions
 
 1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.
