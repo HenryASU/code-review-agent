@@ -18,6 +18,14 @@
 \AtBeginDocument{%
   \providecommand\BibTeX{{Bib\TeX}}}
 
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, breaklines=true,
+  frame=single, framerule=0.3pt, aboveskip=4pt, belowskip=4pt}
+
 \begin{document}
 
 \title[crfix Progress Report]{crfix: A Context-Grounded Fixer for AI Code Review Comments}
@@ -181,6 +189,37 @@ crfix handles one review comment at a time, in six steps:
 \end{enumerate}
 
 Every step can be turned off, so we can measure what each one adds.
+Figure~\ref{fig:pipeline} shows how the steps fit together.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners=2pt, minimum height=6mm, minimum width=13mm,
+                  font=\footnotesize, align=center},
+      lab/.style={font=\scriptsize},
+      arr/.style={-{Stealth[length=1.6mm]}, semithick}]
+    \node[box] (g) at (0,0) {Ground};
+    \node[box] (r) at (2.5,0) {Retrieve};
+    \node[box] (i) at (5,0) {Interpret};
+    \node[box] (f) at (5,-1.3) {Fix};
+    \node[box] (c) at (2.5,-1.3) {Check};
+    \node[box] (j) at (0,-1.3) {Judge};
+    \node[box, fill=black!8] (a) at (0,-2.6) {Accept};
+    \draw[arr] (g) -- (r);
+    \draw[arr] (r) -- (i);
+    \draw[arr] (i) -- (f);
+    \draw[arr] ([yshift=1mm]f.west) -- node[above, lab] {proposal} ([yshift=1mm]c.east);
+    \draw[arr] ([yshift=-1mm]c.east) -- node[below, lab] {fails: retry} ([yshift=-1mm]f.west);
+    \draw[arr] (c) -- node[above, lab] {passes} (j);
+    \draw[arr] (j) -- node[left, lab] {accepts} (a);
+    \draw[arr] (j.south east) .. controls (1.5,-2.6) and (4.2,-2.6) .. node[below, lab, pos=0.55] {rejects: retry once} (f.south);
+  \end{tikzpicture}
+  \caption{The crfix pipeline for one review comment. The Check loop can repeat up to 30 times.}
+  \Description{Flow diagram. Ground leads to Retrieve, then Interpret, then Fix. Fix sends each proposal
+  to Check. If Check fails, the proposal goes back to Fix with the reason. If Check passes, the fix goes to
+  Judge. If Judge rejects it, crfix runs Fix once more with the judge's feedback; otherwise the fix is accepted.}
+  \label{fig:pipeline}
+\end{figure}
 
 %% ---------------------------------------------------------------------------
 \section{Experiments So Far}
@@ -198,10 +237,36 @@ Claude Code and the model \texttt{claude-sonnet-4-6}. So we gave crfix the
 original plan used \texttt{claude-opus-5}; we switched so that we could
 reuse the published results.)
 
+\paragraph{How we score.} We follow the benchmark's own scoring script.
+For each case we start the case's Docker image, reset the code to the
+reviewed commit, and install the project. crfix then works on a copy of the
+code, one review comment at a time, keeping each accepted fix before moving
+to the next comment. We apply crfix's final change inside the container,
+install again, and run every checked test for that case on its own. If crfix
+changed nothing, all tests for that case count as failed, as in the
+benchmark.
+
 \paragraph{Can we trust our scoring?} Before running crfix, we re-scored the
 standard fixer's published fixes with our own setup. We got the same score
 on 10 of 10 cases. So differences below come from the fixers, not from how
 we run the tests.
+
+\paragraph{Where this fits in the plan.} Our full plan crosses two review
+sources with two fixers (Table~\ref{tab:grid}). Changing one thing at a time
+tells us what caused a difference. This report fills one cell.
+
+\begin{table}
+  \caption{The full experiment grid and what is done.}
+  \label{tab:grid}
+  \begin{tabular}{lll}
+    \toprule
+    Reviews from & Standard fixer & crfix \\
+    \midrule
+    Claude Code & published by c-CRAB & \textbf{this report} \\
+    CodeRabbit & planned & planned \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \subsection{First Check: Each Stage Alone}
 
@@ -225,6 +290,46 @@ comments (ansible-59946, python-telegram-bot-3514, numpy-12123), using
 
 This shows the parts work. It does not yet show that crfix is better,
 because these cases were easy and chosen by hand.
+
+\paragraph{Example.} Here is one of the three cases
+(python-telegram-bot-3514). The pull request added a check that looks at
+\texttt{keyboard[0][0]}. The reviewer wrote:
+
+\begin{quote}\small
+``At this point we haven't yet established that the rows are sequences as
+well. \texttt{check\_keyboard\_type([1])} would raise an exception with this
+addition.''
+\end{quote}
+
+\noindent The Interpret step turned this into a contract (shortened):
+
+\begin{lstlisting}
+requested_action: fix_bug
+directive: Don't index keyboard[0][0] before it is known
+  that the rows are sequences.
+reported_symptom: check_keyboard_type([1]) raises
+  instead of returning False
+out_of_scope: wrapping the check in try/except;
+  adding a guard for an empty keyboard; ...
+\end{lstlisting}
+
+\noindent Note that the contract names the tempting shallow fix
+(\texttt{try/except}) as out of scope. crfix then moved the check inside
+the loop that already validates each row:
+
+\begin{lstlisting}
+-    # check whether the keyboard has more than two dimensions.
+-    if isinstance(keyboard[0][0], Sequence) and not ...:
+-        return False
+     for row in keyboard:
+         if not isinstance(row, Sequence) or ...:
+             return False
++        for inner in row:
++            if isinstance(inner, Sequence) and not ...:
++                return False
+\end{lstlisting}
+
+\noindent In substance, this is the same fix the project's maintainers merged.
 
 \subsection{Main Run: 20 Cases With Hidden Tests}
 
@@ -267,34 +372,139 @@ score. The standard fixer did better on 2 cases (netbox-10171 and
 dvc-2596), and crfix did better on none. With only 16 cases, one case moves
 the average by about 6 points, so this is a first look, not a final score.
 
+\paragraph{What happened to each comment.} The 16 cases had 86 review
+comments in total. Table~\ref{tab:outcomes} shows how crfix ended on each.
+
+\begin{table}
+  \caption{How crfix ended on the 86 review comments.}
+  \label{tab:outcomes}
+  \begin{tabular}{lr}
+    \toprule
+    Outcome & Comments \\
+    \midrule
+    Fix accepted and applied & 69 \\
+    ``No change needed'' (accepted) & 6 \\
+    Gave up (stuck in the Check loop) & 11 \\
+    \midrule
+    Total & 86 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
 %% ---------------------------------------------------------------------------
 \section{What We Learned}
 
 \subsection{A Check That Was Too Strict}
 
 The biggest finding is about crfix itself. In the Interpret step, the model
-sometimes writes a whole piece of code into the contract, for example
-``the fix must contain \texttt{tables.A('changed\_object')}''. The Check
-step then rejects every fix that does not contain that \emph{exact text},
-even when the fix is correct but written a little differently. The agent
-tries again and again, and after 30 tries crfix gives up on that comment.
+often writes exact pieces of code into the contract, for example ``the fix
+must add \texttt{tables.A('changed\_object')}''. The Check step then looks
+for that \emph{exact text} in the lines the fix adds. If it is not there,
+the fix is rejected and the agent tries again. After 30 tries (or if the
+model stops without a final answer), crfix gives up on that comment.
 
 \begin{itemize}
 \item This happened on \textbf{11 of 86 comments (13\%)} (column ``Stuck''
   in Table~\ref{tab:trackb}).
 \item These 11 comments used \textbf{66\% of all the money} we spent on the
-  run (\$33.89 of \$51.65).
+  run (\$33.89 of \$51.65; see Figure~\ref{fig:cost}).
 \item It cost results too: in netbox-10171, the failed hidden test was
   about one of the comments crfix gave up on.
 \item Overall, the checks rejected a proposed fix 112 times. Of the 137
-  checks that failed, 64 were this ``must contain'' check.
+  checks that failed, 80 were ``must add'' or ``must remove'' checks
+  (Table~\ref{tab:rejections}).
 \end{itemize}
 
-We saw a small version of the same problem in the first 3-case check: the
-check did not accept \texttt{v1.16} as containing \texttt{1.16}, so the
-agent rewrote a correct fix just to pass it. This is a useful lesson: a
-check meant to stop shallow fixes can itself push the model away from the
-right fix. Our checks need the same care as the model's output.
+\begin{table}
+  \caption{Why the Check step rejected proposed fixes (137 failed checks in 112 rejections).}
+  \label{tab:rejections}
+  \begin{tabular}{lr}
+    \toprule
+    Check that failed & Count \\
+    \midrule
+    Fix must add a named piece of code & 64 \\
+    Edit could not be applied (text not found) & 31 \\
+    Fix did not touch the commented code & 19 \\
+    Fix must remove a named piece of code & 16 \\
+    Fix only changed a number & 6 \\
+    ``No change'' answer, but the request is not met & 1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        xbar stacked, width=\columnwidth, height=7.2cm, bar width=5pt,
+        xmin=0, xlabel={Cost (US dollars)}, xlabel style={font=\footnotesize},
+        symbolic y coords={sympy,manim,ansible,networkx,netbox,vision,pandas-23480,mlflow,telegram-bot,numpy-12123,taipy,prefect,dvc,numpy-15425,scrapy,sqlfluff},
+        ytick=data, y dir=reverse,
+        yticklabel style={font=\scriptsize}, xticklabel style={font=\scriptsize},
+        legend style={font=\scriptsize, at={(0.98,0.02)}, anchor=south east},
+        legend cell align=left]
+      \addplot[fill=black!25, draw=black!60] coordinates {
+        (1.12,sympy) (1.55,manim) (0.46,ansible) (0.08,networkx) (0.15,netbox)
+        (0.89,vision) (0.86,pandas-23480) (0.70,mlflow) (1.28,telegram-bot) (1.00,numpy-12123)
+        (2.60,taipy) (0.89,prefect) (2.16,dvc) (0.24,numpy-15425) (1.63,scrapy) (0.82,sqlfluff)};
+      \addplot[fill=black!75, draw=black] coordinates {
+        (0,sympy) (0,manim) (2.13,ansible) (5.17,networkx) (5.93,netbox)
+        (0,vision) (2.09,pandas-23480) (5.84,mlflow) (0,telegram-bot) (0,numpy-12123)
+        (5.20,taipy) (0,prefect) (0,dvc) (0,numpy-15425) (1.26,scrapy) (6.28,sqlfluff)};
+      \legend{Comments crfix finished, Comments crfix gave up on}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Cost per case. The dark part is money spent on comments crfix gave up on.}
+  \Description{Horizontal stacked bar chart of cost per case for the 16 finished cases. Eight cases have a
+  dark segment for comments crfix gave up on: ansible 2.13 dollars, networkx 5.17, netbox 5.93, pandas-23480
+  2.09, mlflow 5.84, taipy 5.20, scrapy 1.26 and sqlfluff 6.28. The light segments for finished comments are
+  all between 0.08 and 2.60 dollars. In total, the dark segments are 33.89 of 51.65 dollars.}
+  \label{fig:cost}
+\end{figure}
+
+\begin{sloppypar}
+\paragraph{An example: a check that could not pass.} In netbox-10171, the
+review had several comments about the same lines. The first comment asked
+to change a table column's accessor to \texttt{tables.A('changed\_object')},
+and crfix fixed it. A later comment asked for a template change, but its
+contract \emph{also} said ``must add \texttt{tables.A('changed\_object')}''
+and ``must remove \texttt{tables.A('object\_repr')}''. That code was already
+changed by the first fix, so no new fix could ``add'' or ``remove'' it. Of
+the 16 rejections on this comment, 13 had the same message:
+\end{sloppypar}
+
+\begin{lstlisting}
+- introduces:tables.A('changed_object'): reviewer asked
+  for `tables.A('changed_object')` but the fix does not add it
+- removes:tables.A('object_repr'): reviewer asked to
+  remove/replace `tables.A('object_repr')` but the fix keeps it
+\end{lstlisting}
+
+\noindent crfix gave up on this comment. The hidden test for it checks for
+this template line:
+\begin{lstlisting}
+{% if value and value.get_absolute_url %}
+\end{lstlisting}
+That test failed for crfix. The standard fixer passed it.
+
+\paragraph{The lesson.} We saw a small version of the same problem in the
+first 3-case check: the check did not accept \texttt{v1.16} as containing
+\texttt{1.16}, so the agent rewrote a correct fix just to pass it. In both
+cases, a check meant to stop shallow fixes pushed the model away from the
+right fix, or made a good fix impossible. Our checks need the same care as
+the model's output.
+
+\subsection{The Agent Rarely Used the Code Map}
+
+The main idea of crfix is to give the model the structure of the code.
+crfix does this in two ways: it puts a summary of the code map in the first
+prompt, and it offers map tools the agent can call. In the 15 cases where we
+kept the logs, the agent read files 393 times and searched code with a
+regular expression 258 times, but asked the map for a definition only 22
+times and for usages only 2 times. So the agent mostly explored the code the
+way it would without our map. This does not yet show that the map is
+useless (its summary is always in the prompt), but it tells us what to test
+next: run the same cases with the map turned off and compare.
 
 \subsection{The Judge Agreed, but Not Always for the Right Reason}
 
@@ -371,6 +581,7 @@ than \$1. Most of the cost came from the stuck comments above.
 
 %% ---------------------------------------------------------------------------
 \begin{acks}
+\begin{sloppypar}
 Following the course syllabus, we disclose
 that this project used a generative AI coding assistant (Claude, through
 Claude Code and Cowork) for implementation, debugging, running the
@@ -379,6 +590,7 @@ supplied by the authors. A full record of these sessions is available on
 request and will be included with the final submission. All raw results,
 scripts and logs are in our project repository
 (\texttt{validation/results/trackb/}, \texttt{validation/run\_trackb.py}).
+\end{sloppypar}
 \end{acks}
 
 \section*{Ethics and Privacy Statement}
