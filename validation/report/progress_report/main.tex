@@ -1,0 +1,392 @@
+%% crfix progress report, written on the ACM Primary Article Template (acmart, sigconf).
+%% Build: latexmk -pdf main.tex   (or upload main.tex + references.bib to Overleaf)
+%%
+%% TODO before submission:
+%%   - add each author's e-mail (\email{...}); left out on purpose, we do not have them here
+%%   - confirm the CCS concepts at https://dl.acm.org/ccs
+%%   - confirm with the course that hiding the rights block (two lines below) is allowed
+%%   - complete the c-CRAB paper's author list in references.bib
+\documentclass[sigconf]{acmart}
+
+%% Course report, not an ACM publication: no rights block, DOI or ACM reference text.
+\setcopyright{none}
+\settopmatter{printacmref=false}
+\acmConference[ASU Course Project]{Progress Report}{November 2026}{Tempe, AZ, USA}
+
+\AtBeginDocument{%
+  \providecommand\BibTeX{{Bib\TeX}}}
+
+\begin{document}
+
+\title[crfix Progress Report]{crfix: A Context-Grounded Fixer for AI Code Review Comments}
+\subtitle{Progress Report}
+
+\author{Henry Hyun}
+\affiliation{%
+  \institution{Arizona State University}
+  \city{Tempe}
+  \state{Arizona}
+  \country{USA}}
+
+\author{Lokesh Budda Sankar Narayan}
+\affiliation{%
+  \institution{Arizona State University}
+  \city{Tempe}
+  \state{Arizona}
+  \country{USA}}
+
+\author{Rahel Abreham}
+\affiliation{%
+  \institution{Arizona State University}
+  \city{Tempe}
+  \state{Arizona}
+  \country{USA}}
+
+\author{Wesley Kwan}
+\affiliation{%
+  \institution{Arizona State University}
+  \city{Tempe}
+  \state{Arizona}
+  \country{USA}}
+
+\renewcommand{\shortauthors}{Hyun et al.}
+
+\begin{abstract}
+A code reviewer leaves a comment, and an AI tool tries to fix the code.
+These tools often find the right lines but make the wrong change: they hide
+the symptom, or they fix a different problem. We built \emph{crfix}, a fixer
+that first writes down what the reviewer asked for, then reads the code
+around the comment, and only accepts a fix that passes automatic checks and
+an AI ``judge''. We test it on the c-CRAB benchmark, where hidden tests
+decide if a fix is right. So far: (1) on 3 hand-picked cases, every stage
+worked and every fix matched the real fix the project merged; (2) on 16 real
+cases, crfix passed 8 of 24 hidden tests and the standard fixer passed 10 of
+24. crfix did not beat the standard fixer yet. The main reason we found is
+that one of crfix's own checks is too strict: it made crfix give up on 13\%
+of comments, and those comments used 66\% of our budget. We explain this
+problem and how we plan to fix it.
+\end{abstract}
+
+\begin{CCSXML}
+<ccs2012>
+ <concept>
+  <concept_id>10011007.10011074.10011099.10011102.10011103</concept_id>
+  <concept_desc>Software and its engineering~Software testing and debugging</concept_desc>
+  <concept_significance>500</concept_significance>
+ </concept>
+ <concept>
+  <concept_id>10011007.10011074.10011111.10011113</concept_id>
+  <concept_desc>Software and its engineering~Software evolution</concept_desc>
+  <concept_significance>300</concept_significance>
+ </concept>
+ <concept>
+  <concept_id>10010147.10010178.10010179</concept_id>
+  <concept_desc>Computing methodologies~Natural language processing</concept_desc>
+  <concept_significance>100</concept_significance>
+ </concept>
+</ccs2012>
+\end{CCSXML}
+
+\ccsdesc[500]{Software and its engineering~Software testing and debugging}
+\ccsdesc[300]{Software and its engineering~Software evolution}
+\ccsdesc[100]{Computing methodologies~Natural language processing}
+
+\keywords{code review, large language models, automated program repair, benchmark evaluation}
+
+\maketitle
+
+%% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Many teams now use AI tools in code review. Some tools go one step further:
+they read a reviewer's comment and change the code for you. These tools are
+often good at finding \emph{where} the problem is, but they still get
+\emph{what to do} wrong. We see two common mistakes:
+
+\begin{itemize}
+\item \textbf{Symptom patching.} The fix hides the problem instead of
+  removing it. Example: the reviewer says a database field stores the
+  wrong kind of data, and the tool just makes the field longer.
+\item \textbf{Intent drift.} The fix changes something real, but not what
+  the reviewer asked. Example: the reviewer asks to replace
+  \texttt{simplify()} with \texttt{trigsimp()}, and the tool changes a
+  number instead.
+\end{itemize}
+
+Both mistakes are easy to miss, because the change still looks
+reasonable. Our question is simple: \emph{if we give the fixer more context
+(the structure of the code and past review discussions) and make it write
+down the reviewer's request before it fixes anything, does it make fewer of
+these mistakes?}
+
+This report covers the first half of the project. The tool is built and
+tested offline. We have run it with a live AI model twice: once on 3 cases
+to check each part, and once on 20 cases (16 finished) against the
+benchmark's hidden tests.
+
+%% ---------------------------------------------------------------------------
+\section{Background: the c-CRAB Benchmark}
+
+c-CRAB~\cite{ccrab-paper, ccrab-repo} turns real review comments from GitHub
+pull requests into hidden tests. A test fails on the code before the fix and
+passes only when the comment is properly handled. Each case comes with a
+ready-made Docker image, so the tests run the same way for everyone.
+
+c-CRAB was built to compare \emph{review} tools. A review tool writes
+comments, a fixed ``standard fixer'' (Claude Code) changes the code based on
+those comments, and the hidden tests score the result. That standard fixer
+is the part crfix replaces.
+
+\paragraph{How the cases were chosen.} The benchmark's data files show a
+four-stage filter. It starts with 671 pull requests (1,313 comments). After
+a comment-quality filter and test generation, 339 pull requests (485
+comments) have a checked fail-then-pass test. In the last stage, the
+standard fixer tried each comment, and only the cases it could solve were
+kept: 184 pull requests with 234 comments. So \textbf{155 pull requests were
+dropped because the standard fixer could not solve them}. These hard cases
+are exactly what crfix is meant for. Their tests are still in the public
+data (314 checked tests), so we can measure them later. We have not yet
+checked that their Docker images download.
+
+\paragraph{CodeRabbit.} The benchmark's code already supports CodeRabbit, a
+popular commercial review tool, but to our knowledge no published result
+reports it. We plan to add this number (Section~\ref{sec:next}).
+
+%% ---------------------------------------------------------------------------
+\section{How crfix Works}
+
+crfix handles one review comment at a time, in six steps:
+
+\begin{enumerate}
+\item \textbf{Ground.} Build a map of the code near the comment: which
+  functions and classes are used there, where they are defined, and who
+  else uses them. We use a SCIP index~\cite{scip} when one exists, and
+  Jedi~\cite{jedi} otherwise.
+\item \textbf{Retrieve.} Find similar past review comments from the same
+  project and how they were fixed (BM25 search~\cite{bm25}).
+\item \textbf{Interpret.} Ask the model to write down the request as a
+  small, structured ``contract'': what kind of change it is, which names
+  must appear or disappear, and what is out of scope.
+\item \textbf{Fix.} An AI agent reads files, searches the code and the map,
+  and proposes exact edits.
+\item \textbf{Check.} Simple automatic checks run on every proposal: Do the
+  edits apply? Do they touch the commented code? Do they add or remove the
+  names in the contract? If a check fails, the agent is told why and tries
+  again.
+\item \textbf{Judge.} A second AI call reads the fix as if it were the
+  reviewer and answers three questions: Does it do what was asked? Does it
+  fix the cause? Does it stay in scope? If not, crfix tries once more.
+\end{enumerate}
+
+Every step can be turned off, so we can measure what each one adds.
+
+%% ---------------------------------------------------------------------------
+\section{Experiments So Far}
+
+\subsection{Setup}
+
+\paragraph{Cases.} We picked 10 cases from the 184, one per project, with
+the smallest code changes (to keep runs fast). For the larger run we added
+10 more cases picked at random (fixed seed), for 20 in total.
+
+\paragraph{Fair comparison.} The benchmark authors already published the
+standard fixer's results on all 184 cases, using the reviews written by
+Claude Code and the model \texttt{claude-sonnet-4-6}. So we gave crfix the
+\emph{same reviews} and the \emph{same model}, and only crfix changed. (Our
+original plan used \texttt{claude-opus-5}; we switched so that we could
+reuse the published results.)
+
+\paragraph{Can we trust our scoring?} Before running crfix, we re-scored the
+standard fixer's published fixes with our own setup. We got the same score
+on 10 of 10 cases. So differences below come from the fixers, not from how
+we run the tests.
+
+\subsection{First Check: Each Stage Alone}
+
+We first ran the Interpret, Fix and Judge steps on 3 cases with very clear
+comments (ansible-59946, python-telegram-bot-3514, numpy-12123), using
+\texttt{claude-opus-5}. Table~\ref{tab:stages} shows the result.
+
+\begin{table}
+  \caption{Each stage on 3 hand-picked cases.}
+  \label{tab:stages}
+  \begin{tabular}{lp{5.2cm}}
+    \toprule
+    Stage & Result \\
+    \midrule
+    Interpret & 3 of 3 contracts correct, no retries \\
+    Fix & 3 of 3 accepted; all match the fix the project really merged \\
+    Judge & 10 of 10 test verdicts as expected (6 good fixes, 4 bad ones) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+This shows the parts work. It does not yet show that crfix is better,
+because these cases were easy and chosen by hand.
+
+\subsection{Main Run: 20 Cases With Hidden Tests}
+
+Table~\ref{tab:trackb} shows the 16 cases that finished. The other 4
+(ColossalAI-4080, pandas-35974, pandas-55938, sqlglot-5284) stopped when
+the budget ran out.
+
+\begin{table}
+  \caption{Hidden tests passed: crfix vs.\ the standard fixer, same reviews, same model. $^*$ = randomly picked case.}
+  \label{tab:trackb}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Case & Tests & crfix & Std. & Comm. & Stuck \\
+    \midrule
+    sympy-19913 & 1 & 1 & 1 & 2 & 0 \\
+    manim-509 & 1 & 1 & 1 & 5 & 0 \\
+    ansible-59946 & 1 & 0 & 0 & 4 & 1 \\
+    networkx-7159 & 1 & 0 & 0 & 2 & 1 \\
+    netbox-10171 & 2 & \textbf{1} & \textbf{2} & 5 & 2 \\
+    vision-4457 & 2 & 2 & 2 & 5 & 0 \\
+    pandas-23480 & 1 & 1 & 1 & 6 & 1 \\
+    mlflow-1658 & 1 & 1 & 1 & 5 & 2 \\
+    telegram-bot-3514 & 1 & 1 & 1 & 7 & 0 \\
+    numpy-12123 & 1 & 0 & 0 & 4 & 0 \\
+    taipy-1042$^*$ & 3 & 0 & 0 & 11 & 2 \\
+    prefect-18444$^*$ & 2 & 0 & 0 & 6 & 0 \\
+    dvc-2596$^*$ & 4 & \textbf{0} & \textbf{1} & 4 & 0 \\
+    numpy-15425$^*$ & 1 & 0 & 0 & 4 & 0 \\
+    scrapy-2456$^*$ & 1 & 0 & 0 & 10 & 1 \\
+    sqlfluff-541$^*$ & 1 & 0 & 0 & 6 & 1 \\
+    \midrule
+    Total & 24 & 8 & 10 & 86 & 11 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Result.} crfix passed \textbf{8 of 24} hidden tests; the standard
+fixer passed \textbf{10 of 24}. On 14 of the 16 cases they got the same
+score. The standard fixer did better on 2 cases (netbox-10171 and
+dvc-2596), and crfix did better on none. With only 16 cases, one case moves
+the average by about 6 points, so this is a first look, not a final score.
+
+%% ---------------------------------------------------------------------------
+\section{What We Learned}
+
+\subsection{A Check That Was Too Strict}
+
+The biggest finding is about crfix itself. In the Interpret step, the model
+sometimes writes a whole piece of code into the contract, for example
+``the fix must contain \texttt{tables.A('changed\_object')}''. The Check
+step then rejects every fix that does not contain that \emph{exact text},
+even when the fix is correct but written a little differently. The agent
+tries again and again, and after 30 tries crfix gives up on that comment.
+
+\begin{itemize}
+\item This happened on \textbf{11 of 86 comments (13\%)} (column ``Stuck''
+  in Table~\ref{tab:trackb}).
+\item These 11 comments used \textbf{66\% of all the money} we spent on the
+  run (\$33.89 of \$51.65).
+\item It cost results too: in netbox-10171, the failed hidden test was
+  about one of the comments crfix gave up on.
+\item Overall, the checks rejected a proposed fix 112 times. Of the 137
+  checks that failed, 64 were this ``must contain'' check.
+\end{itemize}
+
+We saw a small version of the same problem in the first 3-case check: the
+check did not accept \texttt{v1.16} as containing \texttt{1.16}, so the
+agent rewrote a correct fix just to pass it. This is a useful lesson: a
+check meant to stop shallow fixes can itself push the model away from the
+right fix. Our checks need the same care as the model's output.
+
+\subsection{The Judge Agreed, but Not Always for the Right Reason}
+
+In the 3-case check, we wrote a deliberately shallow fix for
+python-telegram-bot. The judge rejected it, as expected, but only because
+the fix added an extra guard that the contract listed as out of scope. It
+did not point out the real weakness (the fix kept the awkward indexing
+instead of moving the check into the loop). A judge that gives the right
+answer is not always reasoning the way we want, so we will test it with
+more bad fixes.
+
+\subsection{Bugs We Fixed}
+
+\begin{itemize}
+\item \textbf{In crfix:} the code-map library (Jedi) crashed on some sympy
+  code, and crfix then skipped the whole comment. We fixed this and added a
+  test (38 offline tests now pass). After the fix, sympy-19913 went from 0
+  to 1 passed test.
+\item \textbf{In our test setup:} pandas needs about 10 minutes to install
+  and we started testing too early; running 3 cases inside one program
+  froze it; and Windows-style line endings broke one fix when we copied
+  it. All three were fixed before the final scores.
+\end{itemize}
+
+\subsection{The Hidden Tests Are Strict}
+
+Many hidden tests check the exact text of the code, not only what it does.
+For example, the dvc tests search a shell script for exact patterns. So a
+reasonable fix can still fail. This affects both fixers equally, but it
+means low pass rates are not always bad fixes.
+
+\subsection{Cost and Time}
+
+The 20-case run cost \$51.65 (about \$3.20 per case, from \$0.24 to
+\$7.80), and each case took 4 to 40 minutes. The 3-case check cost less
+than \$1. Most of the cost came from the stuck comments above.
+
+%% ---------------------------------------------------------------------------
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{Small sample.} 16 finished cases and 24 tests.
+\item \textbf{Easier cases.} All cases come from the 184 that the standard
+  fixer could already solve. We have not yet tested the 155 hard cases.
+\item \textbf{Different model from our plan.} We used
+  \texttt{claude-sonnet-4-6} to match the published results.
+\item \textbf{No review history.} We had no past review threads for these
+  projects, so the Retrieve step did not run. These results test the code
+  map and the other steps, not retrieval.
+\item \textbf{Published numbers.} The c-CRAB paper reports pass rates from
+  20.1\% to 32.1\% for different tools~\cite{ccrab-paper}. From the
+  published files we compute 30.0\% (average per case) and 22.5\% (per
+  test) for the standard fixer. We have not yet matched the paper's exact
+  way of counting.
+\end{itemize}
+
+%% ---------------------------------------------------------------------------
+\section{Next Steps}
+\label{sec:next}
+
+\begin{enumerate}
+\item \textbf{Make the check less strict.} Check for names (such as
+  \texttt{changed\_object}), not whole pieces of code, and let the agent
+  explain why its version is fine. Also fix the \texttt{v1.16} case.
+\item \textbf{Limit each comment.} Cap the number of tries and tokens per
+  comment, and turn on prompt caching to lower cost.
+\item \textbf{Run the same 20 cases again} to see if these changes help,
+  then finish the 4 cases that ran out of budget.
+\item \textbf{Test the 155 hard cases.} Their tests are public; we need to
+  check that their Docker images download.
+\item \textbf{Add CodeRabbit} as a review source (needs a CodeRabbit
+  account), to fill the full grid: two review sources $\times$ two fixers.
+\end{enumerate}
+
+%% ---------------------------------------------------------------------------
+\begin{acks}
+\textbf{Use of generative AI.} Following the course syllabus, we disclose
+that this project used a generative AI coding assistant (Claude, through
+Claude Code and Cowork) for implementation, debugging, running the
+experiments, and drafting parts of this report from results and decisions
+supplied by the authors. A full record of these sessions is available on
+request and will be included with the final submission. All raw results,
+scripts and logs are in our project repository
+(\texttt{validation/results/trackb/}, \texttt{validation/run\_trackb.py}).
+\end{acks}
+
+\section*{Ethics and Privacy Statement}
+This work uses only public open-source code and a public benchmark. It
+involves no human subjects and no personal data. A tool that changes code
+automatically can introduce bugs if people trust it blindly; crfix is
+designed to explain each fix and to be reviewed by a person before use.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}
+\endinput
