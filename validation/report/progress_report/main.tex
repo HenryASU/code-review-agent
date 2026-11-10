@@ -3,19 +3,10 @@
 %%
 %% TODO before submission:
 %%   - confirm the CCS concepts at https://dl.acm.org/ccs
-%%   - rights block below uses ACM's sample values; replace them if the course gives real ones
-\documentclass[sigconf]{acmart}
-
-%% Rights management information, kept exactly as in ACM's sigconf sample (sample values).
-%% Replace these with the values from a rights form if the course provides them.
-\setcopyright{acmlicensed}
-\copyrightyear{2018}
-\acmYear{2018}
-\acmDOI{XXXXXXX.XXXXXXX}
-\acmConference[Conference acronym 'XX]{Make sure to enter the correct
-  conference title from your rights confirmation email}{June 03--05,
-  2018}{Woodstock, NY}
-\acmISBN{978-1-4503-XXXX-X/2018/06}
+%% Course instructions: remove copyright, ISBN and DOI with these three lines.
+\documentclass[sigconf, authorversion, nonacm]{acmart}
+\settopmatter{printacmref=false}
+\setcopyright{none}
 
 \AtBeginDocument{%
   \providecommand\BibTeX{{Bib\TeX}}}
@@ -141,21 +132,43 @@ to check each part, and once on 20 cases (16 finished) against the
 benchmark's hidden tests.
 
 %% ---------------------------------------------------------------------------
-\section{Background: the c-CRAB Benchmark}
+\section{Related Work}
 
-c-CRAB~\cite{ccrab-paper, ccrab-repo} turns real review comments from GitHub
-pull requests into hidden tests. A test fails on the code before the fix and
-passes only when the comment is properly handled. Each case comes with a
-ready-made Docker image, so the tests run the same way for everyone.
+\paragraph{The c-CRAB benchmark.} c-CRAB~\cite{ccrab-paper, ccrab-repo}
+turns real review comments from GitHub pull requests into hidden tests. A
+test fails on the code before the fix and passes only when the comment is
+properly handled. c-CRAB was built to compare \emph{review} tools. A review
+tool writes comments, a fixed ``standard fixer'' (Claude Code) changes the
+code based on those comments, and the hidden tests score the result. That
+standard fixer is the part crfix replaces. Unlike crfix, c-CRAB's described
+fixing procedure does not explicitly separate reviewer-intent
+interpretation, context retrieval, and patch validation into dedicated
+stages.
 
-c-CRAB was built to compare \emph{review} tools. A review tool writes
-comments, a fixed ``standard fixer'' (Claude Code) changes the code based on
-those comments, and the hidden tests score the result. That standard fixer
-is the part crfix replaces. Unlike crfix, c-CRAB's described fixing
-procedure does not explicitly separate reviewer-intent interpretation,
-context retrieval, and patch validation into dedicated stages.
+\paragraph{CodeRabbit.} The benchmark's code already supports CodeRabbit, a
+popular commercial review tool, but to our knowledge no published result
+reports it. We plan to add this number (Section~\ref{sec:next}).
 
-\paragraph{How the cases were chosen.} The benchmark's data files show a
+\paragraph{Repository context.} RepoGraph~\cite{repograph} builds a graph of
+a whole code repository and gives it to AI software engineering agents. This
+improved their results on real GitHub issues. crfix's Ground step
+(Section~\ref{sec:methods}) follows the same idea, using a code index
+instead of a full graph.
+
+\paragraph{Retrieval for program repair.} RAP-Gen~\cite{rapgen} finds past
+bug fixes that look like the current bug and gives them to the model, which
+improved automatic program repair. crfix's Retrieve step does the same with
+past review comments and how they were resolved.
+
+%% ---------------------------------------------------------------------------
+\section{Data}
+
+\paragraph{The benchmark data.} We use the public c-CRAB
+data~\cite{ccrab-repo}. Each case is a real pull request with one or more
+review comments, a hidden test for each comment, and a ready-made Docker
+image, so the tests run the same way for everyone.
+
+\paragraph{How the benchmark cases were chosen.} The benchmark's data files show a
 four-stage filter. It starts with 671 pull requests (1,313 comments). After
 a comment-quality filter and test generation, 339 pull requests (485
 comments) have a checked fail-then-pass test. In the last stage, the
@@ -166,12 +179,21 @@ are exactly what crfix is meant for. Their tests are still in the public
 data (314 checked tests), so we can measure them later. We have not yet
 checked that their Docker images download.
 
-\paragraph{CodeRabbit.} The benchmark's code already supports CodeRabbit, a
-popular commercial review tool, but to our knowledge no published result
-reports it. We plan to add this number (Section~\ref{sec:next}).
+\paragraph{Our cases.} We picked 10 cases from the 184, one per project,
+with the smallest code changes (to keep runs fast). For the main run we
+added 10 more cases picked at random (fixed seed), for 20 in total. We have
+no training step, so there is no train/test split; in the final report we
+will keep the cases we use for tuning separate from the cases we report.
+
+\paragraph{The review comments.} For the first check of each stage we used
+the original human review comments. For the main run we used the review
+comments that Claude Code wrote for each case, which c-CRAB publishes
+together with the standard fixer's results. The 16 cases that finished have
+86 such comments.
 
 %% ---------------------------------------------------------------------------
-\section{How crfix Works}
+\section{Methods}
+\label{sec:methods}
 
 crfix handles one review comment at a time, in six steps:
 
@@ -242,13 +264,18 @@ Figure~\ref{fig:pipeline} shows how the steps fit together.
 \end{figure}
 
 %% ---------------------------------------------------------------------------
-\section{Experiments So Far}
+\section{Experiments}
 
-\subsection{Setup}
+We ran two experiments with a live AI model.
 
-\paragraph{Cases.} We picked 10 cases from the 184, one per project, with
-the smallest code changes (to keep runs fast). For the larger run we added
-10 more cases picked at random (fixed seed), for 20 in total.
+\paragraph{Experiment 1: each stage alone.} We ran the Interpret, Fix and
+Judge steps on 3 cases with very clear comments (ansible-59946,
+python-telegram-bot-3514, numpy-12123), using \texttt{claude-opus-5}. For
+the Judge, we also wrote 4 deliberately bad fixes, to see if it rejects
+them.
+
+\paragraph{Experiment 2: main run with hidden tests.} We ran the whole crfix
+pipeline on the 20 cases and scored the results with the hidden tests.
 
 \paragraph{Fair comparison.} The benchmark authors already published the
 standard fixer's results on all 184 cases, using the reviews written by
@@ -288,11 +315,12 @@ tells us what caused a difference. This report fills one cell.
   \end{tabular}
 \end{table}
 
-\subsection{First Check: Each Stage Alone}
+%% ---------------------------------------------------------------------------
+\section{Results}
 
-We first ran the Interpret, Fix and Judge steps on 3 cases with very clear
-comments (ansible-59946, python-telegram-bot-3514, numpy-12123), using
-\texttt{claude-opus-5}. Table~\ref{tab:stages} shows the result.
+\subsection{Experiment 1: Each Stage Alone}
+
+Table~\ref{tab:stages} shows the result of the first experiment.
 
 \begin{table}
   \caption{Each stage on 3 hand-picked cases.}
@@ -351,7 +379,7 @@ the loop that already validates each row:
 
 \noindent In substance, this is the same fix the project's maintainers merged.
 
-\subsection{Main Run: 20 Cases With Hidden Tests}
+\subsection{Experiment 2: Main Run With Hidden Tests}
 
 Table~\ref{tab:trackb} shows the 16 cases that finished. The other 4
 (ColossalAI-4080, pandas-35974, pandas-55938, sqlglot-5284) stopped when
@@ -411,10 +439,7 @@ comments in total. Table~\ref{tab:outcomes} shows how crfix ended on each.
   \end{tabular}
 \end{table}
 
-%% ---------------------------------------------------------------------------
-\section{What We Learned}
-
-\subsection{A Check That Was Too Strict}
+\subsection{Why crfix Got Stuck: A Check That Was Too Strict}
 
 The biggest finding is about crfix itself. In the Interpret step, the model
 often writes exact pieces of code into the contract, for example ``the fix
@@ -514,7 +539,7 @@ cases, a check meant to stop shallow fixes pushed the model away from the
 right fix, or made a good fix impossible. Our checks need the same care as
 the model's output.
 
-\subsection{The Agent Rarely Used the Code Map}
+\subsection{How the Agent Used the Code Map}
 
 The main idea of crfix is to give the model the structure of the code.
 crfix does this in two ways: it puts a summary of the code map in the first
@@ -525,6 +550,9 @@ times and for usages only 2 times. So the agent mostly explored the code the
 way it would without our map. This does not yet show that the map is
 useless (its summary is always in the prompt), but it tells us what to test
 next: run the same cases with the map turned off and compare.
+
+%% ---------------------------------------------------------------------------
+\section{Discussion}
 
 \subsection{The Judge Agreed, but Not Always for the Right Reason}
 
@@ -562,8 +590,7 @@ The 20-case run cost \$51.65 (about \$3.20 per case, from \$0.24 to
 \$7.80), and each case took 4 to 40 minutes. The 3-case check cost less
 than \$1. Most of the cost came from the stuck comments above.
 
-%% ---------------------------------------------------------------------------
-\section{Limitations}
+\subsection{Limitations}
 
 \begin{itemize}
 \item \textbf{Small sample.} 16 finished cases and 24 tests.
@@ -582,8 +609,12 @@ than \$1. Most of the cost came from the stuck comments above.
 \end{itemize}
 
 %% ---------------------------------------------------------------------------
-\section{Next Steps}
+\section{Conclusion}
 \label{sec:next}
+
+Conclusions TBD pending the full evaluation. So far, crfix is built and
+works end to end, and our first real test points to one clear problem to fix
+first: the Check step. The work left before the final report is:
 
 \begin{enumerate}
 \item \textbf{Make the check less strict.} Check for names (such as
