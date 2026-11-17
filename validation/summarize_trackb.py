@@ -91,7 +91,7 @@ def main() -> None:
         "replay_parity": f"{sum(1 for r in rows if r.get('replay_matches_published'))}/"
                          f"{sum(1 for r in rows if 'replay_matches_published' in r)}",
     }
-    suffix = f"_{args.tag}" if args.tag else ""
+    suffix = (f"_{args.tag}" if args.tag else "") + ("" if args.subset == "subset20.json" else "_" + Path(args.subset).stem)
     (ROOT / f"summary{suffix}.json").write_text(json.dumps({"aggregate": agg, "rows": rows}, indent=2))
 
     lines = ["# Track B summary", "", "```json", json.dumps(agg, indent=2), "```", "",
