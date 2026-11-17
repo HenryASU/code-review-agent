@@ -1,0 +1,248 @@
+{
+  "instance_id": "tobymao__sqlglot-5284@3f57fcd",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 4,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "sqlglot/dialects/databricks.py",
+      "line": 122,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:func_name=\"STRING_AGG\"",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff modifies exactly the line identified in the review comment, changing the exp.GroupConcat mapping to pass func_name=\"STRING_AGG\" to groupconcat_sql. This directly addresses the request to use STRING_AGG instead of the default LISTAGG, fixes the root cause (the missing func_name override at the generation mapping site), and makes no other changes beyond what was requested."
+      },
+      "intent": {
+        "requested_action": "replace_api",
+        "directive": "Call groupconcat_sql with func_name=\"STRING_AGG\" when mapping exp.GroupConcat in the Databricks generator so that STRING_AGG round-trips correctly instead of being silently renamed to LISTAGG.",
+        "explicit_targets": [
+          "exp.GroupConcat",
+          "groupconcat_sql",
+          "func_name"
+        ],
+        "must_introduce": [
+          "func_name=\"STRING_AGG\""
+        ],
+        "must_remove": [],
+        "reported_symptom": "STRING_AGG parsed from Databricks input is silently renamed to LISTAGG in Databricks output instead of round-tripping as STRING_AGG.",
+        "out_of_scope": [
+          "changing how LISTAGG is parsed",
+          "modifying the groupconcat_sql helper function itself",
+          "adding a new separate handler for LISTAGG",
+          "altering other dialect mappings for GroupConcat"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sqlglot/dialects/databricks.py\n+++ b/sqlglot/dialects/databricks.py\n@@ -88,7 +88,7 @@\n                 e.this,\n             ),\n             exp.DatetimeTrunc: timestamptrunc_sql(),\n-            exp.GroupConcat: lambda self, e: groupconcat_sql(self, e),\n+            exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, func_name=\"STRING_AGG\"),\n             exp.Select: transforms.preprocess(\n                 [\n                     transforms.eliminate_distinct_on,\n",
+      "written": [
+        "sqlglot/dialects/databricks.py"
+      ],
+      "tokens": {
+        "input_tokens": 2877,
+        "output_tokens": 2026,
+        "cache_creation_input_tokens": 8081,
+        "cache_read_input_tokens": 15439
+      },
+      "seconds": 38.6
+    },
+    {
+      "finding_index": 3,
+      "file": "sqlglot/dialects/databricks.py",
+      "line": 122,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the inline comment requested by the reviewer, placed directly above the `exp.GroupConcat` entry in `Databricks.Generator.TRANSFORMS`. The comment clearly documents that Databricks always supports STRING_AGG natively and intentionally bypasses the Spark<4 ARRAY_TO_STRING fallback. No other code changes are introduced, keeping the scope minimal and appropriate."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Add an inline comment next to the `exp.GroupConcat: groupconcat_sql` entry in `Databricks.Generator.TRANSFORMS` explaining that it intentionally bypasses the Spark<4 `ARRAY_TO_STRING` fallback because Databricks always supports LISTAGG/STRING_AGG natively.",
+        "explicit_targets": [
+          "exp.GroupConcat",
+          "groupconcat_sql",
+          "Databricks.Generator.TRANSFORMS"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The bypass of Spark's version-gated `_groupconcat_sql` logic is implicit and undocumented, making the intent unclear.",
+        "out_of_scope": [
+          "changing the mapping of exp.GroupConcat in TRANSFORMS",
+          "adding version-gating logic to Databricks",
+          "modifying Spark's _groupconcat_sql",
+          "refactoring columndef_sql or other methods in the shown code"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sqlglot/dialects/databricks.py\n+++ b/sqlglot/dialects/databricks.py\n@@ -88,6 +88,7 @@\n                 e.this,\n             ),\n             exp.DatetimeTrunc: timestamptrunc_sql(),\n+            # Always use STRING_AGG directly; Databricks doesn't need the Spark<4 ARRAY_TO_STRING fallback\n             exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, func_name=\"STRING_AGG\"),\n             exp.Select: transforms.preprocess(\n                 [\n",
+      "written": [
+        "sqlglot/dialects/databricks.py"
+      ],
+      "tokens": {
+        "input_tokens": 2896,
+        "output_tokens": 1309,
+        "cache_creation_input_tokens": 3756,
+        "cache_read_input_tokens": 5931
+      },
+      "seconds": 22.4
+    },
+    {
+      "finding_index": 1,
+      "file": "tests/dialects/test_databricks.py",
+      "line": 222,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan after 12 turns",
+      "tokens": {
+        "input_tokens": 1715,
+        "output_tokens": 1830,
+        "cache_creation_input_tokens": 21508,
+        "cache_read_input_tokens": 144076
+      },
+      "seconds": 39.3
+    },
+    {
+      "finding_index": 2,
+      "file": "tests/dialects/test_mysql.py",
+      "line": null,
+      "type": "suggestion",
+      "error": "LLMError: no accepted submit_fix_plan after 12 turns",
+      "tokens": {
+        "input_tokens": 1403,
+        "output_tokens": 1907,
+        "cache_creation_input_tokens": 21154,
+        "cache_read_input_tokens": 143075
+      },
+      "seconds": 96.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 8891,
+    "output_tokens": 7072,
+    "cache_creation_input_tokens": 54499,
+    "cache_read_input_tokens": 308521
+  },
+  "diff": "diff --git a/sqlglot/dialects/databricks.py b/sqlglot/dialects/databricks.py\nindex b93b0529c..034caf94e 100644\n--- a/sqlglot/dialects/databricks.py\n+++ b/sqlglot/dialects/databricks.py\n@@ -88,7 +88,8 @@ class Databricks(Spark):\n                 e.this,\n             ),\n             exp.DatetimeTrunc: timestamptrunc_sql(),\n-            exp.GroupConcat: lambda self, e: groupconcat_sql(self, e),\n+            # Always use STRING_AGG directly; Databricks doesn't need the Spark<4 ARRAY_TO_STRING fallback\n+            exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, func_name=\"STRING_AGG\"),\n             exp.Select: transforms.preprocess(\n                 [\n                     transforms.eliminate_distinct_on,\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_databricks_generator_uses_groupconcat_sql_transform_directly FAILED [100%]\n\n=================================== FAILURES ===================================\n______ test_databricks_generator_uses_groupconcat_sql_transform_directly _______\ntest_review_comment_0.py:15: in test_databricks_generator_uses_groupconcat_sql_transform_directly\n    assert (\nE   AssertionError: Databricks.Generator.TRANSFORMS[exp.GroupConcat] should be the groupconcat_sql function object\nE   assert <function Databricks.Generator.<lambda> at 0x7f626442afc0> is groupconcat_sql\n=========================== short test summary info ============================\nFAILED ../dev::test_databricks_generator_uses_groupconcat_sql_transform_directly\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.29s ===============================\n\n"
+    }
+  ],
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 289.3,
+  "log": [
+    "01:32:41 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "01:32:41 precedents: []",
+    "01:32:47 intent: replace_api \u2014 Call groupconcat_sql with func_name=\"STRING_AGG\" when mapping exp.GroupConcat in the Databricks generator so that STRING_AGG round-trips correctly instead of being silently renamed to LISTAGG.",
+    "01:32:52   tool search_code: {\"pattern\": \"GroupConcat.*groupconcat_sql\\\\|groupconcat_sql.*GroupConcat\"}",
+    "01:32:52   tool search_code: {\"pattern\": \"GroupConcat\"}",
+    "01:32:54   tool read_file: {\"path\": \"sqlglot/dialects/databricks.py\", \"start_line\": 1, \"end_line\": 150}",
+    "01:32:55   tool find_definition: {\"symbol\": \"groupconcat_sql\"}",
+    "01:32:56   tool read_file: {\"path\": \"sqlglot/dialects/dialect.py\", \"start_line\": 1881, \"end_line\": 1920}",
+    "01:33:16   tool submit: accepted",
+    "01:33:19 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "01:33:19 precedents: []",
+    "01:33:25 intent: style \u2014 Add an inline comment next to the `exp.GroupConcat: groupconcat_sql` entry in `Databricks.Generator.TRANSFORMS` explaining that it intentionally bypasses the Spark<4 `ARRAY_TO_STRING` fallback because Databricks always supports LISTAGG/STRING_AGG natively.",
+    "01:33:28   tool search_code: {\"pattern\": \"exp\\\\.GroupConcat.*groupconcat_sql\"}",
+    "01:33:28   tool search_code: {\"pattern\": \"TRANSFORMS.*Databricks\"}",
+    "01:33:30   tool read_file: {\"path\": \"sqlglot/dialects/databricks.py\", \"start_line\": 80, \"end_line\": 105}",
+    "01:33:39   tool submit: accepted",
+    "01:33:42 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "01:33:42 precedents: []",
+    "01:33:46 intent: add_handling \u2014 Add a validate_all test that reads STRING_AGG from Databricks and verifies it generates correct Databricks SQL output, to cover the originally reported regression.",
+    "01:33:49   tool read_file: {\"path\": \"tests/dialects/test_databricks.py\", \"start_line\": 200, \"end_line\": 280}",
+    "01:33:49   tool search_code: {\"pattern\": \"LISTAGG\\\\|STRING_AGG\"}",
+    "01:33:51   tool search_code: {\"pattern\": \"LISTAGG\"}",
+    "01:33:51   tool search_code: {\"pattern\": \"STRING_AGG\"}",
+    "01:33:54   tool search_code: {\"pattern\": \"LISTAGG.*databricks\\\\|databricks.*LISTAGG\"}",
+    "01:33:54   tool search_code: {\"pattern\": \"test_listagg\\\\|test_string_agg\"}",
+    "01:33:56   tool search_code: {\"pattern\": \"LISTAGG\"}",
+    "01:34:00   tool search_code: {\"pattern\": \"LISTAGG.*test_databricks\\\\|listagg.*databricks\"}",
+    "01:34:00   tool read_file: {\"path\": \"tests/dialects/test_databricks.py\", \"start_line\": 1, \"end_line\": 50}",
+    "01:34:01   tool search_code: {\"pattern\": \"LISTAGG\"}",
+    "01:34:03   tool read_file: {\"path\": \"tests/dialects/test_databricks.py\", \"start_line\": 50, \"end_line\": 150}",
+    "01:34:05   tool read_file: {\"path\": \"tests/dialects/test_databricks.py\", \"start_line\": 150, \"end_line\": 225}",
+    "01:34:13   tool find_definition: {\"symbol\": \"Databricks\"}",
+    "01:34:14   tool search_code: {\"pattern\": \"STRING_AGG.*databricks\\\\|databricks.*STRING_AGG\"}",
+    "01:34:15   tool read_file: {\"path\": \"sqlglot/dialects/databricks.py\", \"start_line\": 1, \"end_line\": 150}",
+    "01:34:19   tool search_code: {\"pattern\": \"\\\\\\\"STRING_AGG\\\\\\\".*parser\\\\|STRING_AGG.*from_arg_list\"}",
+    "01:34:20   tool find_definition: {\"symbol\": \"groupconcat_sql\"}",
+    "01:34:21   tool read_file: {\"path\": \"sqlglot/dialects/dialect.py\", \"start_line\": 1881, \"end_line\": 1920}",
+    "01:34:22 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "01:34:22 precedents: []",
+    "01:34:36 intent: other \u2014 Either change the Databricks expected outputs in the GROUP_CONCAT transpilation tests from LISTAGG(...) to STRING_AGG(...) if STRING_AGG becomes the canonical Databricks form, or add a comment explaining why LISTAGG is intentionally used.",
+    "01:34:39   tool search_code: {\"pattern\": \"GROUP_CONCAT\"}",
+    "01:34:39   tool search_code: {\"pattern\": \"LISTAGG\"}",
+    "01:34:42   tool search_code: {\"pattern\": \"GROUP_CONCAT.*databricks\\\\|databricks.*GROUP_CONCAT\"}",
+    "01:34:42   tool search_code: {\"pattern\": \"STRING_AGG\"}",
+    "01:35:11   tool search_code: {\"pattern\": \"databricks.*LISTAGG\\\\|LISTAGG.*databricks\"}",
+    "01:35:41   tool search_code: {\"pattern\": \"databricks.*STRING_AGG\\\\|STRING_AGG.*databricks\"}",
+    "01:35:43   tool search_code: {\"pattern\": \"test_group_concat\\\\|test_GROUP_CONCAT\"}",
+    "01:35:43   tool find_definition: {\"symbol\": \"TestMySQL\"}",
+    "01:35:46   tool search_code: {\"pattern\": \"GROUP_CONCAT.*test_mysql\\\\|test_mysql.*GROUP_CONCAT\"}",
+    "01:35:46   tool search_code: {\"pattern\": \"LISTAGG.*test_mysql.py\\\\|test_mysql.py.*LISTAGG\"}",
+    "01:35:47   tool search_code: {\"pattern\": \"GROUP_CONCAT\"}",
+    "01:35:50   tool search_code: {\"pattern\": \"LISTAGG\"}",
+    "01:35:52   tool search_code: {\"pattern\": \"GROUP_CONCAT\"}",
+    "01:35:53   tool read_file: {\"path\": \"tests/dialects/test_mysql.py\", \"start_line\": 1, \"end_line\": 50}",
+    "01:35:55   tool search_code: {\"pattern\": \"GROUP_CONCAT.*test\"}",
+    "01:35:56   tool search_code: {\"pattern\": \"group_concat\"}",
+    "01:35:58   tool read_file: {\"path\": \"tests/dialects/test_mysql.py\", \"start_line\": 1, \"end_line\": 100}"
+  ]
+}
