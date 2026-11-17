@@ -180,9 +180,10 @@ def pull(image: str) -> None:
 # -- crfix --------------------------------------------------------------------
 
 
-def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budget, log) -> tuple[list[dict], dict]:
+def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budget, log,
+                     config: Config | None = None) -> tuple[list[dict], dict]:
     llm = LLM(model=model, effort="high")
-    resolver = Resolver(open_index(repo), HistoryStore(), llm, Config(), log=log)
+    resolver = Resolver(open_index(repo), HistoryStore(), llm, config or Config(), log=log)
     rows = []
     # Bottom-up per file, so an accepted edit does not shift the lines later findings point at.
     order = sorted(range(len(findings)), key=lambda k: (findings[k].get("file") or "", -(findings[k].get("line") or 0)))
@@ -270,7 +271,11 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
                 r = sh(["docker", "cp", f"{c.name}:/workspace", str(repo)], timeout=1800)
                 if r.returncode:
                     raise RuntimeError(f"docker cp failed: {r.stderr[:500]}")
-                rows, usage = resolve_findings(repo, findings, args.model, budget, log)
+                config = Config(max_fix_turns=args.max_turns, use_repo_map=not args.no_repo_map)
+                rows, usage = resolve_findings(repo, findings, args.model, budget, log, config)
+                result["config"] = {"max_fix_turns": config.max_fix_turns,
+                                    "max_fix_input_tokens": config.max_fix_input_tokens,
+                                    "use_repo_map": config.use_repo_map}
                 result.update(findings=rows, usage=usage)
                 # Bytes, not text mode: text mode turns CRLF into LF and the diff no longer applies to CRLF files.
                 diff = subprocess.run(["git", "-C", str(repo), "diff"], capture_output=True).stdout.decode(
@@ -344,6 +349,8 @@ def main() -> None:
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--max-turns", type=int, default=Config().max_fix_turns, help="Config.max_fix_turns")
+    ap.add_argument("--no-repo-map", action="store_true", help="ablation: turn the repo map off")
     ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
     ap.add_argument("--reviews", choices=["claude-code", "human"], default="claude-code",
                     help="review comments to resolve: Claude Code's published reviews, or the original human ones")

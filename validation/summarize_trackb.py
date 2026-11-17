@@ -24,16 +24,19 @@ def cost(usage: dict | None, model: str) -> float:
 def _gave_up(finding: dict) -> bool:
     """The fix loop ended without an accepted plan: 30 turns used, or the model stopped without submitting."""
     err = finding.get("error") or ""
-    return "after 30 turns" in err or "without calling submit_fix_plan" in err
+    return "no accepted submit_fix_plan" in err or "without calling submit_fix_plan" in err
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="claude-sonnet-4-6")
     ap.add_argument("--tag", default="", help="results folder suffix used by run_trackb.py --tag")
+    ap.add_argument("--subset", default="subset20.json", help="file in results/trackb listing the instances")
     args = ap.parse_args()
     run = f"{args.model}-{args.tag}" if args.tag else args.model
-    subset = json.loads((ROOT / "subset20.json").read_text())["instances"]
+    subset_info = json.loads((ROOT / args.subset).read_text())
+    subset = subset_info["instances"]
+    first_group = set(subset_info.get("step3", subset[:10]))
     rows, spend = [], 0.0
     for f in sorted((ROOT / run).glob("*/*.json")):
         spend += cost(json.loads(f.read_text()).get("usage"), args.model)
@@ -41,7 +44,7 @@ def main() -> None:
         d = ROOT / run / iid
         res = d / "result.json"
         replay = ROOT / "replay" / iid / "result.json"
-        row = {"instance_id": iid, "group": "step3" if iid in subset[:10] else "random"}
+        row = {"instance_id": iid, "group": "step3" if iid in first_group else "random"}
         if replay.exists():
             rp = json.loads(replay.read_text())
             row["replay_matches_published"] = rp["num_tests_passed"] == rp["published_baseline"]["num_tests_passed"]
