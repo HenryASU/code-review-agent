@@ -83,6 +83,18 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 - **Next:** loosen the `introduces` and `removes` checks, cap turns and tokens per comment, add prompt caching, then re-run the same 20 instances.
 - **Unfinished, out of budget:** ColossalAI-4080, pandas-35974, pandas-55938, sqlglot-5284.
 
+**2026-11-17, crfix v2 and final runs** (results in `validation/results/trackb/`, summaries `summary_v2.md`, `summary_final.md`, `summary_final_heldout20.md`):
+- **crfix v2:** relaxed `introduces`/`removes` checks (count earlier fixes, match names inside quoted expressions, `v1.16` contains `1.16`), fix-loop caps (`max_fix_turns`, `max_fix_input_tokens`), and prompt caching. 42 offline tests pass.
+- **v2 on the 20 development cases (12-turn cap):** crfix 9/32 vs stock 11/32, $0.87 per case (v1: $3.23). "Must add" rejections fell from 64 to 5. But 22 of 111 comments hit the 12-turn cap.
+- **Final config (20-turn cap):**
+  - 13 of 20 held-out cases (`heldout20.json`): crfix 8/38 vs stock 10/38.
+  - 7 of 20 development cases: 7/9 vs 7/9.
+  - Same score on 18 of these 20 cases; stock better on 2.
+- **API credit ran out.** Five results hit by the credit error were moved to `excluded_credit_exhausted/`. The ablation (`--no-repo-map`) was not run.
+- **The 155 dropped (hard) cases have no published Docker images** (all return 401), so they cannot be scored without building images.
+- **Known gap:** some Claude Code reviews name files without their path (`ssh.py`). crfix skipped those comments: 8 comments, all in ansible-62373, a case where both fixers score 0.
+- **Next:** write the final report from these numbers (the progress report is in `validation/report/progress_report/`).
+
 ## Immediate next actions
 
 1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.
