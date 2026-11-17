@@ -1,0 +1,236 @@
+{
+  "instance_id": "mlflow__mlflow-1658@3f53b0b",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 1,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "mlflow/pyfunc/__init__.py",
+      "line": 417,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:tempfile.mkdtemp()",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:TempDir",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the `TempDir` context manager and replaces it with `tempfile.mkdtemp()`, exactly as the reviewer requested. The downloaded model files now live in a stable temp directory that is not auto-cleaned, so `archive_path` and `local_model_path` remain valid for the lifetime of the UDF. The import of `TempDir` is also cleaned up, and `tempfile` is added to imports. No unrelated changes are introduced. The root cause (auto-deletion of `local_tmpdir` on context-manager exit before the UDF is ever called) is eliminated rather than masked."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Widen the scope of the `TempDir` context manager to encompass the UDF's lifetime, or replace it with a stable temp location (e.g., `tempfile.mkdtemp()` without auto-cleanup) so the downloaded model files are not deleted before `predict` and the returned UDF are called.",
+        "explicit_targets": [
+          "TempDir",
+          "SparkModelCache.add_local_model",
+          "archive_path",
+          "local_tmpdir",
+          "predict"
+        ],
+        "must_introduce": [
+          "tempfile.mkdtemp()"
+        ],
+        "must_remove": [
+          "TempDir"
+        ],
+        "reported_symptom": "The `with TempDir()` block exits immediately after `add_local_model` returns, deleting the downloaded model files before the UDF is ever called; the code only works today because `SparkModelCache.add_local_model` stores the zip archive outside `local_tmpdir`.",
+        "out_of_scope": [
+          "changing SparkModelCache.add_local_model internals",
+          "modifying how the zip archive is created",
+          "altering predict logic",
+          "changing result_type validation"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/mlflow/pyfunc/__init__.py\n+++ b/mlflow/pyfunc/__init__.py\n@@ -194,6 +194,7 @@\n import os\n import pandas\n import shutil\n+import tempfile\n from copy import deepcopy\n \n import mlflow\n@@ -203,7 +204,7 @@\n from mlflow.pyfunc.model import PythonModel, PythonModelContext, get_default_conda_env\n from mlflow.tracking.artifact_utils import _download_artifact_from_uri\n from mlflow.utils import PYTHON_VERSION, deprecated, get_major_minor_py_version\n-from mlflow.utils.file_utils import TempDir, _copy_file_or_tree\n+from mlflow.utils.file_utils import _copy_file_or_tree\n from mlflow.utils.model_utils import _get_flavor_configuration\n from mlflow.exceptions import MlflowException\n from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_ALREADY_EXISTS\n@@ -414,10 +415,10 @@\n                     \"of the following types types: {}\".format(str(elem_type), str(supported_types)),\n             error_code=INVALID_PARAMETER_VALUE)\n \n-    with TempDir() as local_tmpdir:\n-        local_model_path = _download_artifact_from_uri(\n-            artifact_uri=model_uri, output_path=local_tmpdir.path())\n-        archive_path = SparkModelCache.add_local_model(spark, local_model_path)\n+    local_tmpdir = tempfile.mkdtemp()\n+    local_model_path = _download_artifact_from_uri(\n+        artifact_uri=model_uri, output_path=local_tmpdir)\n+    archive_path = SparkModelCache.add_local_model(spark, local_model_path)\n \n     def predict(*args):\n         model = SparkModelCache.get_or_load(archive_path)\n",
+      "written": [
+        "mlflow/pyfunc/__init__.py"
+      ],
+      "tokens": {
+        "input_tokens": 3561,
+        "output_tokens": 3681,
+        "cache_creation_input_tokens": 10406,
+        "cache_read_input_tokens": 61605
+      },
+      "seconds": 69.0
+    },
+    {
+      "finding_index": 3,
+      "file": "mlflow/pyfunc/__init__.py",
+      "line": null,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 1463,
+        "output_tokens": 44912,
+        "cache_creation_input_tokens": 49127,
+        "cache_read_input_tokens": 256877
+      },
+      "seconds": 763.2
+    },
+    {
+      "finding_index": 4,
+      "file": "mlflow/pyfunc/__init__.py",
+      "line": null,
+      "type": "suggestion",
+      "error": "BadRequestError: Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011Ch7pEaQ6WCReNitdZox5g'}",
+      "tokens": {
+        "input_tokens": 1468,
+        "output_tokens": 2103,
+        "cache_creation_input_tokens": 15126,
+        "cache_read_input_tokens": 79922
+      },
+      "seconds": 44.9
+    },
+    {
+      "finding_index": 1,
+      "file": "mlflow/store/local_artifact_repo.py",
+      "line": 75,
+      "type": "bug",
+      "error": "BadRequestError: Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011Ch7pFNcDJT6RhcSnBUFE7'}",
+      "tokens": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      },
+      "seconds": 0.7
+    },
+    {
+      "finding_index": 2,
+      "file": "mlflow/store/local_artifact_repo.py",
+      "line": 75,
+      "type": "warning",
+      "error": "BadRequestError: Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011Ch7pFRGhyK29iBaHAR7wZ'}",
+      "tokens": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      },
+      "seconds": 0.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 6492,
+    "output_tokens": 50696,
+    "cache_creation_input_tokens": 74659,
+    "cache_read_input_tokens": 398404
+  },
+  "diff": "diff --git a/mlflow/pyfunc/__init__.py b/mlflow/pyfunc/__init__.py\nindex 52e4aeb12..a1a757407 100644\n--- a/mlflow/pyfunc/__init__.py\n+++ b/mlflow/pyfunc/__init__.py\n@@ -194,6 +194,7 @@ import numpy as np\n import os\n import pandas\n import shutil\n+import tempfile\n from copy import deepcopy\n \n import mlflow\n@@ -203,7 +204,7 @@ from mlflow.models import Model\n from mlflow.pyfunc.model import PythonModel, PythonModelContext, get_default_conda_env\n from mlflow.tracking.artifact_utils import _download_artifact_from_uri\n from mlflow.utils import PYTHON_VERSION, deprecated, get_major_minor_py_version\n-from mlflow.utils.file_utils import TempDir, _copy_file_or_tree\n+from mlflow.utils.file_utils import _copy_file_or_tree\n from mlflow.utils.model_utils import _get_flavor_configuration\n from mlflow.exceptions import MlflowException\n from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_ALREADY_EXISTS\n@@ -414,10 +415,10 @@ def spark_udf(spark, model_uri, result_type=\"double\"):\n                     \"of the following types types: {}\".format(str(elem_type), str(supported_types)),\n             error_code=INVALID_PARAMETER_VALUE)\n \n-    with TempDir() as local_tmpdir:\n-        local_model_path = _download_artifact_from_uri(\n-            artifact_uri=model_uri, output_path=local_tmpdir.path())\n-        archive_path = SparkModelCache.add_local_model(spark, local_model_path)\n+    local_tmpdir = tempfile.mkdtemp()\n+    local_model_path = _download_artifact_from_uri(\n+        artifact_uri=model_uri, output_path=local_tmpdir)\n+    archive_path = SparkModelCache.add_local_model(spark, local_model_path)\n \n     def predict(*args):\n         model = SparkModelCache.get_or_load(archive_path)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "ethod search of re.Pattern object at 0x55acfd24ac80>('import distutils.dir_util as dir_util\\nimport os\\nimport shutil\\n\\nfrom mlflow.store.artifact_repo import ArtifactRepository, verify_artifact_path\\nfrom mlflow.utils.file_utils import mkdir, list_all, get_file_info, local_file_uri_to_path, \\\\\\n    relative_path_to_artifact_path\\n\\n\\nclass LocalArtifactRepository(ArtifactRepository):\\n    \"\"\"Stores artifacts as files in a local directory.\"\"\"\\n\\n    def __init__(self, *args, **kwargs):\\n        super(LocalArtifactRepository, self).__init__(*args, **kwargs)\\n        self._artifact_dir = local_file_uri_to_path(self.artifact_uri)\\n\\n    @property\\n    def artifact_dir(self):\\n        return self._artifact_dir\\n\\n    def log_artifact(self, local_file, artifact_path=None):\\n        verify_artifact_path(artifact_path)\\n        # NOTE: The artifact_path is expected to be in posix format.\\n        # Posix paths work fine on windows but just in case we normalize it here.\\n        if artifact_path:\\n            artifact_path = os.path.normpath(artifact_path)\\n\\n        artifact_dir = os.path.join(self.artifact_dir, artifact_path) if artifact_path else \\\\\\n            self.artifact_dir\\n        if not os.path.exists(artifact_dir):\\n         ...  return os.path.abspath(local_artifact_path)\\n\\n    def list_artifacts(self, path=None):\\n        # NOTE: The path is expected to be in posix format.\\n        # Posix paths work fine on windows but just in case we normalize it here.\\n        if path:\\n            path = os.path.normpath(path)\\n        list_dir = os.path.join(self.artifact_dir, path) if path else self.artifact_dir\\n        if os.path.isdir(list_dir):\\n            artifact_files = list_all(list_dir, full_path=True) + [list_dir]\\n            infos = [get_file_info(f,\\n                                   relative_path_to_artifact_path(\\n                                       os.path.relpath(f, self.artifact_dir)))\\n                     for f in artifact_files]\\n            return sorted(infos, key=lambda f: f.path)\\n        else:\\n            return []\\n\\n    def _download_file(self, remote_file_path, local_path):\\n        # NOTE: The remote_file_path is expected to be in posix format.\\n        # Posix paths work fine on windows but just in case we normalize it here.\\n        remote_file_path = os.path.join(self.artifact_dir, os.path.normpath(remote_file_path))\\n        shutil.copyfile(remote_file_path, local_path)\\n')\nE    +    where <built-in method search of re.Pattern object at 0x55acfd24ac80> = re.compile('artifact_files\\\\s*=\\\\s*list_all\\\\(\\\\s*list_dir\\\\s*,\\\\s*full_path\\\\s*=\\\\s*True\\\\s*\\\\)\\\\s*\\\\+\\\\s*\\\\[\\\\s*list_dir\\\\s*\\\\]').search\n=========================== short test summary info ============================\nFAILED ../dev::test_local_artifact_repo_list_artifacts_does_not_append_list_dir\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n"
+    }
+  ],
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 974.6,
+  "log": [
+    "03:32:55 repo map [jedi]: 2 symbols, 1 defs, 12 refs",
+    "03:32:55 precedents: []",
+    "03:33:02 intent: fix_bug \u2014 Widen the scope of the `TempDir` context manager to encompass the UDF's lifetime, or replace it with a stable temp location (e.g., `tempfile.mkdtemp()` without auto-cleanup) so the downloaded model files are not deleted before `predict` and the returned UDF are called.",
+    "03:33:04   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 395, \"end_line\": 460}",
+    "03:33:06   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 1, \"end_line\": 40}",
+    "03:33:08   tool search_code: {\"pattern\": \"import tempfile\"}",
+    "03:33:10   tool search_code: {\"pattern\": \"^import\\\\|^from.*import\"}",
+    "03:33:12   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 60, \"end_line\": 100}",
+    "03:33:14   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 130, \"end_line\": 175}",
+    "03:33:16   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 200, \"end_line\": 240}",
+    "03:33:18   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 190, \"end_line\": 212}",
+    "03:33:22   tool search_code: {\"pattern\": \"TempDir\"}",
+    "03:33:32   tool read_file: {\"path\": \"mlflow/utils/file_utils.py\", \"start_line\": 167, \"end_line\": 210}",
+    "03:33:57   tool submit: accepted",
+    "03:34:01 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "03:34:01 precedents: []",
+    "03:34:11 intent: add_handling \u2014 Clean up the temporary zip archive produced by `SparkModelCache.add_local_model` (created via `tempfile.mkstemp` and `shutil.make_archive`) so it is deleted after use instead of being left on the driver's filesystem indefinitely.",
+    "03:34:15   tool search_code: {\"pattern\": \"SparkModelCache\"}",
+    "03:34:15   tool search_code: {\"pattern\": \"add_local_model\"}",
+    "03:34:18   tool read_file: {\"path\": \"mlflow/pyfunc/spark_model_cache.py\", \"start_line\": 1, \"end_line\": 70}",
+    "03:34:18   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 390, \"end_line\": 450}",
+    "03:35:30   tool read_file: {\"path\": \"mlflow/pyfunc/spark_model_cache.py\", \"start_line\": 28, \"end_line\": 39}",
+    "03:35:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near mlflow/pyfunc/__init__.py:1 or in a file defining its symbols",
+    "03:37:15   tool search_code: {\"pattern\": \"^import os\"}",
+    "03:37:15   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 1, \"end_line\": 40}",
+    "03:37:17   tool search_code: {\"pattern\": \"import os\"}",
+    "03:37:17   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 130, \"end_line\": 170}",
+    "03:37:19   tool search_code: {\"pattern\": \"import os.*pyfunc/__init__\"}",
+    "03:37:19   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 195, \"end_line\": 230}",
+    "03:37:52   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 185, \"end_line\": 200}",
+    "03:38:46   tool read_file: {\"path\": \"tests/pyfunc/test_spark.py\", \"start_line\": 115, \"end_line\": 140}",
+    "03:40:59   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 340, \"end_line\": 395}",
+    "03:41:01   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 418, \"end_line\": 465}",
+    "03:43:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near mlflow/pyfunc/__init__.py:1 or in a file defining its symbols",
+    "03:44:57   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near mlflow/pyfunc/__init__.py:1 or in a file defining its symbols",
+    "03:46:44   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 188, \"end_line\": 225}",
+    "03:46:44 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "03:46:44 precedents: []",
+    "03:46:51 intent: add_handling \u2014 Add unit tests that cover the pre-1980 timestamp bug fix: one test mocking `_download_artifact_from_uri` to return files with epoch-0 timestamps and asserting `spark_udf` no longer raises `ValueError: ZIP does not support timestamps before 1980`, and one test for the `LocalArtifactRepository.download_artifacts` path when `dst_path` is specified.",
+    "03:46:55   tool search_code: {\"pattern\": \"1980\"}",
+    "03:46:55   tool search_code: {\"pattern\": \"spark_udf\"}",
+    "03:46:56   tool search_code: {\"pattern\": \"ZIP does not support timestamps\"}",
+    "03:46:56   tool search_code: {\"pattern\": \"timestamp\"}",
+    "03:46:58   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 330, \"end_line\": 450}",
+    "03:46:58   tool read_file: {\"path\": \"tests/pyfunc/test_spark.py\", \"start_line\": 1, \"end_line\": 120}",
+    "03:47:01   tool read_file: {\"path\": \"tests/pyfunc/test_spark.py\", \"start_line\": 120, \"end_line\": 200}",
+    "03:47:01   tool search_code: {\"pattern\": \"_download_artifact_from_uri\"}",
+    "03:47:04   tool search_code: {\"pattern\": \"fix.*timestamp\\\\|timestamp.*fix\\\\|utime\\\\|os.utime\\\\|st_mtime\\\\|pre-1980\\\\|pre_1980\\\\|epoch\"}",
+    "03:47:04   tool find_definition: {\"symbol\": \"SparkModelCache.add_local_model\"}",
+    "03:47:05   tool read_file: {\"path\": \"mlflow/pyfunc/spark_model_cache.py\", \"start_line\": 1, \"end_line\": 100}",
+    "03:47:10   tool search_code: {\"pattern\": \"make_archive\\\\|zipfile\\\\|shutil\"}",
+    "03:47:10   tool find_definition: {\"symbol\": \"LocalArtifactRepository.download_artifacts\"}",
+    "03:47:11   tool read_file: {\"path\": \"mlflow/store/local_artifact_repo.py\", \"start_line\": 1, \"end_line\": 100}",
+    "03:47:15   tool search_code: {\"pattern\": \"utime\\\\|touch\\\\|st_mtime\\\\|timegm\\\\|mktime\\\\|1970\\\\|1980\\\\|timestamp.*fix\\\\|fix.*timestamp\"}",
+    "03:47:15   tool read_file: {\"path\": \"mlflow/pyfunc/__init__.py\", \"start_line\": 415, \"end_line\": 480}",
+    "03:47:19   tool search_code: {\"pattern\": \"fix_timestamps\\\\|_fix_file_timestamps\\\\|_set_timestamps\\\\|walk.*utime\"}",
+    "03:47:19   tool search_code: {\"pattern\": \"datetime.*1980\\\\|zip.*1980\\\\|ValueError.*ZIP\"}",
+    "03:47:30 repo map [jedi]: 4 symbols, 2 defs, 12 refs",
+    "03:47:30 precedents: []",
+    "03:47:30 repo map [jedi]: 4 symbols, 2 defs, 12 refs",
+    "03:47:30 precedents: []"
+  ]
+}
