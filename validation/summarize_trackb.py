@@ -15,9 +15,10 @@ PRICES = {"claude-sonnet-4-6": (3.0, 15.0), "claude-opus-5": (5.0, 25.0)}
 
 
 def cost(usage: dict | None, model: str) -> float:
-    u = usage or {}
-    p = PRICES[model]
-    return (u.get("input_tokens", 0) * p[0] + u.get("output_tokens", 0) * p[1]) / 1e6
+    """Cache writes cost 1.25x input, cache reads 0.1x input."""
+    u, (p_in, p_out) = usage or {}, PRICES[model]
+    return (u.get("input_tokens", 0) * p_in + u.get("cache_creation_input_tokens", 0) * p_in * 1.25
+            + u.get("cache_read_input_tokens", 0) * p_in * 0.1 + u.get("output_tokens", 0) * p_out) / 1e6
 
 
 def _gave_up(finding: dict) -> bool:
@@ -29,13 +30,15 @@ def _gave_up(finding: dict) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="claude-sonnet-4-6")
+    ap.add_argument("--tag", default="", help="results folder suffix used by run_trackb.py --tag")
     args = ap.parse_args()
+    run = f"{args.model}-{args.tag}" if args.tag else args.model
     subset = json.loads((ROOT / "subset20.json").read_text())["instances"]
     rows, spend = [], 0.0
-    for f in sorted((ROOT / args.model).glob("*/*.json")):
+    for f in sorted((ROOT / run).glob("*/*.json")):
         spend += cost(json.loads(f.read_text()).get("usage"), args.model)
     for iid in subset:
-        d = ROOT / args.model / iid
+        d = ROOT / run / iid
         res = d / "result.json"
         replay = ROOT / "replay" / iid / "result.json"
         row = {"instance_id": iid, "group": "step3" if iid in subset[:10] else "random"}
@@ -85,7 +88,8 @@ def main() -> None:
         "replay_parity": f"{sum(1 for r in rows if r.get('replay_matches_published'))}/"
                          f"{sum(1 for r in rows if 'replay_matches_published' in r)}",
     }
-    (ROOT / "summary.json").write_text(json.dumps({"aggregate": agg, "rows": rows}, indent=2))
+    suffix = f"_{args.tag}" if args.tag else ""
+    (ROOT / f"summary{suffix}.json").write_text(json.dumps({"aggregate": agg, "rows": rows}, indent=2))
 
     lines = ["# Track B summary", "", "```json", json.dumps(agg, indent=2), "```", "",
              "| Instance | Status | Tests | crfix | stock | Findings (fixed / no change / gave up) | Cost | Min |",
@@ -97,7 +101,7 @@ def main() -> None:
         lines.append(f"| `{r['instance_id']}` | done | {r['tests']} | {r['crfix_passed']} | {r['stock_passed']} | "
                      f"{r['findings']} ({r['findings_fixed']} / {r['findings_no_change']} / {r['findings_gave_up']}) | "
                      f"${r['cost_usd']:.2f} | {r['minutes']} |")
-    (ROOT / "summary.md").write_text("\n".join(lines) + "\n")
+    (ROOT / f"summary{suffix}.md").write_text("\n".join(lines) + "\n")
     print(json.dumps(agg, indent=2))
 
 

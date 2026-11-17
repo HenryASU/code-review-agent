@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import prompts
-from .checks import apply_edits, check_no_change, regression_check, run_checks, run_tests
+from .checks import _changed_lines, apply_edits, check_no_change, regression_check, run_checks, run_tests
 from .history import HistoryStore
 from .llm import LLM, Tool
 from .models import (
@@ -36,6 +36,10 @@ class Config:
     use_intent: bool = True
     use_judge: bool = True
     max_attempts: int = 2
+    # Caps for one fix loop: turns, and input tokens (cached or not). A comment whose fix keeps failing a
+    # check stops here instead of spending the run's budget.
+    max_fix_turns: int = 12
+    max_fix_input_tokens: int | None = 300_000
     precedents_k: int = 4
     # Shell command run in a scratch copy of the patched repo (e.g. "pytest -x -q tests/unit").
     # None disables the check; a suite that already fails before the fix is reported, not enforced.
@@ -59,6 +63,9 @@ class Resolver:
         self.config = config or Config()
         self.log = log or (lambda _msg: None)
         self._baseline_tests: bool | None = None
+        # Removed/added text of fixes applied so far (see `apply`), so a later comment's contract can
+        # count a change an earlier fix already made.
+        self._applied: tuple[str, str] = ("", "")
 
     def baseline_tests_pass(self) -> bool:
         """Whether `test_command` passes on the unpatched repo. Run once and cached."""
@@ -189,7 +196,7 @@ class Resolver:
             if p.outcome == "no_change":
                 checks, diff = check_no_change(self.repo, comment, intent, p), ""
             else:
-                checks, diff = run_checks(self.repo, comment, intent, p.edits, related)
+                checks, diff = run_checks(self.repo, comment, intent, p.edits, related, earlier=self._applied)
                 # Tests are the expensive check: only run them on a plan that passes everything else.
                 if self.config.test_command and all(c.passed for c in checks):
                     checks.append(self._test_check(p))
@@ -206,6 +213,8 @@ class Resolver:
                 submit_schema=FixPlan,
                 validate=validate,
                 on_event=lambda name, detail: self.log(f"  tool {name}: {detail}"),
+                max_turns=self.config.max_fix_turns,
+                max_input_tokens=self.config.max_fix_input_tokens,
             )
             verdict = self.judge(comment, intent, diff, plan)
             if verdict is None or (verdict.addresses_request and verdict.fixes_root_cause and verdict.scope_ok):
@@ -229,8 +238,13 @@ class Resolver:
         if resolution.plan is None:
             return []
         files = apply_edits(self.repo, resolution.plan.edits)
-        for name, (_, after) in files.items():
+        removed, added = [self._applied[0]], [self._applied[1]]
+        for name, (before, after) in files.items():
             (self.repo / name).write_text(after)
+            _, r, a = _changed_lines(before, after)
+            removed.append(r)
+            added.append(a)
+        self._applied = ("\n".join(removed), "\n".join(added))
         return list(files)
 
 

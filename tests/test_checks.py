@@ -107,3 +107,37 @@ def test_regression_check():
     assert not red.passed and "1 failed" in red.detail
     already_red = regression_check(False, (False, "1 failed"), "t")
     assert already_red.passed and "already fails" in already_red.detail
+
+
+def test_version_number_inside_a_word(physics):
+    # Seen live on numpy-12123: `v1.16` must count as introducing `1.16`.
+    intent = ReviewerIntent(requested_action="other", directive="say the version", must_introduce=["1.16"])
+    fix = [Edit(file="physics/kinematics.py", old="    return simplify(expr)",
+                new="    # deprecated since v1.16\n    return simplify(expr)")]
+    results, _ = run_checks(physics, TRIG_COMMENT, intent, fix)
+    assert "introduces:1.16" not in _failed(results)
+
+
+def test_quoted_expression_matches_on_its_names(physics):
+    # A contract that quotes a whole expression accepts the same names written another way...
+    intent = ReviewerIntent(requested_action="replace_api", directive="use trigsimp(expr)",
+                            must_introduce=["trigsimp(expr, deep=True)"])
+    fix = [Edit(file="physics/kinematics.py", old="    return simplify(expr)", new="    return trigsimp(expr,  deep = True)")]
+    results, _ = run_checks(physics, TRIG_COMMENT, intent, fix)
+    assert _failed(results) == set()
+    # ...but not when a name is missing.
+    fix = [Edit(file="physics/kinematics.py", old="    return simplify(expr)", new="    return trigsimp(expr)")]
+    results, _ = run_checks(physics, TRIG_COMMENT, intent, fix)
+    assert "introduces:trigsimp(expr, deep=True)" in _failed(results)
+
+
+def test_change_already_made_by_an_earlier_fix(physics):
+    # Seen live on netbox-10171: an earlier comment's fix already swapped simplify for trigsimp; a later
+    # contract asking for the same swap must not be impossible to satisfy.
+    fix = [Edit(file="physics/kinematics.py", old="G = Float(9.81)", new="G = Float(9.81)  # m/s^2")]
+    earlier = ("    return simplify(expr)", "    return trigsimp(expr)")
+    results, _ = run_checks(physics, TRIG_COMMENT, TRIG_INTENT, fix, earlier=earlier)
+    assert {"introduces:trigsimp", "removes:simplify"}.isdisjoint(_failed(results))
+    # Without that history the same fix still fails: the relaxation is only for crfix's own earlier fixes.
+    results, _ = run_checks(physics, TRIG_COMMENT, TRIG_INTENT, fix)
+    assert {"introduces:trigsimp", "removes:simplify"} <= _failed(results)

@@ -150,7 +150,18 @@ def test_run_tools_loop():
     assert kw["model"] == "claude-opus-5"
     submit_spec = kw["tools"][-1]
     assert "$ref" not in str(submit_spec["input_schema"]) and submit_spec["name"] == "submit_fix_plan"
-    assert llm.usage == {"input_tokens": 40, "output_tokens": 20}
+    assert kw["cache_control"] == {"type": "ephemeral"}
+    assert llm.usage == {"input_tokens": 40, "output_tokens": 20,
+                         "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+
+
+def test_run_tools_input_token_cap():
+    # Each fake turn reports 10 input tokens and never submits: the cap stops the loop before max_turns.
+    looping = [_resp(_block(type="tool_use", id=f"t{i}", name="nope", input={})) for i in range(10)]
+    llm, msgs = _fake_llm(looping)
+    with pytest.raises(LLMError, match="within 25 input tokens"):
+        llm.run_tools("s", "u", [], "submit_fix_plan", FixPlan, max_input_tokens=25)
+    assert len(msgs.calls) == 3
 
 
 def test_run_tools_refusal():

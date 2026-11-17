@@ -25,8 +25,40 @@ _TEST_COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache
 
 def _word(identifier: str) -> re.Pattern:
     # Match `simplify` but not `trigsimplify`; allow dotted names like `models.TextField`.
+    # A version-like number (`1.16`) may follow a letter, as in `v1.16`, but not another digit.
     name = identifier.strip().rstrip("()")
-    return re.compile(rf"(?<![\w.]){re.escape(name)}(?!\w)")
+    before = r"(?<![\d.])" if name[:1].isdigit() else r"(?<![\w.])"
+    return re.compile(rf"{before}{re.escape(name)}(?!\w)")
+
+
+_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)+")
+_QUOTES = str.maketrans({'"': "'", "`": "'"})
+
+
+def _code_tokens(snippet: str) -> list[str]:
+    """Names and version numbers inside a code snippet, e.g. `tables.A("x_y")` -> ["tables", "A", "x_y"]."""
+    return _TOKEN.findall(snippet)
+
+
+def _introduced(ident: str, added: str) -> bool:
+    """Whether the added lines carry `ident`.
+
+    Contracts sometimes quote whole expressions (`tables.A('changed_object')`). Requiring that exact text
+    rejects correct fixes written slightly differently, so an expression also counts as introduced when
+    every name in it appears in the added lines.
+    """
+    if _word(ident).search(added):
+        return True
+    norm = lambda t: re.sub(r"\s+", "", t.translate(_QUOTES))  # noqa: E731
+    if norm(ident) and norm(ident) in norm(added):
+        return True
+    tokens = _code_tokens(ident)
+    return len(tokens) > 1 and all(_word(t).search(added) for t in tokens)
+
+
+def _removed(ident: str, removed: str, added: str) -> bool:
+    pat = _word(ident)
+    return len(pat.findall(removed)) > len(pat.findall(added))
 
 
 class EditError(ValueError):
@@ -84,8 +116,15 @@ def run_checks(
     intent: ReviewerIntent,
     edits: list[Edit],
     related_files: set[str] | None = None,
+    earlier: tuple[str, str] = ("", ""),
 ) -> tuple[list[CheckResult], str]:
+    """`earlier` is (removed, added) text of fixes already applied in this run for other comments.
+
+    Comments on the same lines often overlap: an earlier fix may already have made a change that a later
+    comment's contract asks for. That change cannot be "added" or "removed" again, so it counts as done.
+    """
     results: list[CheckResult] = []
+    earlier_removed, earlier_added = earlier
     try:
         files = apply_edits(repo, edits)
     except EditError as e:
@@ -114,14 +153,15 @@ def run_checks(
     )
 
     for ident in intent.must_introduce:
-        ok = bool(_word(ident).search(added_text))
+        ok = _introduced(ident, added_text) or (
+            _introduced(ident, earlier_added) and not _removed(ident, removed_text, added_text))
         results.append(
             CheckResult(name=f"introduces:{ident}", passed=ok,
                         detail="" if ok else f"reviewer asked for `{ident}` but the fix does not add it")
         )
     for ident in intent.must_remove:
-        pat = _word(ident)
-        ok = len(pat.findall(removed_text)) > len(pat.findall(added_text))
+        ok = _removed(ident, removed_text, added_text) or (
+            _removed(ident, earlier_removed, earlier_added) and not _word(ident).search(added_text))
         results.append(
             CheckResult(name=f"removes:{ident}", passed=ok,
                         detail="" if ok else f"reviewer asked to remove/replace `{ident}` but the fix keeps it")

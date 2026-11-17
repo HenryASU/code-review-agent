@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -50,16 +51,23 @@ INSTALL_TIMEOUT = 1800
 PYTEST = "python -m pytest {path} -x -v --tb=short --no-header -c /dev/null -p no:cacheprovider"
 
 
+def cost_usd(usage: dict | None, model: str) -> float:
+    """Price a usage dict. Cache writes cost 1.25x input, cache reads 0.1x input."""
+    u, (p_in, p_out) = usage or {}, PRICES[model]
+    return (u.get("input_tokens", 0) * p_in + u.get("cache_creation_input_tokens", 0) * p_in * 1.25
+            + u.get("cache_read_input_tokens", 0) * p_in * 0.1 + u.get("output_tokens", 0) * p_out) / 1e6
+
+
 class Budget:
     """Process-wide spend guard. Checked before every finding, so a run stops cleanly near the cap."""
 
     def __init__(self, cap_usd: float, model: str, already_spent: float):
-        self.cap, self.price, self.spent = cap_usd, PRICES[model], already_spent
+        self.cap, self.model, self.spent = cap_usd, model, already_spent
         self.lock = threading.Lock()
 
     def add(self, usage: dict) -> None:
         with self.lock:
-            self.spent += (usage["input_tokens"] * self.price[0] + usage["output_tokens"] * self.price[1]) / 1e6
+            self.spent += cost_usd(usage, self.model)
 
     def exhausted(self) -> bool:
         return self.spent >= self.cap
@@ -83,9 +91,22 @@ def load(data: Path, stage4: Path) -> dict[str, dict]:
             "review": data / "reviews_combined/reviews_combined/claude-code" / iid / "result.json",
             "published": data / "results_eval_claude-code/results_eval_claude-code" / iid / "result.json",
         }
-        if all(p.exists() for k, p in base.items() if k != "rec"):
+        if base["tests"].exists():  # reviews and published scores exist only for the 184 final cases
             recs[iid] = base
     return recs
+
+
+def human_findings(rec: dict) -> list[dict]:
+    """The original human review comments, in the same shape as Claude Code's findings.
+
+    Only the reviewers' turns are kept: `@author:` replies ("Done.") were written after the fix."""
+    out = []
+    for c in rec.get("reference_review_comments") or []:
+        turns = re.split(r"(?m)^(@\w+):\n", c.get("text") or "")
+        kept = [b.strip() for who, b in zip(turns[1::2], turns[2::2]) if who != "@author"]
+        out.append({"file": c.get("path"), "line": c.get("original_line") or c.get("line"), "type": "human",
+                    "description": "\n\n".join(kept) if kept else (c.get("text") or "").strip()})
+    return out
 
 
 def stage3_tests(path: Path) -> list[tuple[int, str]]:
@@ -203,7 +224,7 @@ def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budge
 
 
 def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
-    out_dir = OUT / ("replay" if args.replay_baseline else args.model) / iid
+    out_dir = run_dir(args) / iid
     previous = json.loads((out_dir / "result.json").read_text()) if (out_dir / "result.json").exists() else None
     if previous and not args.rescore:
         return previous
@@ -214,13 +235,17 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     rec = src["rec"]
     head = rec["commit_to_review"]["head_commit"]
     tests = stage3_tests(src["tests"])
-    findings = json.loads(src["review"].read_text())["tools"]["claude-code"].get("findings", [])
-    published = json.loads(src["published"].read_text())
+    if args.reviews == "human":
+        findings = human_findings(rec)
+    else:
+        findings = json.loads(src["review"].read_text())["tools"]["claude-code"].get("findings", [])
+    published = json.loads(src["published"].read_text()) if src["published"].exists() else {}
     log_lines: list[str] = []
     log = lambda m: log_lines.append(f"{time.strftime('%H:%M:%S')} {m}")  # noqa: E731
     result = {"instance_id": iid, "model": None if args.replay_baseline else args.model,
               "mode": "replay-baseline" if args.replay_baseline else "crfix",
               "num_findings": len(findings), "num_tests": len(tests),
+              "reviews": args.reviews,
               "published_baseline": {k: published.get(k) for k in ("model", "num_tests", "num_tests_passed", "test_pass_rate")}}
     image = image_for(iid)
     repo = Path(args.work) / iid.replace("@", "-")
@@ -296,13 +321,14 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     return result
 
 
-def spent_so_far(model: str) -> float:
-    total = 0.0
-    p = PRICES[model]
-    for f in (OUT / model).glob("*/*.json"):
-        u = json.loads(f.read_text()).get("usage") or {}
-        total += (u.get("input_tokens", 0) * p[0] + u.get("output_tokens", 0) * p[1]) / 1e6
-    return total
+def run_dir(args) -> Path:
+    if args.replay_baseline:
+        return OUT / "replay"
+    return OUT / (f"{args.model}-{args.tag}" if args.tag else args.model)
+
+
+def spent_so_far(args) -> float:
+    return sum(cost_usd(json.loads(f.read_text()).get("usage"), args.model) for f in run_dir(args).glob("*/*.json"))
 
 
 def main() -> None:
@@ -318,10 +344,13 @@ def main() -> None:
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
+    ap.add_argument("--reviews", choices=["claude-code", "human"], default="claude-code",
+                    help="review comments to resolve: Claude Code's published reviews, or the original human ones")
     args = ap.parse_args()
     recs = load(args.data, args.stage4)
     ids = sorted(recs) if args.instances == ["all"] else args.instances
-    spent = 0.0 if args.replay_baseline else spent_so_far(args.model)
+    spent = 0.0 if args.replay_baseline else spent_so_far(args)
     jobs = max(1, min(args.jobs, len(ids)))
     print(f"[trackb] {len(ids)} instances, ${spent:.2f} already spent, cap ${args.budget_usd:.2f}, {jobs} jobs",
           file=sys.stderr)
