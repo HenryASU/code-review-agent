@@ -13,7 +13,7 @@ Resolves inline code-review comments by fixing what the reviewer meant, grounded
 - Install: `.venv/bin/pip install -e '.[dev]'`. On this Mac something re-sets the macOS `hidden` flag on files in `.venv/` (iCloud-synced Documents), and Python 3.14 skips hidden `.pth` files, so `import crfix` fails outside the repo root. Prefix commands with `PYTHONPATH=<repo root>` (pytest from the repo root is unaffected).
 - Tests (offline, no API key): `.venv/bin/pytest -q`. Single test: `.venv/bin/pytest -q tests/test_checks.py::test_name` (or `-k pattern`). No linter configured.
 - Grounding demo (offline): `cd eval/fixtures && ../../.venv/bin/crfix context --repo shop --file shop/models.py --line 16 --comment "..."`
-- Live runs default to `--backend claude-code` on this branch's workflow: runs `claude -p` on the Claude subscription, no API key, no per-token cost (usage limits apply). `--backend api` (default flag value) needs ANTHROPIC_API_KEY and costs money.
+- Live runs default to `--backend claude-code`: `claude -p` on the Claude subscription, no API key, no per-token cost (usage limits apply). `--backend api` needs ANTHROPIC_API_KEY and costs money.
   - `cd eval/fixtures && ../../.venv/bin/crfix resolve --backend claude-code --model claude-sonnet-4-6 --repo physics --file physics/kinematics.py --line 9 --comment "Use trigsimp() here instead of simplify()"`
   - Track B: `validation/run_trackb.py ... --backend claude-code` writes to `results/trackb/<model>-claude-code[-tag]/`, kept apart from API runs.
 

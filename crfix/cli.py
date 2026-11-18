@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--test-timeout", type=int, default=900, help="seconds per test run")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
-    p.add_argument("--backend", default="api", choices=BACKENDS,
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS,
                    help="api: Messages API (ANTHROPIC_API_KEY); claude-code: `claude -p` on a Claude subscription")
     p.set_defaults(fn=cmd_resolve)
 
@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--variants", default="full,baseline")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
-    p.add_argument("--backend", default="api", choices=BACKENDS,
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS,
                    help="api: Messages API (ANTHROPIC_API_KEY); claude-code: `claude -p` on a Claude subscription")
     p.add_argument("--out", help="write per-run rows (with diffs) as JSON")
     p.set_defaults(fn=cmd_eval)

@@ -351,7 +351,7 @@ def main() -> None:
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
-    ap.add_argument("--backend", choices=BACKENDS, default="api",
+    ap.add_argument("--backend", choices=BACKENDS, default="claude-code",
                     help="claude-code: run crfix through `claude -p` on a Claude subscription (spend is list-price equivalent)")
     ap.add_argument("--max-turns", type=int, default=Config().max_fix_turns, help="Config.max_fix_turns")
     ap.add_argument("--no-repo-map", action="store_true", help="ablation: turn the repo map off")
