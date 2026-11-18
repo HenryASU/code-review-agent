@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, TypeVar
 
@@ -36,23 +38,50 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "c
 # and the nesting markers make a child launched from inside a Claude Code session behave like a subagent.
 STRIPPED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")
 CALL_TIMEOUT = 1800  # seconds for one `claude -p` run; `--test-cmd` checks can take most of this
+# How Claude Code reports that the subscription's usage cap is reached ("You've hit your session limit ·
+# resets 7pm"). Such a call is waited out and retried rather than reported as a failed fix.
+LIMIT_PATTERN = re.compile(r"hit your (session |weekly |usage )?limit|usage limit reached|rate.?limit", re.I)
+LIMIT_WAIT = int(os.environ.get("CRFIX_LIMIT_WAIT", "900"))  # seconds between retries while capped
+LIMIT_MAX_WAIT = int(os.environ.get("CRFIX_LIMIT_MAX_WAIT", str(8 * 3600)))  # then give up
+
+
+class UsageLimitError(LLMError):
+    """The subscription's usage cap was hit; the call itself was not attempted."""
 
 
 class ClaudeCodeLLM:
     def __init__(self, model: str = DEFAULT_MODEL, effort: str = "high", claude_bin: str | None = None,
-                 timeout: int = CALL_TIMEOUT):
+                 timeout: int = CALL_TIMEOUT, limit_wait: int = LIMIT_WAIT, limit_max_wait: int = LIMIT_MAX_WAIT,
+                 log: Callable[[str], None] | None = None):
         self.claude_bin = claude_bin or shutil.which("claude")
         if not self.claude_bin:
             raise LLMError("`claude` (Claude Code) is not on PATH; install it and run `claude` once to log in")
         self.model = model
         self.effort = effort
         self.timeout = timeout
+        self.limit_wait, self.limit_max_wait = limit_wait, limit_max_wait
+        self.log = log or (lambda msg: print(f"[claude-code] {msg}", flush=True, file=__import__("sys").stderr))
         self.usage = dict.fromkeys(USAGE_KEYS, 0)
         self.cost_usd = 0.0  # Claude Code's own list-price estimate
 
     # -- public interface (matches llm.LLM) ----------------------------------
 
+    def _waiting_out_limits(self, call: Callable[[], T]) -> T:
+        waited = 0
+        while True:
+            try:
+                return call()
+            except UsageLimitError as e:
+                if waited >= self.limit_max_wait:
+                    raise
+                self.log(f"{e}; waiting {self.limit_wait}s (waited {waited}s so far)")
+                time.sleep(self.limit_wait)
+                waited += self.limit_wait
+
     def parse(self, system: str, user: str, schema: type[T]) -> T:
+        return self._waiting_out_limits(lambda: self._parse(system, user, schema))
+
+    def _parse(self, system: str, user: str, schema: type[T]) -> T:
         args = ["--output-format", "json", "--json-schema", json.dumps(inline_refs(schema.model_json_schema()))]
         result = self._final(self._run(system, user, args, max_turns=4))
         output = result.get("structured_output")
@@ -63,7 +92,11 @@ class ClaudeCodeLLM:
         except ValidationError as e:
             raise LLMError(f"structured output does not match {schema.__name__}: {e}") from e
 
-    def run_tools(
+    def run_tools(self, *args, **kwargs):
+        """See `_run_tools`. A run cut off by the usage cap is started again from scratch once it lifts."""
+        return self._waiting_out_limits(lambda: self._run_tools(*args, **kwargs))
+
+    def _run_tools(
         self,
         system: str,
         user: str,
@@ -179,6 +212,8 @@ class ClaudeCodeLLM:
 
     def _final(self, result: dict) -> dict:
         self.cost_usd += result.get("total_cost_usd") or 0.0
+        if result.get("is_error") and LIMIT_PATTERN.search(str(result.get("result") or "")):
+            raise UsageLimitError(f"usage cap: {str(result.get('result'))[:200]}")
         if result.get("stop_reason") == "refusal":
             raise LLMError(f"model declined the request: {result.get('result') or 'refusal'}")
         if result.get("is_error") and result.get("subtype") != "error_max_turns":

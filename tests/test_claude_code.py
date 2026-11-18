@@ -22,6 +22,11 @@ FAKE = textwrap.dedent('''\
         print(json.dumps(obj), flush=True)
 
     usage = {"input_tokens": 100, "output_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 50}
+    if os.environ.get("FAKE_LIMIT_FILE") and not os.path.exists(os.environ["FAKE_LIMIT_FILE"]):
+        open(os.environ["FAKE_LIMIT_FILE"], "w").close()  # capped on the first call only
+        emit({"type": "result", "subtype": "success", "is_error": True, "usage": usage,
+              "result": "You've hit your session limit · resets 7pm (America/Phoenix)"})
+        sys.exit(1)
     if "--json-schema" in argv:
         emit({"type": "result", "subtype": "success", "is_error": False, "usage": usage, "total_cost_usd": 0.01,
               "structured_output": json.loads(os.environ["FAKE_STRUCTURED"])})
@@ -132,3 +137,23 @@ def test_make_llm_picks_the_backend(fake, monkeypatch):
     assert isinstance(make_llm("claude-code"), ClaudeCodeLLM)
     with pytest.raises(ValueError):
         make_llm("nope")
+
+
+def test_usage_cap_is_waited_out_not_reported_as_a_failure(fake, monkeypatch, tmp_path):
+    llm, calls = fake
+    llm.limit_wait, llm.log = 0, lambda msg: None
+    monkeypatch.setenv("FAKE_LIMIT_FILE", str(tmp_path / "capped"))
+    verdict = {"addresses_request": True, "fixes_root_cause": True, "scope_ok": True, "reasoning": "ok"}
+    monkeypatch.setenv("FAKE_STRUCTURED", json.dumps(verdict))
+    assert llm.parse("sys", "u", Verdict) == Verdict(**verdict)
+    assert len(calls()) == 2  # capped once, then retried
+
+
+def test_usage_cap_gives_up_after_the_max_wait(fake, monkeypatch, tmp_path):
+    from crfix.claude_code import UsageLimitError
+
+    llm, _ = fake
+    llm.limit_wait, llm.limit_max_wait, llm.log = 0, 0, lambda msg: None
+    monkeypatch.setenv("FAKE_LIMIT_FILE", str(tmp_path / "capped"))
+    with pytest.raises(UsageLimitError):
+        llm.parse("sys", "u", Verdict)

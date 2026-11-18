@@ -35,6 +35,8 @@ class Config:
     use_history: bool = True
     use_intent: bool = True
     use_judge: bool = True
+    # The pull request's title, description and diff, and the hunk the comment sits on, when the caller has them.
+    use_pr_context: bool = True
     max_attempts: int = 2
     # Caps for one fix loop: turns, and input tokens (cached or not). A comment whose fix keeps failing a
     # check stops here instead of spending the run's budget.
@@ -178,6 +180,8 @@ class Resolver:
     # -- orchestration -------------------------------------------------------
 
     def resolve(self, comment: ReviewComment) -> Resolution:
+        if not self.config.use_pr_context:
+            comment = comment.model_copy(update={"pr": None, "diff_hunk": None})
         context = self.ground(comment)
         self.log(f"repo map [{context.backend}]: {len(context.symbols)} symbols, "
                  f"{len(context.definitions)} defs, {len(context.references)} refs")
