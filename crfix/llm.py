@@ -187,3 +187,17 @@ class LLM:
         if problem:
             return f"Submission rejected — revise and resubmit:\n{problem}", True
         return "accepted", False
+
+
+BACKENDS = ("api", "claude-code")
+
+
+def make_llm(backend: str = "api", model: str = DEFAULT_MODEL, effort: str = "high"):
+    """`api` calls the Messages API (needs ANTHROPIC_API_KEY); `claude-code` runs `claude -p` on a subscription."""
+    if backend == "claude-code":
+        from .claude_code import ClaudeCodeLLM
+
+        return ClaudeCodeLLM(model=model, effort=effort)
+    if backend != "api":
+        raise ValueError(f"unknown backend {backend!r}; choose from {BACKENDS}")
+    return LLM(model=model, effort=effort)

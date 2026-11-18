@@ -37,7 +37,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from crfix.history import HistoryStore
-from crfix.llm import LLM
+from crfix.llm import BACKENDS, make_llm
 from crfix.models import ReviewComment
 from crfix.pipeline import Config, Resolver
 from crfix.repomap import open_index
@@ -181,8 +181,8 @@ def pull(image: str) -> None:
 
 
 def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budget, log,
-                     config: Config | None = None) -> tuple[list[dict], dict]:
-    llm = LLM(model=model, effort="high")
+                     config: Config | None = None, backend: str = "api") -> tuple[list[dict], dict]:
+    llm = make_llm(backend, model=model, effort="high")
     resolver = Resolver(open_index(repo), HistoryStore(), llm, config or Config(), log=log)
     rows = []
     # Bottom-up per file, so an accepted edit does not shift the lines later findings point at.
@@ -272,7 +272,7 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
                 if r.returncode:
                     raise RuntimeError(f"docker cp failed: {r.stderr[:500]}")
                 config = Config(max_fix_turns=args.max_turns, use_repo_map=not args.no_repo_map)
-                rows, usage = resolve_findings(repo, findings, args.model, budget, log, config)
+                rows, usage = resolve_findings(repo, findings, args.model, budget, log, config, args.backend)
                 result["config"] = {"max_fix_turns": config.max_fix_turns,
                                     "max_fix_input_tokens": config.max_fix_input_tokens,
                                     "use_repo_map": config.use_repo_map}
@@ -329,7 +329,9 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
 def run_dir(args) -> Path:
     if args.replay_baseline:
         return OUT / "replay"
-    return OUT / (f"{args.model}-{args.tag}" if args.tag else args.model)
+    # Subscription runs get their own folder: their prompts differ slightly (tool-name note) from API runs.
+    name = args.model if args.backend == "api" else f"{args.model}-claude-code"
+    return OUT / (f"{name}-{args.tag}" if args.tag else name)
 
 
 def spent_so_far(args) -> float:
@@ -349,6 +351,8 @@ def main() -> None:
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--backend", choices=BACKENDS, default="api",
+                    help="claude-code: run crfix through `claude -p` on a Claude subscription (spend is list-price equivalent)")
     ap.add_argument("--max-turns", type=int, default=Config().max_fix_turns, help="Config.max_fix_turns")
     ap.add_argument("--no-repo-map", action="store_true", help="ablation: turn the repo map off")
     ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
