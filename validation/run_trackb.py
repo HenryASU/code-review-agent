@@ -163,7 +163,18 @@ def install(c: Container) -> None:
 
 
 def image_for(iid: str) -> str:
-    return f"ghcr.io/c-crab-benchmark/{iid.split('@')[0].lower()}:latest"
+    """The published image, unless one was built locally with c-CRAB's `execution.build_swe_care`.
+
+    The 155 cases dropped from the final benchmark have no published image, so they are built locally.
+    The builder tags them `reviewbench/<org>__<repo>:py<ver>-pr<N>` (or `reviewbench/<slug>:latest`)."""
+    slug = iid.split("@")[0].lower()
+    repo, number = slug.rsplit("-", 1)
+    r = sh(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"])
+    for tag in r.stdout.split():
+        name, _, version = tag.partition(":")
+        if (name == f"reviewbench/{repo}" and version.endswith(f"-pr{number}")) or name == f"reviewbench/{slug}":
+            return tag
+    return f"ghcr.io/c-crab-benchmark/{slug}:latest"
 
 
 def pull(image: str) -> None:
@@ -243,8 +254,9 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     published = json.loads(src["published"].read_text()) if src["published"].exists() else {}
     log_lines: list[str] = []
     log = lambda m: log_lines.append(f"{time.strftime('%H:%M:%S')} {m}")  # noqa: E731
-    result = {"instance_id": iid, "model": None if args.replay_baseline else args.model,
-              "mode": "replay-baseline" if args.replay_baseline else "crfix",
+    replay = args.replay_baseline or args.replay_gold
+    result = {"instance_id": iid, "model": None if replay else args.model,
+              "mode": "replay-baseline" if args.replay_baseline else "replay-gold" if args.replay_gold else "crfix",
               "num_findings": len(findings), "num_tests": len(tests),
               "reviews": args.reviews,
               "published_baseline": {k: published.get(k) for k in ("model", "num_tests", "num_tests_passed", "test_pass_rate")}}
@@ -261,6 +273,15 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
 
             if args.replay_baseline:
                 diff = published.get("agent_diff") or ""
+            elif args.replay_gold:
+                # What the project actually merged after the review: if this fails the hidden tests, the image
+                # (not the fixer) is broken, so a zero for crfix or stock there says nothing.
+                merged = rec["merged_commit"]
+                c.run(f"git cat-file -e {merged}^{{commit}} || git fetch --quiet origin {merged}", timeout=600)
+                r = c.run(f"git diff --binary {head} {merged}", timeout=120)
+                if r.returncode:
+                    raise RuntimeError(f"no merged commit in the image: {r.stderr[:500]}")
+                diff = r.stdout
             elif args.rescore:
                 diff = previous.get("diff") or ""
                 result.update(findings=previous.get("findings"), usage=previous.get("usage"),
@@ -329,6 +350,8 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
 def run_dir(args) -> Path:
     if args.replay_baseline:
         return OUT / "replay"
+    if args.replay_gold:
+        return OUT / (f"gold-{args.tag}" if args.tag else "gold")
     # Subscription runs get their own folder: their prompts differ slightly (tool-name note) from API runs.
     name = args.model if args.backend == "api" else f"{args.model}-claude-code"
     return OUT / (f"{name}-{args.tag}" if args.tag else name)
@@ -347,6 +370,8 @@ def main() -> None:
     ap.add_argument("--model", default="claude-sonnet-4-6", choices=sorted(PRICES))
     ap.add_argument("--budget-usd", type=float, default=90.0, help="stop starting new findings past this total spend")
     ap.add_argument("--replay-baseline", action="store_true")
+    ap.add_argument("--replay-gold", action="store_true",
+                    help="apply the merged change instead of running crfix (no model calls): checks the image itself")
     ap.add_argument("--rescore", action="store_true",
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
