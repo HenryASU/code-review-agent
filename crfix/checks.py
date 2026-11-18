@@ -8,6 +8,7 @@ and again in evaluation.
 from __future__ import annotations
 
 import difflib
+import posixpath
 import re
 import shutil
 import subprocess
@@ -24,10 +25,14 @@ _TEST_COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache
 
 
 def _word(identifier: str) -> re.Pattern:
-    # Match `simplify` but not `trigsimplify`; allow dotted names like `models.TextField`.
-    # A version-like number (`1.16`) may follow a letter, as in `v1.16`, but not another digit.
+    # Match `simplify` but not `trigsimplify`. A bare name also matches when qualified (`JSONField` in
+    # `fields.JSONField`); a dotted name (`models.TextField`) must match as written. A version-like number
+    # (`1.16`) may follow a letter, as in `v1.16`, but not another digit.
     name = identifier.strip().rstrip("()")
-    before = r"(?<![\d.])" if name[:1].isdigit() else r"(?<![\w.])"
+    if name[:1].isdigit():
+        before = r"(?<![\d.])"
+    else:
+        before = r"(?<![\w.])" if "." in name else r"(?<!\w)"
     return re.compile(rf"{before}{re.escape(name)}(?!\w)")
 
 
@@ -65,24 +70,51 @@ class EditError(ValueError):
     pass
 
 
+def norm_path(file: str) -> str:
+    """Canonical repo-relative spelling, so `./a/b.py`, `a//b.py` and `a/b.py` are one file."""
+    return posixpath.normpath(file.replace("\\", "/")).lstrip("/") if file else file
+
+
+def read_source(path: Path) -> str:
+    """Read a text file with newlines normalised to \\n. Raises EditError for anything that is not a
+    readable UTF-8 file, so a bad path becomes a tool error for the model, never a crash."""
+    if not path.is_file():
+        raise EditError(f"{path.name}: not a regular file" if path.exists() else f"{path.name}: file not found")
+    try:
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as e:
+        raise EditError(f"{path.name}: not UTF-8 text ({e.reason} at byte {e.start})") from e
+    except OSError as e:
+        raise EditError(f"{path.name}: {e.strerror or e}") from e
+
+
+def write_source(path: Path, text: str) -> None:
+    """Write `text` (\\n newlines) back, keeping the file's CRLF line endings if it had them."""
+    if path.exists() and b"\r\n" in path.read_bytes():
+        text = text.replace("\n", "\r\n")
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+
 def apply_edits(repo: Path, edits: list[Edit]) -> dict[str, tuple[str, str]]:
-    """Apply edits in memory. Returns {file: (before, after)}; raises EditError if any edit is not unique."""
+    """Apply edits in memory. Returns {file: (before, after)} keyed by normalised repo-relative path;
+    raises EditError if a file cannot be read or any edit does not match exactly once."""
+    root = repo.resolve()
     files: dict[str, tuple[str, str]] = {}
     for e in edits:
-        path = (repo / e.file).resolve()
-        if not path.is_relative_to(repo.resolve()):
+        path = (root / e.file).resolve()
+        if not path.is_relative_to(root):
             raise EditError(f"{e.file}: path escapes repository")
-        if e.file not in files:
-            if not path.exists():
-                raise EditError(f"{e.file}: file not found")
-            text = path.read_text()
-            files[e.file] = (text, text)
-        before, current = files[e.file]
+        key = path.relative_to(root).as_posix()
+        if key not in files:
+            text = read_source(path)
+            files[key] = (text, text)
+        before, current = files[key]
         count = current.count(e.old)
         if count != 1:
             where = "not found" if count == 0 else f"found {count} times"
             raise EditError(f"{e.file}: `old` text {where}; it must match exactly once (include surrounding lines)")
-        files[e.file] = (before, current.replace(e.old, e.new, 1))
+        files[key] = (before, current.replace(e.old, e.new, 1))
     return files
 
 
@@ -134,13 +166,14 @@ def run_checks(
 
     removed_all, added_all, local = [], [], False
     end = comment.end_line or comment.line
+    commented, related = norm_path(comment.file), {norm_path(f) for f in related_files or ()}
     for name, (before, after) in files.items():
         touched, removed, added = _changed_lines(before, after)
         removed_all.append(removed)
         added_all.append(added)
-        if name == comment.file and any(comment.line - LOCALITY_RADIUS <= t <= end + LOCALITY_RADIUS for t in touched):
+        if name == commented and any(comment.line - LOCALITY_RADIUS <= t <= end + LOCALITY_RADIUS for t in touched):
             local = True
-        elif related_files and name in related_files:
+        elif name in related:
             local = True
     removed_text, added_text = "\n".join(removed_all), "\n".join(added_all)
 
@@ -196,7 +229,10 @@ def check_no_change(repo: Path, comment: ReviewComment, intent: ReviewerIntent, 
                     "use outcome 'edit' to change code"),
     ]
     path = (repo / comment.file).resolve()
-    text = path.read_text() if path.is_relative_to(repo.resolve()) and path.is_file() else ""
+    try:
+        text = read_source(path) if path.is_relative_to(repo.resolve()) else ""
+    except EditError:
+        text = ""
     for ident in intent.must_introduce:
         ok = bool(_word(ident).search(text))
         results.append(CheckResult(
@@ -219,7 +255,7 @@ def run_tests(repo: Path, files: dict[str, tuple[str, str]], command: str, timeo
         work = Path(tmp) / "repo"
         shutil.copytree(repo, work, symlinks=True, ignore=_TEST_COPY_IGNORE)
         for name, (_, after) in files.items():
-            (work / name).write_text(after)
+            write_source(work / name, after)
         try:
             proc = subprocess.run(command, shell=True, cwd=work, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:

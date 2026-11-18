@@ -1,4 +1,6 @@
 from crfix.repomap import JediIndex, ScipIndex, open_index
+from crfix.repomap.base import EXTERNAL
+from crfix.repomap.jedi_index import source_roots, statement_span
 from crfix.repomap.scip_index import display_name
 
 
@@ -81,3 +83,87 @@ def test_jedi_symbols_survive_inference_errors(shop, monkeypatch):
     monkeypatch.setattr(jedi.Script, "goto", boom)
     syms = JediIndex(shop).symbols_in_range("shop/models.py", 16, 16)
     assert syms  # each name falls back to itself instead of aborting the whole range
+
+
+# -- robustness on real code (found by validation/ground_subset.py) -------------
+
+MULTILINE = '''\
+def f(x):
+    assert_parse_error(
+        "graph [edge [ source a ] "
+        + "node [ id a ] ]"
+    )
+    return x
+
+
+@decorator
+def g():
+    pass
+'''
+
+
+def test_statement_span_widens_to_enclosing_statement():
+    # Comment on line 4 (a string continuation) is about the call that starts on line 2.
+    assert statement_span(MULTILINE, 4, 4) == (2, 5)
+    # Compound statements contribute only their header, not their body.
+    assert statement_span(MULTILINE, 1, 1) == (1, 1)
+    assert statement_span(MULTILINE, 6, 6) == (6, 6)
+    # Decorators belong to the def they decorate.
+    assert statement_span(MULTILINE, 10, 10) == (9, 10)
+    # Unparseable files keep the requested range.
+    assert statement_span("def broken(:\n", 1, 1) == (1, 1)
+
+
+def test_multiline_call_symbols_are_found(physics):
+    (physics / "physics/multi.py").write_text(
+        "from physics.cas import simplify\n\n\ndef h(e):\n    return simplify(\n        e\n    )\n")
+    names = {s.name for s in JediIndex(physics).symbols_in_range("physics/multi.py", 6, 6)}
+    assert "physics.cas.simplify" in names
+
+
+def test_jedi_internal_error_costs_one_symbol(physics, monkeypatch):
+    import jedi
+
+    real_goto = jedi.Script.goto
+
+    def flaky(self, line, column, **kw):
+        if line == 9 and column > 10:  # `simplify(expr)` call; Jedi crashes like it does on sympy
+            raise AttributeError("'NoneType' object has no attribute 'type'")
+        return real_goto(self, line, column, **kw)
+
+    monkeypatch.setattr(jedi.Script, "goto", flaky)
+    ctx = JediIndex(physics).context_for("physics/kinematics.py", 9)
+    assert ctx.commented_code  # no exception escapes
+
+
+def test_external_symbols_do_not_leak_host_paths(shop):
+    ctx = JediIndex(shop).context_for("shop/payments.py", 7)
+    for s in ctx.symbols:
+        assert s.file == EXTERNAL or not s.file.startswith("/"), s
+    assert all(not d.file.startswith("/") for d in ctx.definitions + ctx.references)
+    assert any(s.file == EXTERNAL for s in ctx.symbols)  # json.dumps
+
+
+def test_src_and_lib_layouts(tmp_path):
+    (tmp_path / "lib" / "pkg").mkdir(parents=True)
+    (tmp_path / "lib" / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "src").mkdir()  # no package inside: ignored
+    assert source_roots(tmp_path) == [str(tmp_path / "lib")]
+
+
+def test_non_utf8_commented_file_still_grounds(physics):
+    (physics / "physics/latin1.py").write_bytes(b"from physics.cas import simplify\nname = 'caf\xe9'\n")
+    ctx = JediIndex(physics).context_for("physics/latin1.py", 2)
+    assert "name = 'caf" in ctx.commented_code
+
+
+def test_jedi_result_order_is_deterministic(shop, monkeypatch):
+    """Jedi's own order for multi-target goto / references varies between runs (seen on numpy-12123);
+    crfix must not pass that through to the prompt or to the MAX_LOCATIONS cut."""
+    import jedi
+
+    normal = JediIndex(shop).context_for("shop/models.py", 16)
+    for attr in ("goto", "get_references"):
+        real = getattr(jedi.Script, attr)
+        monkeypatch.setattr(jedi.Script, attr, lambda self, *a, _real=real, **kw: list(reversed(_real(self, *a, **kw))))
+    assert JediIndex(shop).context_for("shop/models.py", 16) == normal

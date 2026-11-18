@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import prompts
 from .history import HistoryStore
+from .llm import DEFAULT_MODEL
 from .models import ReviewComment
 
 
@@ -115,10 +116,9 @@ def cmd_harvest(args) -> int:
     got = GitHubHarvester(args.repo).harvest(
         limit=args.limit, progress=lambda n, k: print(f"PR #{n}: {k} threads", file=sys.stderr)
     )
-    for p in got:
-        store.add(p)
+    added = sum(store.add(p) for p in got)
     store.save(args.out)
-    print(f"{len(got)} threads added; {len(store)} total in {args.out}")
+    print(f"{added} new threads ({len(got) - added} already stored); {len(store)} total in {args.out}")
     return 0
 
 
@@ -153,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--test-cmd", help="shell command run on a scratch copy of the patched repo; "
                    "a regression is fed back to the fix agent (e.g. 'pytest -x -q tests')")
     p.add_argument("--test-timeout", type=int, default=900, help="seconds per test run")
-    p.add_argument("--model", default="claude-opus-5")
+    p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.set_defaults(fn=cmd_resolve)
 
@@ -166,13 +166,41 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("eval", help="run the evaluation cases across pipeline variants")
     p.add_argument("--cases", default="eval/cases.json")
     p.add_argument("--variants", default="full,baseline")
-    p.add_argument("--model", default="claude-opus-5")
+    p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("--out", help="write per-run rows (with diffs) as JSON")
     p.set_defaults(fn=cmd_eval)
 
     args = ap.parse_args(argv)
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except Exception as e:
+        if hint := _error_hint(e):
+            print(f"crfix: {hint}", file=sys.stderr)
+            return 1
+        raise
+
+
+AUTH_HINT = (
+    "no Anthropic API credential found. `crfix resolve` and `crfix eval` call the API directly and need "
+    "ANTHROPIC_API_KEY (or an `ant auth login` profile); a Claude subscription login does not work here. "
+    "`crfix context` needs no credential."
+)
+
+
+def _error_hint(e: Exception) -> str | None:
+    """One-line explanations for the failures a first-time user hits, instead of a traceback."""
+    from .llm import LLMError
+
+    if isinstance(e, TypeError) and "Could not resolve authentication method" in str(e):
+        return AUTH_HINT
+    if type(e).__name__ == "AuthenticationError":  # anthropic.AuthenticationError: key present but rejected
+        return f"the Anthropic API rejected the credential ({e}). Check ANTHROPIC_API_KEY."
+    if isinstance(e, LLMError):
+        return f"model call failed: {e}"
+    if isinstance(e, FileNotFoundError):
+        return f"file not found: {e.filename}"
+    return None
 
 
 if __name__ == "__main__":

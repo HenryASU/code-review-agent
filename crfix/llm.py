@@ -141,21 +141,20 @@ class LLM:
                 continue
 
             results = []
-            accepted: T | None = None
             for call in calls:
                 if call.name == submit_name:
                     content, is_error = self._check_submission(call.input, submit_schema, validate)
-                    if not is_error:
-                        accepted = submit_schema.model_validate(call.input)
                     if on_event:
                         on_event("submit", "accepted" if not is_error else content)
+                    if not is_error:
+                        # Return at once: `validate` may record side state (the diff, check results) for the
+                        # plan it last saw, so a later submission in the same turn must not run after this one.
+                        return submit_schema.model_validate(call.input)
                 else:
                     content, is_error = self._run_tool(by_name.get(call.name), call.input)
                     if on_event:
                         on_event(call.name, json.dumps(call.input)[:200])
                 results.append({"type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": is_error})
-            if accepted is not None:
-                return accepted
             # All results for one assistant turn go back in a single user message.
             messages.append({"role": "user", "content": results})
 
@@ -180,6 +179,11 @@ class LLM:
             obj = schema.model_validate(args)
         except ValidationError as e:
             return f"Submission does not match schema:\n{e}", True
-        if validate and (problem := validate(obj)):
+        try:
+            problem = validate(obj) if validate else None
+        except (OSError, ValueError) as e:
+            # A check that cannot run is reported to the model like a failed one (CLAUDE.md), not raised.
+            return f"Submission could not be checked — revise and resubmit:\n{type(e).__name__}: {e}", True
+        if problem:
             return f"Submission rejected — revise and resubmit:\n{problem}", True
         return "accepted", False

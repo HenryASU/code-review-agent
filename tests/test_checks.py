@@ -141,3 +141,61 @@ def test_change_already_made_by_an_earlier_fix(physics):
     # Without that history the same fix still fails: the relaxation is only for crfix's own earlier fixes.
     results, _ = run_checks(physics, TRIG_COMMENT, TRIG_INTENT, fix)
     assert {"introduces:trigsimp", "removes:simplify"} <= _failed(results)
+
+
+# -- review fixes ------------------------------------------------------------
+
+SHOP_JSON = Edit(file="shop/models.py", old="provider_payload = fields.CharField(max_length=512)",
+                 new="provider_payload = fields.JSONField()")
+SHOP_TYPE_INTENT = ReviewerIntent(requested_action="change_type", directive="store payloads as JSON",
+                                  must_introduce=["JSONField"], must_remove=["CharField"])
+
+
+def test_qualified_names_count_for_introduce_and_remove(shop):
+    # `fields.JSONField` introduces JSONField; `fields.CharField` removed is CharField removed.
+    assert _failed(run_checks(shop, SHOP_COMMENT, SHOP_TYPE_INTENT, [SHOP_JSON])[0]) == set()
+
+
+def test_no_change_sees_qualified_names(shop):
+    # The file still says `fields.CharField` and has no JSONField: "no change" must be rejected on both counts.
+    failed = _failed(check_no_change(shop, SHOP_COMMENT, SHOP_TYPE_INTENT, _no_change()))
+    assert failed == {"no_change_but_missing:JSONField", "no_change_but_present:CharField"}
+
+
+def test_dotted_identifier_still_matches_exactly(shop):
+    intent = ReviewerIntent(requested_action="replace_api", directive="-", must_introduce=["fields.JSONField"])
+    assert _failed(run_checks(shop, SHOP_COMMENT, intent, [SHOP_JSON])[0]) == set()
+    intent = ReviewerIntent(requested_action="replace_api", directive="-", must_introduce=["models.JSONField"])
+    assert "introduces:models.JSONField" in _failed(run_checks(shop, SHOP_COMMENT, intent, [SHOP_JSON])[0])
+
+
+def test_unreadable_files_are_tool_errors_not_crashes(shop):
+    (shop / "shop/latin1.py").write_bytes(b"name = 'caf\xe9'\n")
+    for bad in (Edit(file="shop/latin1.py", old="name", new="n"), Edit(file="shop", old="a", new="b"),
+                Edit(file="shop/missing.py", old="a", new="b")):
+        results, diff = run_checks(shop, SHOP_COMMENT, SHOP_TYPE_INTENT, [bad])
+        assert _failed(results) == {"edits_apply"} and diff == "", results[0].detail
+    latin = ReviewComment(file="shop/latin1.py", line=1, body="x")
+    assert check_no_change(shop, latin, SHOP_TYPE_INTENT, _no_change())  # no UnicodeDecodeError
+
+
+def test_path_spellings_are_one_file(shop):
+    edits = [Edit(file="./shop/models.py", old="provider_payload = fields.CharField(max_length=512)",
+                  new="provider_payload = fields.JSONField()"),
+             Edit(file="shop//models.py", old="class Order:", new="class Order:  # payments")]
+    results, diff = run_checks(shop, SHOP_COMMENT, SHOP_TYPE_INTENT, edits)
+    assert _failed(results) == set()
+    assert diff.count("+++ b/shop/models.py") == 1
+    dotted = ReviewComment(file="./shop/models.py", line=16, body="x")
+    assert "addresses_commented_code" not in _failed(run_checks(shop, dotted, SHOP_TYPE_INTENT, [SHOP_JSON])[0])
+
+
+def test_crlf_files_keep_their_line_endings(shop):
+    from crfix.checks import apply_edits, write_source
+
+    path = shop / "shop/models.py"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    files = apply_edits(shop, [SHOP_JSON])  # `old` written with \n still matches
+    write_source(path, files["shop/models.py"][1])
+    raw = path.read_bytes()
+    assert b"fields.JSONField()\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n")
