@@ -11,11 +11,6 @@
     "num_tests_passed": 1,
     "test_pass_rate": 1.0
   },
-  "config": {
-    "max_fix_turns": 20,
-    "max_fix_input_tokens": 300000,
-    "use_repo_map": true
-  },
   "findings": [
     {
       "finding_index": 0,
@@ -517,72 +512,24 @@
     "cache_creation_input_tokens": 73162,
     "cache_read_input_tokens": 198162
   },
+  "rescored_from": {
+    "num_tests_passed": 1,
+    "seconds": 681.7,
+    "error": null
+  },
   "diff": "diff --git a/telegram/_utils/markup.py b/telegram/_utils/markup.py\nindex 291c3ed6..15cb2255 100644\n--- a/telegram/_utils/markup.py\n+++ b/telegram/_utils/markup.py\n@@ -40,11 +40,11 @@ def check_keyboard_type(keyboard: object) -> bool:\n     if not isinstance(keyboard, Sequence) or isinstance(keyboard, (str, bytes)):\n         return False\n \n-    # check whether the keyboard has more than two dimensions.\n-    if isinstance(keyboard[0][0], Sequence) and not isinstance(keyboard[0][0], (str, bytes)):\n-        return False\n-\n     for row in keyboard:\n         if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):\n             return False\n+        # check whether the keyboard has more than two dimensions.\n+        for item in row:\n+            if isinstance(item, Sequence) and not isinstance(item, (str, bytes)):\n+                return False\n     return True\ndiff --git a/tests/test_inlinekeyboardmarkup.py b/tests/test_inlinekeyboardmarkup.py\nindex 7f0301d2..146b3233 100644\n--- a/tests/test_inlinekeyboardmarkup.py\n+++ b/tests/test_inlinekeyboardmarkup.py\n@@ -103,6 +103,14 @@ class TestInlineKeyboardMarkup:\n             InlineKeyboardMarkup(InlineKeyboardButton(\"b1\", \"1\"))\n         with pytest.raises(ValueError):\n             InlineKeyboardMarkup([[[InlineKeyboardButton(\"only_2d_array_is_allowed\", \"1\")]]])\n+        with pytest.raises(ValueError):\n+            InlineKeyboardMarkup([])\n+        with pytest.raises(ValueError):\n+            InlineKeyboardMarkup([[]])\n+        with pytest.raises(ValueError):\n+            InlineKeyboardMarkup(\n+                [[InlineKeyboardButton(\"btn1\", \"1\"), [InlineKeyboardButton(\"btn2\", \"2\")]]]\n+            )\n \n     async def test_expected_values_empty_switch(self, inline_keyboard_markup, bot, monkeypatch):\n         async def make_assertion(\ndiff --git a/tests/test_replykeyboardmarkup.py b/tests/test_replykeyboardmarkup.py\nindex 0f3badfa..41b4405f 100644\n--- a/tests/test_replykeyboardmarkup.py\n+++ b/tests/test_replykeyboardmarkup.py\n@@ -117,7 +117,15 @@ class TestReplyKeyboardMarkup:\n         with pytest.raises(ValueError):\n             ReplyKeyboardMarkup(KeyboardButton(\"button1\"))\n         with pytest.raises(ValueError):\n-            ReplyKeyboardMarkup([[[\"button1\"]]])\n+            ReplyKeyboardMarkup([[\"button1\", [\"nested_button\"]]])\n+        with pytest.raises(ValueError):\n+            ReplyKeyboardMarkup([[\"button1\"], [[\"nested_button\"]]])\n+        with pytest.raises(ValueError):\n+            ReplyKeyboardMarkup([[]])\n+        with pytest.raises(ValueError):\n+            ReplyKeyboardMarkup([])\n+        with pytest.raises(ValueError):\n+            ReplyKeyboardMarkup([[[\"button1\"]]]) \n \n     def test_to_dict(self, reply_keyboard_markup):\n         reply_keyboard_markup_dict = reply_keyboard_markup.to_dict()\n",
   "test_results": [
     {
       "comment_index": 0,
       "test_passed": true,
-      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_check_keyboard_type_does_not_index_into_rows_before_row_type_check PASSED [100%]\n\n============================== 1 passed in 0.27s ===============================\n\n"
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_check_keyboard_type_does_not_index_into_rows_before_row_type_check PASSED [100%]\n\n============================== 1 passed in 0.29s ===============================\n\n",
+      "validated": true
     }
   ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 1,
   "num_tests_passed": 1,
   "test_pass_rate": 1.0,
-  "seconds": 681.7,
-  "log": [
-    "13:39:28 repo map [jedi]: 5 symbols, 1 defs, 3 refs",
-    "13:39:28 precedents: []",
-    "13:39:40 intent: fix_bug \u2014 Guard the `keyboard[0][0]` subscript on line 44 with `if keyboard and keyboard[0]` so that an empty sequence returns `True` (or skips the dimension check) instead of raising an `IndexError`.",
-    "13:39:43   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 33, \"end_line\": 55}",
-    "13:39:51   tool submit: accepted",
-    "13:40:04 repo map [jedi]: 5 symbols, 1 defs, 3 refs",
-    "13:40:04 precedents: []",
-    "13:40:47 intent: fix_bug \u2014 Guard that `keyboard[0]` is non-empty before subscripting `keyboard[0][0]` on line 44 to prevent an IndexError when the first row is an empty sequence (e.g., `[[]]`).",
-    "13:40:50   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 33, \"end_line\": 50}",
-    "13:41:14   tool submit: accepted",
-    "13:41:56 judge rejected attempt 1: **addresses_request \u2013 No.**\nThe reviewer's intent explicitly lists \"adding a `len()` call instead of a truthiness check\" as out of scope, and the reviewer's directive calls for a plain truthiness guard (`keyboard[0]` already present). The diff adds `len(keyboard[0]) > 0` on top of the existing `keyboard[0]` guard, which is precisely the approach the reviewer ruled out. Even if the phrasing was \"instead of,\" the reviewer was clear that `len()` is not the desired mechanism.\n\n**fixes_root_cause \u2013 No.**\nFor any standard Python sequence, `keyboard[0]` already evaluates to `[]` (falsy) when the first row is empty, causing short-circuit evaluation before `keyboard[0][0]` is ever reached. The original truthiness check `keyboard[0]` is already the correct and sufficient guard. The diff adds a redundant `len(keyboard[0]) > 0` that is semantically identical to `keyboard[0]` for all standard sequences, so it neither removes nor addresses any genuine underlying defect. The author's claim about custom Sequence types with broken `__bool__` is speculative and not what the reviewer described.\n\n**scope_ok \u2013 No.**\nThe diff introduces a `len()` call, which is an item explicitly listed as out of scope by the reviewer. Beyond that, adding a condition that is fully redundant with an adjacent expression in the same boolean chain introduces unnecessary complexity without being sanctioned by the review comment.",
-    "13:42:03   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 30, \"end_line\": 55}",
-    "13:42:56   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 40, \"end_line\": 50}",
-    "13:43:11   tool submit: accepted",
-    "13:43:45 judge rejected attempt 2: The author concludes that no code change is needed, claiming the guard `keyboard[0]` is already present in the existing `and` chain on line 44. While the author's Python short-circuit logic is technically correct (an empty list `[]` is falsy, so `and` would short-circuit before `keyboard[0][0]` is subscripted), this conclusion contradicts the evidence from the review context.\n\nThe reviewer filed this bug after examining the actual code and found the IndexError to be reproducible. Most critically, the reviewer_intent field explicitly states `\"must_introduce\": [\"keyboard[0]\"]`, which signals that the guard does **not** currently exist and needs to be **added**. If the guard were already there, the reviewer would not have reported the bug, and the intent would not indicate it must be introduced.\n\nThe author's \"no change needed\" conclusion is therefore almost certainly wrong \u2014 the `keyboard[0]` truthiness check is likely absent from line 44, leaving `keyboard[0][0]` subscripted without protection when `keyboard[0]` is an empty sequence. The fix should add `keyboard[0]` to the condition guard. Because the author made no code change, the root cause (missing guard) remains unaddressed.",
-    "13:43:46 repo map [jedi]: 5 symbols, 1 defs, 3 refs",
-    "13:43:46 precedents: []",
-    "13:44:04 intent: fix_bug \u2014 Guard the `keyboard[0][0]` subscript access on line 44 by first verifying that `keyboard[0]` is a `Sequence` and not `str`/`bytes` before attempting to index into it, so non-subscriptable rows (e.g. a plain `InlineKeyboardButton`) return `False` gracefully instead of raising `TypeError`.",
-    "13:44:07   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 33, \"end_line\": 55}",
-    "13:44:21   tool submit: accepted",
-    "13:44:39 repo map [jedi]: 5 symbols, 1 defs, 3 refs",
-    "13:44:39 precedents: []",
-    "13:44:49 intent: fix_bug \u2014 Replace the upfront `keyboard[0][0]` spot-check for >2D keyboards with a per-element check inside the existing `for row in keyboard` loop so that every item in every row is inspected.",
-    "13:44:52   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 32, \"end_line\": 55}",
-    "13:45:00   tool submit: accepted",
-    "13:45:13 repo map [jedi]: 5 symbols, 1 defs, 1 refs",
-    "13:45:13 precedents: []",
-    "13:45:47 intent: refactor \u2014 Replace the direct-indexing `keyboard[0][0]` >2D guard in `check_keyboard_type` with a nested iteration over every row and every item that returns False if any item is a non-string/bytes Sequence.",
-    "13:45:49   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 32, \"end_line\": 55}",
-    "13:46:04   tool search_code: {\"pattern\": \"keyboard\\\\[0\\\\]\\\\[0\\\\]\"}",
-    "13:46:16   tool submit: accepted",
-    "13:46:40 repo map [jedi]: 3 symbols, 0 defs, 0 refs",
-    "13:46:40 precedents: []",
-    "13:46:49 intent: add_handling \u2014 Add pytest.raises(ValueError) test cases for the edge cases: empty outer list `[]`, empty inner row `[[]]`, and partially-nested structure `[[btn1, [btn2]]]` inside the existing `test_wrong_keyboard_inputs` method.",
-    "13:46:52   tool read_file: {\"path\": \"tests/test_inlinekeyboardmarkup.py\", \"start_line\": 90, \"end_line\": 115}",
-    "13:46:59   tool submit: accepted",
-    "13:47:10 repo map [jedi]: 2 symbols, 2 defs, 12 refs",
-    "13:47:10 precedents: []",
-    "13:47:20 intent: add_handling \u2014 Extend `test_wrong_keyboard_inputs` in `tests/test_replykeyboardmarkup.py` to also assert `ValueError` (or the appropriate exception) for the edge-case inputs `[]`, `[[]]`, and partially-nested rows, so that IndexError/TypeError paths in the guard are exercised.",
-    "13:47:23   tool read_file: {\"path\": \"tests/test_replykeyboardmarkup.py\", \"start_line\": 106, \"end_line\": 125}",
-    "13:47:23   tool find_definition: {\"symbol\": \"telegram._replykeyboardmarkup.ReplyKeyboardMarkup\"}",
-    "13:47:25   tool read_file: {\"path\": \"telegram/_replykeyboardmarkup.py\", \"start_line\": 30, \"end_line\": 120}",
-    "13:47:26   tool read_file: {\"path\": \"telegram/_replykeyboardmarkup.py\", \"start_line\": 120, \"end_line\": 190}",
-    "13:47:28   tool search_code: {\"pattern\": \"def check_keyboard_type\"}",
-    "13:47:29   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 33, \"end_line\": 75}",
-    "13:49:03   tool read_file: {\"path\": \"tests/test_replykeyboardmarkup.py\", \"start_line\": 1, \"end_line\": 30}",
-    "13:49:04   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 1, \"end_line\": 55}",
-    "13:49:21   tool search_code: {\"pattern\": \"test_wrong_keyboard_inputs\"}",
-    "13:49:22   tool read_file: {\"path\": \"tests/test_inlinekeyboardmarkup.py\", \"start_line\": 93, \"end_line\": 120}",
-    "13:49:27   tool search_code: {\"pattern\": \"class InlineKeyboardMarkup\"}",
-    "13:49:28   tool read_file: {\"path\": \"telegram/_inline/inlinekeyboardmarkup.py\", \"start_line\": 120, \"end_line\": 170}",
-    "13:49:30   tool read_file: {\"path\": \"telegram/_inline/inlinekeyboardmarkup.py\", \"start_line\": 75, \"end_line\": 115}",
-    "13:49:31   tool read_file: {\"path\": \"telegram/_inline/inlinekeyboardmarkup.py\", \"start_line\": 60, \"end_line\": 80}",
-    "13:49:43   tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 33, \"end_line\": 60}",
-    "13:50:18   tool submit: accepted"
-  ]
+  "seconds": 14.5,
+  "log": []
 }

@@ -109,6 +109,20 @@ def human_findings(rec: dict) -> list[dict]:
     return out
 
 
+def validated_indices(tests_path: Path, rec: dict) -> set[int]:
+    """Indices of the tests whose comment survived c-CRAB's validation stage (the paper's 234 tests).
+
+    The released scores count every Stage-3 test of a final instance (458), including tests for comments
+    that failed validation. A test is matched to its comment by text, since `comment_index` does not index
+    `reference_review_comments`. Only meaningful when `rec` comes from the Stage-4 (final) file."""
+    def norm(t: str) -> str:
+        return re.sub(r"\s+", " ", t or "").strip()
+
+    kept = {norm(c.get("text")) for c in rec.get("reference_review_comments") or []}
+    results = json.loads(tests_path.read_text()).get("results", [])
+    return {i for i, e in enumerate(results) if norm(e.get("comment_text")) in kept}
+
+
 def stage3_tests(path: Path) -> list[tuple[int, str]]:
     """Same selection as run_tool_eval.get_stage3_tests: every entry with success=True, by index."""
     results = json.loads(path.read_text()).get("results", [])
@@ -331,6 +345,11 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
         if not args.keep_images:
             sh(["docker", "rmi", "-f", image])
     passed = sum(t["test_passed"] for t in result["test_results"])
+    validated = validated_indices(src["tests"], rec)
+    for t in result["test_results"]:
+        t["validated"] = t["comment_index"] in validated
+    vt = [t for t in result["test_results"] if t["validated"]]
+    result.update(num_validated_tests=len(vt), num_validated_tests_passed=sum(t["test_passed"] for t in vt))
     result.update(num_tests_passed=passed, test_pass_rate=passed / len(tests) if tests else 0.0,
                   seconds=round(time.time() - t0, 1), log=log_lines)
     if not result.get("error") and any(f.get("skipped") == "budget exhausted" for f in result.get("findings", [])):
@@ -341,7 +360,8 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     else:
         (out_dir / "result.json").write_text(json.dumps(result, indent=2))
     pb = result["published_baseline"]
-    print(f"[trackb] {iid}: {passed}/{len(tests)} (published stock {pb['num_tests_passed']}/{pb['num_tests']})"
+    print(f"[trackb] {iid}: {passed}/{len(tests)}, validated {result['num_validated_tests_passed']}/"
+          f"{result['num_validated_tests']} (published stock {pb['num_tests_passed']}/{pb['num_tests']})"
           f"{' ERROR ' + result['error'][:120] if result.get('error') else ''} · ${budget.spent:.2f} spent",
           file=sys.stderr, flush=True)
     return result
