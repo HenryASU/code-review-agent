@@ -59,18 +59,41 @@ def cost_usd(usage: dict | None, model: str) -> float:
 
 
 class Budget:
-    """Process-wide spend guard. Checked before every finding, so a run stops cleanly near the cap."""
+    """Spend guard, checked before every finding, so a run stops cleanly near the cap.
 
-    def __init__(self, cap_usd: float, model: str, already_spent: float):
-        self.cap, self.model, self.spent = cap_usd, model, already_spent
+    With a ledger file, every process of every concurrent run adds its spend to that one file (under a
+    file lock) and stops once the shared total reaches the cap. Without one, each process has its own cap.
+    """
+
+    def __init__(self, cap_usd: float, model: str, already_spent: float, ledger: Path | None = None):
+        self.cap, self.model, self.spent, self.ledger = cap_usd, model, already_spent, ledger
         self.lock = threading.Lock()
+
+    def _locked(self, delta: float) -> float:
+        import fcntl
+        import os
+        fd = os.open(self.ledger, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            total = float(os.read(fd, 64).decode().strip() or 0) + delta
+            if delta:
+                data = f"{total:.6f}\n".encode()
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.ftruncate(fd, 0)
+                os.write(fd, data)  # unbuffered: on disk before the lock is released
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+        return total
 
     def add(self, usage: dict) -> None:
         with self.lock:
-            self.spent += cost_usd(usage, self.model)
+            delta = cost_usd(usage, self.model)
+            self.spent = self._locked(delta) if self.ledger else self.spent + delta
 
     def exhausted(self) -> bool:
-        return self.spent >= self.cap
+        total = self._locked(0.0) if self.ledger else self.spent
+        return total >= self.cap
 
 
 # -- data ---------------------------------------------------------------------
@@ -349,6 +372,8 @@ def main() -> None:
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--ledger", type=Path, help="shared spend file: --budget-usd then caps the total across "
+                    "all processes and all concurrent runs that use this file")
     ap.add_argument("--max-turns", type=int, default=Config().max_fix_turns, help="Config.max_fix_turns")
     ap.add_argument("--no-repo-map", action="store_true", help="ablation: turn the repo map off")
     ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
@@ -363,7 +388,7 @@ def main() -> None:
           file=sys.stderr)
     # Jedi is not thread-safe (threads deadlock on its shared inference subprocess), so jobs are processes,
     # each with an equal share of the remaining budget.
-    share = max(0.0, args.budget_usd - spent) / jobs
+    share = args.budget_usd if args.ledger else max(0.0, args.budget_usd - spent) / jobs
     chunks = [ids[k::jobs] for k in range(jobs)]
     with ProcessPoolExecutor(jobs) as pool:
         list(pool.map(_worker, chunks, [args] * jobs, [share] * jobs))
@@ -371,7 +396,7 @@ def main() -> None:
 
 def _worker(chunk: list[str], args, share: float) -> None:
     recs = load(args.data, args.stage4)
-    budget = Budget(share, args.model, 0.0)
+    budget = Budget(share, args.model, 0.0, args.ledger)
     for iid in chunk:
         run_instance(iid, recs[iid], args, budget)
 
