@@ -1,0 +1,553 @@
+{
+  "instance_id": "python__mypy-6803@8e6a9b8",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 7,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 1,
+    "test_pass_rate": 0.5
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true
+  },
+  "findings": [
+    {
+      "finding_index": 3,
+      "file": "mypy/checker.py",
+      "line": 3586,
+      "type": "suggestion",
+      "error": "LLMError: no accepted submit_fix_plan after 20 turns",
+      "tokens": {
+        "input_tokens": 1777,
+        "output_tokens": 4435,
+        "cache_creation_input_tokens": 14807,
+        "cache_read_input_tokens": 159504
+      },
+      "seconds": 93.6
+    },
+    {
+      "finding_index": 0,
+      "file": "mypy/checker.py",
+      "line": 3582,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:isinstance(subtype, Instance)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:isinstance(supertype, Instance)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the isinstance guard the reviewer requested: `if isinstance(subtype, Instance) and isinstance(supertype, Instance):` wrapping the `append_invariance_notes` call. This directly addresses the missing guard that was the root cause (non-Instance types would trigger AttributeError on `.type.fullname()` and `.args`). The change is minimal and confined to the single call site, with no unrequested modifications to surrounding logic, function signatures, or other call sites."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add an isinstance guard checking both subtype and supertype are Instance types before calling append_invariance_notes.",
+        "explicit_targets": [
+          "append_invariance_notes",
+          "subtype",
+          "supertype"
+        ],
+        "must_introduce": [
+          "isinstance(subtype, Instance)",
+          "isinstance(supertype, Instance)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "For non-Instance types (e.g. CallableType, UnionType, NoneType, TupleType), calling append_invariance_notes without an isinstance check will raise an AttributeError at runtime.",
+        "out_of_scope": [
+          "changing the signature of append_invariance_notes",
+          "adding isinstance guards to other call sites",
+          "modifying the notes iteration logic below",
+          "refactoring the broader if-block structure"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/mypy/checker.py\n+++ b/mypy/checker.py\n@@ -3579,7 +3579,8 @@\n                 note_msg = make_inferred_type_note(context, subtype,\n                                                    supertype, supertype_str)\n                 if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n-                    notes = append_invariance_notes([], subtype,  supertype)\n+                    if isinstance(subtype, Instance) and isinstance(supertype, Instance):\n+                        notes = append_invariance_notes([], subtype, supertype)\n             if extra_info:\n                 msg += ' (' + ', '.join(extra_info) + ')'\n             self.fail(msg, context)\n",
+      "written": [
+        "mypy/checker.py"
+      ],
+      "tokens": {
+        "input_tokens": 3121,
+        "output_tokens": 17103,
+        "cache_creation_input_tokens": 16782,
+        "cache_read_input_tokens": 135867
+      },
+      "seconds": 288.0
+    },
+    {
+      "finding_index": 1,
+      "file": "mypy/checker.py",
+      "line": 3582,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff dedents the `append_invariance_notes` block (along with its isinstance guard and the `msg == INCOMPATIBLE_TYPES_IN_ASSIGNMENT` check) out of the `if subtype_label is not None or supertype_label is not None:` block. This is precisely the 'move outside the label block' option the reviewer described. It removes the spurious dependency so invariance notes are emitted even when labels are absent, fixing the root cause rather than just documenting it. The change is minimal and touches nothing outside the targeted lines."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the `append_invariance_notes` call (with its isinstance guard) outside the `subtype_label is not None or supertype_label is not None` conditional block, or add an explanatory comment documenting why the call is safe only inside that block.",
+        "explicit_targets": [
+          "append_invariance_notes",
+          "subtype_label",
+          "supertype_label"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "If `check_subtype` is called with `msg=INCOMPATIBLE_TYPES_IN_ASSIGNMENT` but without labels, the invariance note is silently skipped.",
+        "out_of_scope": [
+          "changing the isinstance guards on subtype/supertype",
+          "restructuring the note_msg or extra_info logic",
+          "modifying make_inferred_type_note",
+          "altering how notes are emitted via self.msg.note"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Should the fix move `append_invariance_notes` outside the label block (a behavior change), or only add a comment documenting the coupling (no behavior change)?"
+      },
+      "diff": "--- a/mypy/checker.py\n+++ b/mypy/checker.py\n@@ -3578,9 +3578,9 @@\n                     extra_info.append(supertype_label + ' ' + supertype_str)\n                 note_msg = make_inferred_type_note(context, subtype,\n                                                    supertype, supertype_str)\n-                if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n-                    if isinstance(subtype, Instance) and isinstance(supertype, Instance):\n-                        notes = append_invariance_notes([], subtype, supertype)\n+            if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n+                if isinstance(subtype, Instance) and isinstance(supertype, Instance):\n+                    notes = append_invariance_notes([], subtype, supertype)\n             if extra_info:\n                 msg += ' (' + ', '.join(extra_info) + ')'\n             self.fail(msg, context)\n",
+      "written": [
+        "mypy/checker.py"
+      ],
+      "tokens": {
+        "input_tokens": 3160,
+        "output_tokens": 4176,
+        "cache_creation_input_tokens": 7649,
+        "cache_read_input_tokens": 25572
+      },
+      "seconds": 65.6
+    },
+    {
+      "finding_index": 2,
+      "file": "mypy/checker.py",
+      "line": 3582,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": true,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "no_change_explained",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_has_no_edits",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The author performed a targeted regex search for the double-space variant (`subtype,  supertype`) and found no matches, concluding the file already has a single space at that location. If the double-space typo no longer exists in the codebase, then 'no change needed' is the correct conclusion\u2014it addresses the request (there is nothing to fix), fixes the root cause (the offending whitespace is gone), and introduces no unrelated changes."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Remove the extra space before the `supertype` argument in the `append_invariance_notes` call so there is only a single space after the comma.",
+        "explicit_targets": [
+          "append_invariance_notes"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Double space before the `supertype` argument in `append_invariance_notes([], subtype,  supertype)`",
+        "out_of_scope": [
+          "reformatting other function calls on nearby lines",
+          "changing argument order or names",
+          "adding or removing arguments to append_invariance_notes"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "",
+      "tokens": {
+        "input_tokens": 2487,
+        "output_tokens": 3219,
+        "cache_creation_input_tokens": 5167,
+        "cache_read_input_tokens": 22752
+      },
+      "seconds": 62.4
+    },
+    {
+      "finding_index": 4,
+      "file": "mypy/checker.py",
+      "line": 3571,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer asked to move `notes = []` from its unconditional position before the `if subtype_label` block to inside the block where it can actually become non-empty (the `if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:` block). The diff does exactly that: removes the original unconditional declaration and places `notes = []` inside the `if` branch of that block. The added `else: notes = []` is a necessary consequence to avoid a NameError on subsequent code that reads `notes`, so it is within scope. The only stylistic concern is that having `# type: List[str]` annotations on both branches of an if/else for the same local variable may cause a 'duplicate type annotation' warning in mypy's own self-check, but that is a minor correctness nuance rather than a scope violation. The fix removes the misleading out-of-place initialisation and places it where it is semantically relevant, directly addressing the root cause identified by the reviewer."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the `notes = []` initialisation inside the block where it can actually become non-empty, or inline it at the point of use, rather than declaring it unconditionally before the `if subtype_label` block.",
+        "explicit_targets": [
+          "notes"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The unconditional `notes = []` outside the `if subtype_label` block is misleading because `notes` can only become non-empty inside that block.",
+        "out_of_scope": [
+          "changing how `notes` is consumed later",
+          "moving `note_msg` initialisation",
+          "refactoring `extra_info` similarly",
+          "changing the logic of `append_invariance_notes`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/mypy/checker.py\n+++ b/mypy/checker.py\n@@ -3569,7 +3569,6 @@\n                 return False\n             extra_info = []  # type: List[str]\n             note_msg = ''\n-            notes = []\n             if subtype_label is not None or supertype_label is not None:\n                 subtype_str, supertype_str = self.msg.format_distinctly(subtype, supertype)\n                 if subtype_label is not None:\n@@ -3579,8 +3578,11 @@\n                 note_msg = make_inferred_type_note(context, subtype,\n                                                    supertype, supertype_str)\n             if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n+                notes = []  # type: List[str]\n                 if isinstance(subtype, Instance) and isinstance(supertype, Instance):\n                     notes = append_invariance_notes([], subtype, supertype)\n+            else:\n+                notes = []  # type: List[str]\n             if extra_info:\n                 msg += ' (' + ', '.join(extra_info) + ')'\n             self.fail(msg, context)\n",
+      "written": [
+        "mypy/checker.py"
+      ],
+      "tokens": {
+        "input_tokens": 3012,
+        "output_tokens": 24094,
+        "cache_creation_input_tokens": 22953,
+        "cache_read_input_tokens": 201058
+      },
+      "seconds": 360.4
+    },
+    {
+      "finding_index": 5,
+      "file": "test-data/unit/check-basic.test",
+      "line": 381,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:testAssignmentInvariantNote",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the two missing test cases the reviewer requested: (1) a dict/Mapping invariance note path test (`testAssignmentInvariantNoteDictMapping`) and (2) a negative test confirming no note is emitted for unrelated incompatible types like int \u2192 str (`testAssignmentInvariantNoteNotEmitted`). The existing List[int] \u2192 List[float] test case is untouched, the implementation of `append_invariance_notes` is untouched, and no unrelated changes are introduced. The root cause (missing coverage paths) is addressed directly by adding the appropriate test cases."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add additional test cases to cover the dict/Mapping invariance note path and a negative case confirming the note is NOT emitted for unrelated incompatible types (e.g. int \u2192 str).",
+        "explicit_targets": [
+          "testAssignmentInvariantNote",
+          "append_invariance_notes"
+        ],
+        "must_introduce": [
+          "testAssignmentInvariantNote"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The existing test only covers the List[int] \u2192 List[float] case, leaving the dict/Mapping path and the negative (non-emission) path untested.",
+        "out_of_scope": [
+          "changing the existing List[int] \u2192 List[float] test case",
+          "modifying append_invariance_notes implementation",
+          "adding fixtures beyond what the new test cases require"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test-data/unit/check-basic.test\n+++ b/test-data/unit/check-basic.test\n@@ -381,3 +381,18 @@\n      # N: \"List\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n      # N: Consider using \"Sequence\" instead, which is covariant\n [builtins fixtures/list.pyi]\n+\n+[case testAssignmentInvariantNoteDictMapping]\n+from typing import Dict\n+x: Dict[str, int]\n+y: Dict[str, float]\n+y = x  # E: Incompatible types in assignment (expression has type \"Dict[str, int]\", variable has type \"Dict[str, float]\") \\\n+      # N: \"Dict\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n+      # N: Consider using \"Mapping\" instead, which is covariant in the value type\n+[builtins fixtures/dict.pyi]\n+\n+[case testAssignmentInvariantNoteNotEmitted]\n+x: int\n+y: str\n+y = x  # E: Incompatible types in assignment (expression has type \"int\", variable has type \"str\")\n+[builtins fixtures/list.pyi]\n",
+      "written": [
+        "test-data/unit/check-basic.test"
+      ],
+      "tokens": {
+        "input_tokens": 2853,
+        "output_tokens": 4887,
+        "cache_creation_input_tokens": 9781,
+        "cache_read_input_tokens": 44066
+      },
+      "seconds": 85.1
+    },
+    {
+      "finding_index": 6,
+      "file": "test-data/unit/check-basic.test",
+      "line": 377,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff moves all three invariance-note test cases (testAssignmentInvariantNote, testAssignmentInvariantNoteDictMapping, testAssignmentInvariantNoteNotEmitted) from check-basic.test to check-varargs.test, exactly where the reviewer suggested and where similar invariance-note tests (testInvariantDictArgNote, testInvariantListArgNote, testInvariantTypeConfusingNames) already reside. The test content is unchanged, no unrelated tests are touched, and the root cause (wrong file placement) is directly addressed rather than masked."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the `testAssignmentInvariantNote` test case (and likely related invariance-note tests) from `check-basic.test` to `check-generics.test` or `check-varargs.test` where variance-related tests already live.",
+        "explicit_targets": [
+          "testAssignmentInvariantNote",
+          "check-basic.test",
+          "check-generics.test",
+          "check-varargs.test"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Variance-related test cases are placed in the general catch-all `check-basic.test` instead of a more descriptive file, making them harder to discover and maintain.",
+        "out_of_scope": [
+          "changing the test case content or assertions",
+          "adding new variance test cases",
+          "renaming the test case",
+          "moving unrelated tests out of check-basic.test"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Should `testAssignmentInvariantNote` and all adjacent invariance-note tests (e.g. `testAssignmentInvariantNoteDictMapping`) be moved together, and is the preferred destination `check-generics.test` or `check-varargs.test`?"
+      },
+      "diff": "--- a/test-data/unit/check-basic.test\n+++ b/test-data/unit/check-basic.test\n@@ -372,27 +372,3 @@\n b = none.__bool__()\n reveal_type(b)  # E: Revealed type is 'builtins.bool'\n [builtins fixtures/bool.pyi]\n-\n-[case testAssignmentInvariantNote]\n-from typing import List\n-x: List[int]\n-y: List[float]\n-y = x # E: Incompatible types in assignment (expression has type \"List[int]\", variable has type \"List[float]\") \\\n-     # N: \"List\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n-     # N: Consider using \"Sequence\" instead, which is covariant\n-[builtins fixtures/list.pyi]\n-\n-[case testAssignmentInvariantNoteDictMapping]\n-from typing import Dict\n-x: Dict[str, int]\n-y: Dict[str, float]\n-y = x  # E: Incompatible types in assignment (expression has type \"Dict[str, int]\", variable has type \"Dict[str, float]\") \\\n-      # N: \"Dict\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n-      # N: Consider using \"Mapping\" instead, which is covariant in the value type\n-[builtins fixtures/dict.pyi]\n-\n-[case testAssignmentInvariantNoteNotEmitted]\n-x: int\n-y: str\n-y = x  # E: Incompatible types in assignment (expression has type \"int\", variable has type \"str\")\n-[builtins fixtures/list.pyi]\n--- a/test-data/unit/check-varargs.test\n+++ b/test-data/unit/check-varargs.test\n@@ -708,3 +708,27 @@\n f(a) # E: Argument 1 to \"f\" has incompatible type \"List[int]\"; expected \"Listener\"\n g(b) # E: Argument 1 to \"g\" has incompatible type \"Dict[str, int]\"; expected \"DictReader\"\n [builtins fixtures/dict.pyi]\n+\n+[case testAssignmentInvariantNote]\n+from typing import List\n+x: List[int]\n+y: List[float]\n+y = x # E: Incompatible types in assignment (expression has type \"List[int]\", variable has type \"List[float]\") \\\n+     # N: \"List\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n+     # N: Consider using \"Sequence\" instead, which is covariant\n+[builtins fixtures/list.pyi]\n+\n+[case testAssignmentInvariantNoteDictMapping]\n+from typing import Dict\n+x: Dict[str, int]\n+y: Dict[str, float]\n+y = x  # E: Incompatible types in assignment (expression has type \"Dict[str, int]\", variable has type \"Dict[str, float]\") \\\n+      # N: \"Dict\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n+      # N: Consider using \"Mapping\" instead, which is covariant in the value type\n+[builtins fixtures/dict.pyi]\n+\n+[case testAssignmentInvariantNoteNotEmitted]\n+x: int\n+y: str\n+y = x  # E: Incompatible types in assignment (expression has type \"int\", variable has type \"str\")\n+[builtins fixtures/list.pyi]\n",
+      "written": [
+        "test-data/unit/check-basic.test",
+        "test-data/unit/check-varargs.test"
+      ],
+      "tokens": {
+        "input_tokens": 3677,
+        "output_tokens": 16121,
+        "cache_creation_input_tokens": 25712,
+        "cache_read_input_tokens": 150811
+      },
+      "seconds": 208.4
+    }
+  ],
+  "usage": {
+    "input_tokens": 20087,
+    "output_tokens": 74035,
+    "cache_creation_input_tokens": 102851,
+    "cache_read_input_tokens": 739630
+  },
+  "diff": "diff --git a/mypy/checker.py b/mypy/checker.py\nindex d625ae85f..b4f99cfe0 100644\n--- a/mypy/checker.py\n+++ b/mypy/checker.py\n@@ -3569,7 +3569,6 @@ class TypeChecker(NodeVisitor[None], CheckerPluginInterface):\n                 return False\n             extra_info = []  # type: List[str]\n             note_msg = ''\n-            notes = []\n             if subtype_label is not None or supertype_label is not None:\n                 subtype_str, supertype_str = self.msg.format_distinctly(subtype, supertype)\n                 if subtype_label is not None:\n@@ -3578,8 +3577,12 @@ class TypeChecker(NodeVisitor[None], CheckerPluginInterface):\n                     extra_info.append(supertype_label + ' ' + supertype_str)\n                 note_msg = make_inferred_type_note(context, subtype,\n                                                    supertype, supertype_str)\n-                if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n-                    notes = append_invariance_notes([], subtype,  supertype)\n+            if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\n+                notes = []  # type: List[str]\n+                if isinstance(subtype, Instance) and isinstance(supertype, Instance):\n+                    notes = append_invariance_notes([], subtype, supertype)\n+            else:\n+                notes = []  # type: List[str]\n             if extra_info:\n                 msg += ' (' + ', '.join(extra_info) + ')'\n             self.fail(msg, context)\ndiff --git a/test-data/unit/check-basic.test b/test-data/unit/check-basic.test\nindex e362a4850..629d6bf29 100644\n--- a/test-data/unit/check-basic.test\n+++ b/test-data/unit/check-basic.test\n@@ -372,12 +372,3 @@ none = None\n b = none.__bool__()\n reveal_type(b)  # E: Revealed type is 'builtins.bool'\n [builtins fixtures/bool.pyi]\n-\n-[case testAssignmentInvariantNote]\n-from typing import List\n-x: List[int]\n-y: List[float]\n-y = x # E: Incompatible types in assignment (expression has type \"List[int]\", variable has type \"List[float]\") \\\n-     # N: \"List\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n-     # N: Consider using \"Sequence\" instead, which is covariant\n-[builtins fixtures/list.pyi]\ndiff --git a/test-data/unit/check-varargs.test b/test-data/unit/check-varargs.test\nindex 357b0ed63..933fb8f6c 100644\n--- a/test-data/unit/check-varargs.test\n+++ b/test-data/unit/check-varargs.test\n@@ -708,3 +708,27 @@ b = {'b': 1}\n f(a) # E: Argument 1 to \"f\" has incompatible type \"List[int]\"; expected \"Listener\"\n g(b) # E: Argument 1 to \"g\" has incompatible type \"Dict[str, int]\"; expected \"DictReader\"\n [builtins fixtures/dict.pyi]\n+\n+[case testAssignmentInvariantNote]\n+from typing import List\n+x: List[int]\n+y: List[float]\n+y = x # E: Incompatible types in assignment (expression has type \"List[int]\", variable has type \"List[float]\") \\\n+     # N: \"List\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n+     # N: Consider using \"Sequence\" instead, which is covariant\n+[builtins fixtures/list.pyi]\n+\n+[case testAssignmentInvariantNoteDictMapping]\n+from typing import Dict\n+x: Dict[str, int]\n+y: Dict[str, float]\n+y = x  # E: Incompatible types in assignment (expression has type \"Dict[str, int]\", variable has type \"Dict[str, float]\") \\\n+      # N: \"Dict\" is invariant -- see http://mypy.readthedocs.io/en/latest/common_issues.html#variance \\\n+      # N: Consider using \"Mapping\" instead, which is covariant in the value type\n+[builtins fixtures/dict.pyi]\n+\n+[case testAssignmentInvariantNoteNotEmitted]\n+x: int\n+y: str\n+y = x  # E: Incompatible types in assignment (expression has type \"int\", variable has type \"str\")\n+[builtins fixtures/list.pyi]\n",
+  "test_results": [
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_check_subtype_invariance_notes_loop_unconditional FAILED   [100%]\n\n=================================== FAILURES ===================================\n____________ test_check_subtype_invariance_notes_loop_unconditional ____________\ntest_review_comment_1.py:30: in test_check_subtype_invariance_notes_loop_unconditional\n    assert (\nE   AssertionError: Redundant 'if notes:' guard before 'for note in notes:' should be removed; loop already skips empty lists.\nE   assert <re.Match object; span=(1634, 1691), match='\\n            if notes:\\n                for note> is None\n=========================== short test summary info ============================\nFAILED ../dev/::test_check_subtype_invariance_notes_loop_unconditional - Asse...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n"
+    },
+    {
+      "comment_index": 2,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_check_subtype_notes_list_is_explicitly_typed PASSED        [100%]\n\n============================== 1 passed in 0.01s ===============================\n\n"
+    }
+  ],
+  "num_tests_passed": 1,
+  "test_pass_rate": 0.5,
+  "seconds": 1252.0,
+  "log": [
+    "20:28:48 repo map [jedi]: 2 symbols, 1 defs, 3 refs",
+    "20:28:48 precedents: []",
+    "20:29:03 intent: add_handling \u2014 Add a `code=` keyword argument to the `self.msg.note` and `self.note` calls so that the emitted notes are associated with the same error code as the preceding `self.fail` call, enabling user suppression via `# type: ignore[...]`.",
+    "20:29:06   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3550, \"end_line\": 3620}",
+    "20:29:10   tool find_definition: {\"symbol\": \"mypy.checker.TypeChecker.fail\"}",
+    "20:29:15   tool find_definition: {\"symbol\": \"mypy.checker.TypeChecker.note\"}",
+    "20:29:17   tool find_definition: {\"symbol\": \"mypy.messages.MessageBuilder.note\"}",
+    "20:29:19   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3835, \"end_line\": 3865}",
+    "20:29:19   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 115, \"end_line\": 165}",
+    "20:29:22   tool search_code: {\"pattern\": \"def check_type_compatibility\"}",
+    "20:29:22   tool search_code: {\"pattern\": \"self\\\\.fail.*codes\\\\.\"}",
+    "20:29:24   tool search_code: {\"pattern\": \"self\\\\.note.*code=\"}",
+    "20:29:24   tool search_code: {\"pattern\": \"self\\\\.fail.*code=\"}",
+    "20:29:25   tool search_code: {\"pattern\": \"code=codes\\\\.\"}",
+    "20:29:27   tool search_code: {\"pattern\": \"error_code\"}",
+    "20:29:29   tool search_code: {\"pattern\": \"import.*errorcodes\"}",
+    "20:29:30   tool search_code: {\"pattern\": \"from mypy.*codes\"}",
+    "20:29:31   tool search_code: {\"pattern\": \"message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT\"}",
+    "20:29:32   tool search_code: {\"pattern\": \"append_invariance_notes\"}",
+    "20:29:35   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 1610, \"end_line\": 1640}",
+    "20:29:35   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 620, \"end_line\": 660}",
+    "20:29:38   tool search_code: {\"pattern\": \"class ErrorCode\"}",
+    "20:29:39   tool search_code: {\"pattern\": \"def report.*code\"}",
+    "20:29:40   tool search_code: {\"pattern\": \"type: ignore\\\\[\"}",
+    "20:29:41   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 95, \"end_line\": 140}",
+    "20:29:45   tool find_definition: {\"symbol\": \"mypy.errors.Errors.report\"}",
+    "20:29:46   tool read_file: {\"path\": \"mypy/errors.py\", \"start_line\": 228, \"end_line\": 280}",
+    "20:30:00   tool search_code: {\"pattern\": \"check_type_compatibility\"}",
+    "20:30:00   tool search_code: {\"pattern\": \"code=\"}",
+    "20:30:11   tool search_code: {\"pattern\": \"errorcodes\"}",
+    "20:30:11   tool search_code: {\"pattern\": \"class ErrorInfo\"}",
+    "20:30:12   tool read_file: {\"path\": \"mypy/errors.py\", \"start_line\": 20, \"end_line\": 80}",
+    "20:30:19   tool read_file: {\"path\": \"mypy/errors.py\", \"start_line\": 1, \"end_line\": 25}",
+    "20:30:22 repo map [jedi]: 4 symbols, 2 defs, 12 refs",
+    "20:30:22 precedents: []",
+    "20:30:27 intent: add_handling \u2014 Add an isinstance guard checking both subtype and supertype are Instance types before calling append_invariance_notes.",
+    "20:30:29   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3570, \"end_line\": 3595}",
+    "20:30:29   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 625, \"end_line\": 640}",
+    "20:30:41   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checker.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "20:30:42   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3580, \"end_line\": 3585}",
+    "20:30:48   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checker.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "20:30:51   tool search_code: {\"pattern\": \"append_invariance_notes\\\\(\\\\[\\\\], subtype\"}",
+    "20:30:53   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3578, \"end_line\": 3584}",
+    "20:31:02   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checker.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "20:31:34   tool search_code: {\"pattern\": \"INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\\\\n.*append_invariance_notes\"}",
+    "20:31:35   tool search_code: {\"pattern\": \"message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT\"}",
+    "20:31:39   tool search_code: {\"pattern\": \"if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\"}",
+    "20:31:40   tool search_code: {\"pattern\": \"notes = append_invariance_notes\\\\(\\\\[\\\\], subtype,  supertype\\\\)\"}",
+    "20:32:08   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3575, \"end_line\": 3590}",
+    "20:32:16   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3555, \"end_line\": 3575}",
+    "20:33:09   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 1, \"end_line\": 5}",
+    "20:33:10   tool search_code: {\"pattern\": \"\\tif msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\"}",
+    "20:33:29   tool search_code: {\"pattern\": \"class TypeChecker\"}",
+    "20:33:30   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 139, \"end_line\": 145}",
+    "20:34:56   tool submit: accepted",
+    "20:35:11 repo map [jedi]: 4 symbols, 3 defs, 12 refs",
+    "20:35:11 precedents: []",
+    "20:35:22 intent: refactor \u2014 Move the `append_invariance_notes` call (with its isinstance guard) outside the `subtype_label is not None or supertype_label is not None` conditional block, or add an explanatory comment documenting why the call is safe only inside that block.",
+    "20:35:24   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3555, \"end_line\": 3600}",
+    "20:35:34   tool search_code: {\"pattern\": \"append_invariance_notes\"}",
+    "20:35:36   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 1610, \"end_line\": 1640}",
+    "20:35:55   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checker.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "20:35:56   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3568, \"end_line\": 3590}",
+    "20:36:04   tool submit: accepted",
+    "20:36:16 repo map [jedi]: 4 symbols, 3 defs, 12 refs",
+    "20:36:16 precedents: []",
+    "20:36:20 intent: style \u2014 Remove the extra space before the `supertype` argument in the `append_invariance_notes` call so there is only a single space after the comma.",
+    "20:36:22   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3581, \"end_line\": 3584}",
+    "20:36:28   tool search_code: {\"pattern\": \"append_invariance_notes\\\\(\\\\[\\\\], subtype,  supertype\\\\)\"}",
+    "20:36:29   tool search_code: {\"pattern\": \"append_invariance_notes\"}",
+    "20:36:33   tool search_code: {\"pattern\": \"subtype,  supertype\"}",
+    "20:36:35   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3583, \"end_line\": 3583}",
+    "20:36:46   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3578, \"end_line\": 3590}",
+    "20:37:06   tool submit: accepted",
+    "20:37:16 repo map [jedi]: 1 symbols, 0 defs, 3 refs",
+    "20:37:16 precedents: []",
+    "20:37:27 intent: refactor \u2014 Move the `notes = []` initialisation inside the block where it can actually become non-empty, or inline it at the point of use, rather than declaring it unconditionally before the `if subtype_label` block.",
+    "20:37:29   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3559, \"end_line\": 3600}",
+    "20:38:39   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3565, \"end_line\": 3610}",
+    "20:38:39   tool find_definition: {\"symbol\": \"append_invariance_notes\"}",
+    "20:40:09   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3570, \"end_line\": 3592}",
+    "20:40:39   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checker.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "20:40:41   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3571, \"end_line\": 3583}",
+    "20:41:06   tool search_code: {\"pattern\": \"notes = \\\\[\\\\]\"}",
+    "20:41:08   tool search_code: {\"pattern\": \"            notes = \\\\[\\\\]\"}",
+    "20:41:23   tool search_code: {\"pattern\": \"note_msg = make_inferred_type_note\"}",
+    "20:41:25   tool search_code: {\"pattern\": \"                note_msg = make_inferred_type_note\"}",
+    "20:41:28   tool search_code: {\"pattern\": \"                                                   supertype, supertype_str\"}",
+    "20:41:39   tool search_code: {\"pattern\": \"            if msg == message_registry.INCOMPATIBLE_TYPES_IN_ASSIGNMENT:\"}",
+    "20:41:41   tool search_code: {\"pattern\": \"                    notes = append_invariance_notes\"}",
+    "20:42:41   tool submit: accepted",
+    "20:43:15 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "20:43:15 precedents: []",
+    "20:43:25 intent: add_handling \u2014 Add additional test cases to cover the dict/Mapping invariance note path and a negative case confirming the note is NOT emitted for unrelated incompatible types (e.g. int \u2192 str).",
+    "20:43:29   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 369, \"end_line\": 400}",
+    "20:43:30   tool find_definition: {\"symbol\": \"append_invariance_notes\"}",
+    "20:43:32   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 1610, \"end_line\": 1660}",
+    "20:43:36   tool search_code: {\"pattern\": \"fixtures/dict\\\\.pyi\"}",
+    "20:43:36   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 383, \"end_line\": 410}",
+    "20:43:38   tool read_file: {\"path\": \"test-data/unit/fixtures/dict.pyi\", \"start_line\": 1, \"end_line\": 50}",
+    "20:43:42   tool read_file: {\"path\": \"test-data/unit/fixtures/list.pyi\", \"start_line\": 1, \"end_line\": 50}",
+    "20:44:00   tool find_references: {\"symbol\": \"append_invariance_notes\"}",
+    "20:44:02   tool read_file: {\"path\": \"mypy/checker.py\", \"start_line\": 3575, \"end_line\": 3600}",
+    "20:44:02   tool read_file: {\"path\": \"mypy/messages.py\", \"start_line\": 620, \"end_line\": 645}",
+    "20:44:15   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 383, \"end_line\": 395}",
+    "20:44:36   tool submit: accepted",
+    "20:44:41 repo map [jedi]: 2 symbols, 2 defs, 1 refs",
+    "20:44:41 precedents: []",
+    "20:44:47 intent: refactor \u2014 Move the `testAssignmentInvariantNote` test case (and likely related invariance-note tests) from `check-basic.test` to `check-generics.test` or `check-varargs.test` where variance-related tests already live.",
+    "20:44:51   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 370, \"end_line\": 430}",
+    "20:44:51   tool search_code: {\"pattern\": \"testAssignmentInvariant\"}",
+    "20:44:53   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 394, \"end_line\": 410}",
+    "20:44:53   tool search_code: {\"pattern\": \"variance\"}",
+    "20:44:55   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 398, \"end_line\": 410}",
+    "20:44:55   tool search_code: {\"pattern\": \"covariant\\\\|contravariant\\\\|invariant\"}",
+    "20:44:57   tool search_code: {\"pattern\": \"covariant\"}",
+    "20:44:57   tool search_code: {\"pattern\": \"invariant\"}",
+    "20:45:00   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 398, \"end_line\": 410}",
+    "20:45:00   tool search_code: {\"pattern\": \"testCovariant\\\\|testContravariant\\\\|testVariance\"}",
+    "20:45:02   tool search_code: {\"pattern\": \"\\\\[case test.*[Vv]arian\"}",
+    "20:45:04   tool search_code: {\"pattern\": \"\\\\[case test.*[Vv]arian\"}",
+    "20:45:04   tool search_code: {\"pattern\": \"is invariant\"}",
+    "20:45:08   tool read_file: {\"path\": \"test-data/unit/check-varargs.test\", \"start_line\": 660, \"end_line\": 710}",
+    "20:45:08   tool read_file: {\"path\": \"test-data/unit/check-generic-subtyping.test\", \"start_line\": 716, \"end_line\": 790}",
+    "20:45:18   tool read_file: {\"path\": \"test-data/unit/check-varargs.test\", \"start_line\": 700, \"end_line\": 730}",
+    "20:45:19   tool search_code: {\"pattern\": \"\\\\[case test.*Invariant\"}",
+    "20:45:20   tool read_file: {\"path\": \"test-data/unit/check-varargs.test\", \"start_line\": 710, \"end_line\": 730}",
+    "20:45:24   tool read_file: {\"path\": \"test-data/unit/check-varargs.test\", \"start_line\": 700, \"end_line\": 715}",
+    "20:45:35   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 393, \"end_line\": 402}",
+    "20:46:04   tool search_code: {\"pattern\": \"builtins fixtures/bool.pyi\"}",
+    "20:46:13   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 373, \"end_line\": 398}",
+    "20:46:13   tool read_file: {\"path\": \"test-data/unit/check-varargs.test\", \"start_line\": 700, \"end_line\": 710}",
+    "20:47:30   tool read_file: {\"path\": \"test-data/unit/check-basic.test\", \"start_line\": 376, \"end_line\": 398}",
+    "20:48:05   tool submit: accepted"
+  ]
+}
