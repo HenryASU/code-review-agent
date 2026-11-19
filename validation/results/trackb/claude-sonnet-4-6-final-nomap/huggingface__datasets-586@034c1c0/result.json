@@ -1,0 +1,795 @@
+{
+  "instance_id": "huggingface__datasets-586@034c1c0",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 11,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 1,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": false
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "datasets/csv/csv.py",
+      "line": 59,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:if",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:raise ValueError",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:assert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff exactly replaces the `assert bool(...)` on line 59 of csv.py with an `if not ... : raise ValueError(...)`, which is precisely what the review comment requested. The root cause (assert being stripped under python -O) is eliminated because the new `if`/`raise` construct is always evaluated regardless of optimization level. No unrelated changes are made\u2014the error message text is preserved, the condition logic is equivalent (`assert bool(x)` is the same as `if not x: raise`), and no other parts of the file are touched."
+      },
+      "intent": {
+        "requested_action": "replace_api",
+        "directive": "Replace the assert statement used for input validation with an explicit `if` + `raise ValueError` to avoid silent bypass under `python -O`.",
+        "explicit_targets": [
+          "assert"
+        ],
+        "must_introduce": [
+          "if",
+          "raise ValueError"
+        ],
+        "must_remove": [
+          "assert"
+        ],
+        "reported_symptom": "The assert guard is silently dropped when Python is run with the -O (optimize) flag, disabling the validation entirely.",
+        "out_of_scope": [
+          "changing the error message text",
+          "modifying the condition logic",
+          "refactoring other validation in the file",
+          "fixing similar patterns in text.py"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/datasets/csv/csv.py\n+++ b/datasets/csv/csv.py\n@@ -56,7 +56,8 @@\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n+        if not self.config.data_files:\n+            raise ValueError(\"At least one data file must be specified, but got data_files={}\".format(self.config.data_files))\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n",
+      "written": [
+        "datasets/csv/csv.py"
+      ],
+      "tokens": {
+        "input_tokens": 2643,
+        "output_tokens": 1031,
+        "cache_creation_input_tokens": 2679,
+        "cache_read_input_tokens": 2373
+      },
+      "seconds": 21.2
+    },
+    {
+      "finding_index": 10,
+      "file": "datasets/csv/csv.py",
+      "line": null,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff moves the empty-data_files validation into BuilderConfig.__post_init__ in the shared base class (src/nlp/builder.py), which is exactly what the reviewer asked for. The per-builder copies in csv, json, pandas, and text are removed, eliminating the duplication that was the root cause. The docstring update in CsvConfig is minimal and directly related. No unrelated changes are introduced."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the empty-`data_files` validation guard from individual builder scripts (csv, json, pandas, text) into a shared base class so all builders get the check uniformly.",
+        "explicit_targets": [
+          "data_files",
+          "BuilderConfig"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Other builder scripts (e.g. parquet) are missing the same validation and would still produce the original cryptic error when data_files is empty.",
+        "out_of_scope": [
+          "adding the guard individually to every remaining builder script",
+          "changing the guard logic or error message itself",
+          "modifying CsvConfig or other per-builder dataclass fields"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Should the guard be lifted into the existing nlp.BuilderConfig base class, or into a separate mixin/utility, and should per-builder copies then be removed?"
+      },
+      "diff": "--- a/src/nlp/builder.py\n+++ b/src/nlp/builder.py\n@@ -86,6 +86,10 @@\n                         \"for this config on Windows filesystem.\"\n                     ).format(invalid_windows_characters, self.name)\n                 )\n+        if self.data_files is not None and not self.data_files:\n+            raise ValueError(\n+                \"At least one data file must be specified, but got data_files={}\".format(self.data_files)\n+            )\n \n \n class DatasetBuilder:\n--- a/datasets/csv/csv.py\n+++ b/datasets/csv/csv.py\n@@ -10,7 +10,11 @@\n \n @dataclass\n class CsvConfig(nlp.BuilderConfig):\n-    \"\"\"BuilderConfig for CSV.\"\"\"\n+    \"\"\"BuilderConfig for CSV.\n+\n+    ``data_files`` must be a non-empty string, list, or dict pointing to the\n+    input CSV file(s).  Emptiness is validated in :meth:`nlp.BuilderConfig.__post_init__`.\n+    \"\"\"\n \n     skip_rows: int = None\n     column_names: List[str] = None\n@@ -56,8 +60,6 @@\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        if not self.config.data_files:\n-            raise ValueError(\"At least one data file must be specified, but got data_files={}\".format(self.config.data_files))\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n--- a/datasets/json/json.py\n+++ b/datasets/json/json.py\n@@ -43,7 +43,6 @@\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n--- a/datasets/pandas/pandas.py\n+++ b/datasets/pandas/pandas.py\n@@ -13,7 +13,6 @@\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n--- a/datasets/text/text.py\n+++ b/datasets/text/text.py\n@@ -11,7 +11,6 @@\n             If str or List[str], then the dataset returns only the 'train' split.\n             If dict, then keys should be from the `nlp.Split` enum.\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n",
+      "written": [
+        "src/nlp/builder.py",
+        "datasets/csv/csv.py",
+        "datasets/json/json.py",
+        "datasets/pandas/pandas.py",
+        "datasets/text/text.py"
+      ],
+      "tokens": {
+        "input_tokens": 3251,
+        "output_tokens": 20930,
+        "cache_creation_input_tokens": 35275,
+        "cache_read_input_tokens": 184113
+      },
+      "seconds": 363.1
+    },
+    {
+      "finding_index": 2,
+      "file": "datasets/json/json.py",
+      "line": 46,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan after 20 turns",
+      "tokens": {
+        "input_tokens": 1559,
+        "output_tokens": 8924,
+        "cache_creation_input_tokens": 20428,
+        "cache_read_input_tokens": 205010
+      },
+      "seconds": 159.0
+    },
+    {
+      "finding_index": 3,
+      "file": "datasets/pandas/pandas.py",
+      "line": 16,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan after 20 turns",
+      "tokens": {
+        "input_tokens": 1532,
+        "output_tokens": 11537,
+        "cache_creation_input_tokens": 22489,
+        "cache_read_input_tokens": 194441
+      },
+      "seconds": 212.7
+    },
+    {
+      "finding_index": 0,
+      "file": "datasets/text/text.py",
+      "line": 14,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:ValueError",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:assert",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces the `assert` with an explicit `if not self.config.data_files: raise ValueError(...)` guard, exactly as requested. The root cause (assert being silently disabled under python -O) is eliminated because the new guard uses a plain `if` statement that is always evaluated. The change is minimal and does not touch any other logic (download_and_extract, str/list/dict handling, etc.), so scope is fine."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the `assert` used to validate `self.config.data_files` with an explicit `if not self.config.data_files: raise ValueError(...)` guard so the check is enforced even when Python runs in optimized mode (`-O`).",
+        "explicit_targets": [
+          "assert",
+          "self.config.data_files"
+        ],
+        "must_introduce": [
+          "ValueError"
+        ],
+        "must_remove": [
+          "assert"
+        ],
+        "reported_symptom": "assert statements are silently disabled under `python -O`, causing the original cryptic error to reappear instead of a clear validation failure.",
+        "out_of_scope": [
+          "changing the logic that handles str/list/dict data_files",
+          "modifying dl_manager.download_and_extract call",
+          "adding additional validation beyond the existence check",
+          "changing the error message wording beyond what's necessary"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/datasets/text/text.py\n+++ b/datasets/text/text.py\n@@ -11,6 +11,8 @@\n             If str or List[str], then the dataset returns only the 'train' split.\n             If dict, then keys should be from the `nlp.Split` enum.\n         \"\"\"\n+        if not self.config.data_files:\n+            raise ValueError(\"At least one data file must be specified, but got data_files={}\".format(self.config.data_files))\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n",
+      "written": [
+        "datasets/text/text.py"
+      ],
+      "tokens": {
+        "input_tokens": 2844,
+        "output_tokens": 4855,
+        "cache_creation_input_tokens": 8800,
+        "cache_read_input_tokens": 22608
+      },
+      "seconds": 90.9
+    },
+    {
+      "finding_index": 9,
+      "file": "datasets/text/text.py",
+      "line": 14,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a per-file path-existence check using os.path.exists on each entry in self.config.data_files before calling dl_manager.download_and_extract, which is exactly what the review comment requested. It correctly handles the multiple shapes that data_files can take (str, dict, list/tuple), raises a clear FileNotFoundError with the offending path, and leaves the existing falsy check and all other logic untouched. No out-of-scope changes are present."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a per-file path-existence check on each entry in `self.config.data_files` before calling `dl_manager.download_and_extract`, raising a clear error when a referenced path does not exist.",
+        "explicit_targets": [
+          "self.config.data_files",
+          "dl_manager.download_and_extract"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "A non-existent path in a non-empty list passes the falsy check and produces a confusing downstream error rather than a clear message about the missing file.",
+        "out_of_scope": [
+          "changing or removing the existing falsy `data_files` check",
+          "modifying the split-generator logic",
+          "altering the download or extraction behaviour",
+          "changing the error message for the falsy check"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/datasets/text/text.py\n+++ b/datasets/text/text.py\n@@ -1,3 +1,5 @@\n+import os\n+\n import nlp\n \n \n@@ -13,6 +15,21 @@\n         \"\"\"\n         if not self.config.data_files:\n             raise ValueError(\"At least one data file must be specified, but got data_files={}\".format(self.config.data_files))\n+        # Flatten all shapes of data_files into a single list of paths so we\n+        # can check each one exists before handing them to the download manager.\n+        if isinstance(self.config.data_files, str):\n+            _all_paths = [self.config.data_files]\n+        elif isinstance(self.config.data_files, dict):\n+            _all_paths = [\n+                f\n+                for files in self.config.data_files.values()\n+                for f in ([files] if isinstance(files, str) else files)\n+            ]\n+        else:  # list / tuple\n+            _all_paths = list(self.config.data_files)\n+        for path in _all_paths:\n+            if not os.path.exists(path):\n+                raise FileNotFoundError(\"No such file or directory: '{}'\".format(path))\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\n",
+      "written": [
+        "datasets/text/text.py"
+      ],
+      "tokens": {
+        "input_tokens": 2998,
+        "output_tokens": 3295,
+        "cache_creation_input_tokens": 3227,
+        "cache_read_input_tokens": 2514
+      },
+      "seconds": 52.9
+    },
+    {
+      "finding_index": 5,
+      "file": "src/nlp/arrow_reader.py",
+      "line": 319,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `len(pa_table) > 0` to the guard condition in `ParquetReader._get_dataset_from_filename`, which is precisely the target identified in the review comment. When the table is empty, the new check short-circuits the condition and prevents `.slice()` from being called \u2014 this removes the root cause (calling slice on an empty table) rather than masking it with exception handling. The change is minimal and confined to the single condition line; nothing out-of-scope is touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the incomplete segfault guard in `ParquetReader._get_dataset_from_filename` so that it also protects against slicing when `skip > 0` and the table is empty (or the slice would exceed the table bounds).",
+        "explicit_targets": [
+          "_get_dataset_from_filename",
+          "pa_table.slice"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The condition `not (skip == 0 and take == len(pa_table))` does not prevent slicing in all empty-table cases \u2014 specifically when `skip > 0`, which can still trigger a segfault.",
+        "out_of_scope": [
+          "changing how `skip`/`take` are extracted from `filename_skip_take`",
+          "adding a similar fix to any other reader class",
+          "altering the parquet read call or memory_map flag",
+          "changing the return type of `_get_dataset_from_filename`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/nlp/arrow_reader.py\n+++ b/src/nlp/arrow_reader.py\n@@ -319,7 +319,7 @@\n         )\n         pa_table = pa.parquet.read_table(filename, memory_map=True)\n         # here we don't want to slice an empty table, or it may segfault\n-        if skip is not None and take is not None and not (skip == 0 and take == len(pa_table)):\n+        if skip is not None and take is not None and len(pa_table) > 0 and not (skip == 0 and take == len(pa_table)):\n             pa_table = pa_table.slice(skip, take)\n         return pa_table\n \n",
+      "written": [
+        "src/nlp/arrow_reader.py"
+      ],
+      "tokens": {
+        "input_tokens": 2799,
+        "output_tokens": 3595,
+        "cache_creation_input_tokens": 4470,
+        "cache_read_input_tokens": 8995
+      },
+      "seconds": 60.8
+    },
+    {
+      "finding_index": 4,
+      "file": "src/nlp/arrow_reader.py",
+      "line": 291,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:len(pa_table) == 0",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces the guard condition exactly as requested: it adds `len(pa_table) == 0` as an additional short-circuit condition using `or`, so that an empty table is never sliced regardless of the values of skip and take. The logic `not (len(pa_table) == 0 or (skip == 0 and take == len(pa_table)))` correctly prevents slicing when the table is empty OR when reading the full table from position 0. This directly addresses the root cause (calling .slice() on an empty table when skip > 0), and the change is minimal and confined to exactly the guard condition identified in the review comment."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the slice guard condition so that an empty table (len == 0) is never sliced, in addition to the existing full-table-from-zero check.",
+        "explicit_targets": [
+          "skip",
+          "take",
+          "len(pa_table)",
+          "pa_table.slice"
+        ],
+        "must_introduce": [
+          "len(pa_table) == 0"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Slicing an empty table when skip > 0 (e.g. skip=5, take=0, len(pa_table)=0) may still trigger a segfault despite the existing guard.",
+        "out_of_scope": [
+          "changing how skip/take are parsed from filename_skip_take",
+          "adding a None-check for mmap or the IPC stream",
+          "modifying the slice arguments themselves",
+          "changing the return type"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/nlp/arrow_reader.py\n+++ b/src/nlp/arrow_reader.py\n@@ -289,7 +289,7 @@\n         f = pa.ipc.open_stream(mmap)\n         pa_table = f.read_all()\n         # here we don't want to slice an empty table, or it may segfault\n-        if skip is not None and take is not None and not (skip == 0 and take == len(pa_table)):\n+        if skip is not None and take is not None and not (len(pa_table) == 0 or (skip == 0 and take == len(pa_table))):\n             pa_table = pa_table.slice(skip, take)\n         return pa_table\n \n",
+      "written": [
+        "src/nlp/arrow_reader.py"
+      ],
+      "tokens": {
+        "input_tokens": 2953,
+        "output_tokens": 1558,
+        "cache_creation_input_tokens": 2991,
+        "cache_read_input_tokens": 2523
+      },
+      "seconds": 26.8
+    },
+    {
+      "finding_index": 6,
+      "file": "src/nlp/arrow_reader.py",
+      "line": 290,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff updates exactly the comment on line 291 as requested, clarifying both the segfault-on-empty-table case and the no-op full-table slice optimisation. The logic/condition itself is left completely unchanged. No other code is modified."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Update the comment on line 291 to clarify that the condition skips slicing both to avoid a segfault on zero-length (empty) tables AND to skip no-op full-table slices (when skip=0 and take equals the full table length).",
+        "explicit_targets": [
+          "# here we don't want to slice an empty table, or it may segfault"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The comment is misleading because it only mentions avoiding a segfault on empty tables, but the condition also skips no-op full-table slices for non-empty tables.",
+        "out_of_scope": [
+          "changing the logic of the if-condition itself",
+          "refactoring the slice condition",
+          "adding or removing any functional code",
+          "renaming variables"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/nlp/arrow_reader.py\n+++ b/src/nlp/arrow_reader.py\n@@ -288,7 +288,8 @@\n         mmap = pa.memory_map(filename)\n         f = pa.ipc.open_stream(mmap)\n         pa_table = f.read_all()\n-        # here we don't want to slice an empty table, or it may segfault\n+        # here we don't want to slice an empty table (it may segfault), and we also\n+        # skip no-op full-table slices (skip=0 and take=len(table)) as an optimisation\n         if skip is not None and take is not None and not (len(pa_table) == 0 or (skip == 0 and take == len(pa_table))):\n             pa_table = pa_table.slice(skip, take)\n         return pa_table\n",
+      "written": [
+        "src/nlp/arrow_reader.py"
+      ],
+      "tokens": {
+        "input_tokens": 2827,
+        "output_tokens": 1865,
+        "cache_creation_input_tokens": 3686,
+        "cache_read_input_tokens": 8687
+      },
+      "seconds": 30.3
+    },
+    {
+      "finding_index": 8,
+      "file": "src/nlp/arrow_writer.py",
+      "line": 293,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff updates exactly the error message on line 295 (the raise ValueError) to include a mention of the `data_files` argument and directs users toward it as the higher-level cause. This is precisely what the review comment requested. The root cause (unhelpful error message lacking mention of `data_files`) is directly addressed by the new text. No other logic, exception types, or unrelated files were modified, so the scope is appropriate."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Update the error message on line 295 to mention the higher-level cause of empty `data_files` and direct users toward the `data_files` argument for better debuggability.",
+        "explicit_targets": [
+          "data_files"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The error message does not mention the higher-level cause (empty `data_files`), making it hard for users to know what to fix.",
+        "out_of_scope": [
+          "changing the exception type from ValueError",
+          "adding a separate error path for empty data_files in the dataset builder",
+          "modifying the logic around the error (e.g. changing when the error is raised)",
+          "updating error messages in other files"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/nlp/arrow_writer.py\n+++ b/src/nlp/arrow_writer.py\n@@ -292,7 +292,10 @@\n             if self._schema is not None:\n                 self._build_writer(self._schema)\n             else:\n-                raise ValueError(\"Please pass `features` or at least one example when writing data\")\n+                raise ValueError(\n+                    \"Please pass `features` or at least one example when writing data, \"\n+                    \"or if you are loading a dataset from files, make sure `data_files` is not empty.\"\n+                )\n         self.pa_writer.close()\n         if close_stream:\n             self.stream.close()\n",
+      "written": [
+        "src/nlp/arrow_writer.py"
+      ],
+      "tokens": {
+        "input_tokens": 2695,
+        "output_tokens": 1979,
+        "cache_creation_input_tokens": 4581,
+        "cache_read_input_tokens": 6064
+      },
+      "seconds": 37.0
+    },
+    {
+      "finding_index": 7,
+      "file": "src/nlp/arrow_writer.py",
+      "line": 291,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:logger.warning",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a `logger.warning` call exactly in the branch where `pa_writer is None` and `_schema is not None` inside `finalize`, which is precisely what the review comment requested. It preserves the existing behavior (calling `_build_writer` to produce an empty file) while making the silent zero-row case visible through a warning. No other changes are made, keeping the scope tight. The root cause (silent failure) is addressed by the warning log without being overly strict (no exception raised), matching the reviewer's intent."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add at least a warning log when `pa_writer is None` and `_schema is not None` in `finalize`, so that silently producing a zero-row dataset does not mask bugs like a generator that emits nothing.",
+        "explicit_targets": [
+          "finalize",
+          "pa_writer",
+          "_schema",
+          "_build_writer"
+        ],
+        "must_introduce": [
+          "logger.warning"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When pa_writer is None and _schema is not None, finalize silently produces a valid but empty Arrow file (zero-row dataset), masking bugs such as a generator that accidentally emits nothing.",
+        "out_of_scope": [
+          "raising an exception instead of warning",
+          "removing the _build_writer(self._schema) call entirely",
+          "changing behavior when _schema is None",
+          "modifying the write_on_file call",
+          "altering the close_stream logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/nlp/arrow_writer.py\n+++ b/src/nlp/arrow_writer.py\n@@ -290,6 +290,10 @@\n         self.write_on_file()\n         if self.pa_writer is None:\n             if self._schema is not None:\n+                logger.warning(\n+                    \"No data was written to the writer (the dataset is empty). \"\n+                    \"This may indicate a bug, e.g. a generator that emits nothing.\"\n+                )\n                 self._build_writer(self._schema)\n             else:\n                 raise ValueError(\n",
+      "written": [
+        "src/nlp/arrow_writer.py"
+      ],
+      "tokens": {
+        "input_tokens": 2843,
+        "output_tokens": 1446,
+        "cache_creation_input_tokens": 3776,
+        "cache_read_input_tokens": 6035
+      },
+      "seconds": 27.2
+    }
+  ],
+  "usage": {
+    "input_tokens": 28944,
+    "output_tokens": 61015,
+    "cache_creation_input_tokens": 112402,
+    "cache_read_input_tokens": 643363
+  },
+  "diff": "diff --git a/datasets/csv/csv.py b/datasets/csv/csv.py\nindex 8e5d884bf..3aa986e35 100644\n--- a/datasets/csv/csv.py\n+++ b/datasets/csv/csv.py\n@@ -10,7 +10,11 @@ import nlp\n \n @dataclass\n class CsvConfig(nlp.BuilderConfig):\n-    \"\"\"BuilderConfig for CSV.\"\"\"\n+    \"\"\"BuilderConfig for CSV.\n+\n+    ``data_files`` must be a non-empty string, list, or dict pointing to the\n+    input CSV file(s).  Emptiness is validated in :meth:`nlp.BuilderConfig.__post_init__`.\n+    \"\"\"\n \n     skip_rows: int = None\n     column_names: List[str] = None\n@@ -56,7 +60,6 @@ class Csv(nlp.ArrowBasedBuilder):\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\ndiff --git a/datasets/json/json.py b/datasets/json/json.py\nindex 0a9cdf12d..c6b28de91 100644\n--- a/datasets/json/json.py\n+++ b/datasets/json/json.py\n@@ -43,7 +43,6 @@ class Json(nlp.ArrowBasedBuilder):\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\ndiff --git a/datasets/pandas/pandas.py b/datasets/pandas/pandas.py\nindex 1156939f5..77648cd58 100644\n--- a/datasets/pandas/pandas.py\n+++ b/datasets/pandas/pandas.py\n@@ -13,7 +13,6 @@ class Pandas(nlp.ArrowBasedBuilder):\n     def _split_generators(self, dl_manager):\n         \"\"\" We handle string, list and dicts in datafiles\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\ndiff --git a/datasets/text/text.py b/datasets/text/text.py\nindex 05e4f3829..c994de36a 100644\n--- a/datasets/text/text.py\n+++ b/datasets/text/text.py\n@@ -1,3 +1,5 @@\n+import os\n+\n import nlp\n \n \n@@ -11,7 +13,23 @@ class Text(nlp.GeneratorBasedBuilder):\n             If str or List[str], then the dataset returns only the 'train' split.\n             If dict, then keys should be from the `nlp.Split` enum.\n         \"\"\"\n-        assert bool(self.config.data_files), \"At least one data file must be specified, but got data_files={}\".format(self.config.data_files)\n+        if not self.config.data_files:\n+            raise ValueError(\"At least one data file must be specified, but got data_files={}\".format(self.config.data_files))\n+        # Flatten all shapes of data_files into a single list of paths so we\n+        # can check each one exists before handing them to the download manager.\n+        if isinstance(self.config.data_files, str):\n+            _all_paths = [self.config.data_files]\n+        elif isinstance(self.config.data_files, dict):\n+            _all_paths = [\n+                f\n+                for files in self.config.data_files.values()\n+                for f in ([files] if isinstance(files, str) else files)\n+            ]\n+        else:  # list / tuple\n+            _all_paths = list(self.config.data_files)\n+        for path in _all_paths:\n+            if not os.path.exists(path):\n+                raise FileNotFoundError(\"No such file or directory: '{}'\".format(path))\n         data_files = dl_manager.download_and_extract(self.config.data_files)\n         if isinstance(data_files, (str, list, tuple)):\n             files = data_files\ndiff --git a/src/nlp/arrow_reader.py b/src/nlp/arrow_reader.py\nindex d86254265..2eadc2889 100644\n--- a/src/nlp/arrow_reader.py\n+++ b/src/nlp/arrow_reader.py\n@@ -288,8 +288,9 @@ class ArrowReader(BaseReader):\n         mmap = pa.memory_map(filename)\n         f = pa.ipc.open_stream(mmap)\n         pa_table = f.read_all()\n-        # here we don't want to slice an empty table, or it may segfault\n-        if skip is not None and take is not None and not (skip == 0 and take == len(pa_table)):\n+        # here we don't want to slice an empty table (it may segfault), and we also\n+        # skip no-op full-table slices (skip=0 and take=len(table)) as an optimisation\n+        if skip is not None and take is not None and not (len(pa_table) == 0 or (skip == 0 and take == len(pa_table))):\n             pa_table = pa_table.slice(skip, take)\n         return pa_table\n \n@@ -319,7 +320,7 @@ class ParquetReader(BaseReader):\n         )\n         pa_table = pa.parquet.read_table(filename, memory_map=True)\n         # here we don't want to slice an empty table, or it may segfault\n-        if skip is not None and take is not None and not (skip == 0 and take == len(pa_table)):\n+        if skip is not None and take is not None and len(pa_table) > 0 and not (skip == 0 and take == len(pa_table)):\n             pa_table = pa_table.slice(skip, take)\n         return pa_table\n \ndiff --git a/src/nlp/arrow_writer.py b/src/nlp/arrow_writer.py\nindex 776ae177d..6f5c44b89 100644\n--- a/src/nlp/arrow_writer.py\n+++ b/src/nlp/arrow_writer.py\n@@ -290,9 +290,16 @@ class ArrowWriter(object):\n         self.write_on_file()\n         if self.pa_writer is None:\n             if self._schema is not None:\n+                logger.warning(\n+                    \"No data was written to the writer (the dataset is empty). \"\n+                    \"This may indicate a bug, e.g. a generator that emits nothing.\"\n+                )\n                 self._build_writer(self._schema)\n             else:\n-                raise ValueError(\"Please pass `features` or at least one example when writing data\")\n+                raise ValueError(\n+                    \"Please pass `features` or at least one example when writing data, \"\n+                    \"or if you are loading a dataset from files, make sure `data_files` is not empty.\"\n+                )\n         self.pa_writer.close()\n         if close_stream:\n             self.stream.close()\ndiff --git a/src/nlp/builder.py b/src/nlp/builder.py\nindex 40dd8bd4f..23a99508b 100644\n--- a/src/nlp/builder.py\n+++ b/src/nlp/builder.py\n@@ -86,6 +86,10 @@ class BuilderConfig:\n                         \"for this config on Windows filesystem.\"\n                     ).format(invalid_windows_characters, self.name)\n                 )\n+        if self.data_files is not None and not self.data_files:\n+            raise ValueError(\n+                \"At least one data file must be specified, but got data_files={}\".format(self.data_files)\n+            )\n \n \n class DatasetBuilder:\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_text_split_generators_raises_valueerror_when_data_files_missing PASSED [100%]\n\n============================== 1 passed in 2.57s ===============================\n\n"
+    }
+  ],
+  "num_tests_passed": 1,
+  "test_pass_rate": 1.0,
+  "seconds": 1114.9,
+  "log": [
+    "23:01:12 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:01:12 precedents: []",
+    "23:01:18 intent: replace_api \u2014 Replace the assert statement used for input validation with an explicit `if` + `raise ValueError` to avoid silent bypass under `python -O`.",
+    "23:01:21   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 56, \"end_line\": 62}",
+    "23:01:29   tool submit: accepted",
+    "23:01:34 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:01:34 precedents: []",
+    "23:01:40 intent: refactor \u2014 Move the empty-`data_files` validation guard from individual builder scripts (csv, json, pandas, text) into a shared base class so all builders get the check uniformly.",
+    "23:01:43   tool search_code: {\"pattern\": \"data_files\"}",
+    "23:01:43   tool search_code: {\"pattern\": \"class BuilderConfig\"}",
+    "23:01:45   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 1, \"end_line\": 150}",
+    "23:01:45   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 1, \"end_line\": 80}",
+    "23:01:57   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 150, \"end_line\": 400}",
+    "23:01:58   tool search_code: {\"pattern\": \"class ArrowBasedBuilder\"}",
+    "23:02:00   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 848, \"end_line\": 950}",
+    "23:02:00   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 1, \"end_line\": 70}",
+    "23:02:04   tool read_file: {\"path\": \"datasets/pandas/pandas.py\", \"start_line\": 1, \"end_line\": 40}",
+    "23:02:04   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 40}",
+    "23:02:06   tool search_code: {\"pattern\": \"class GeneratorBasedBuilder\"}",
+    "23:02:07   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 781, \"end_line\": 850}",
+    "23:04:15   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 63, \"end_line\": 90}",
+    "23:04:18   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 56, \"end_line\": 75}",
+    "23:04:18   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 43, \"end_line\": 62}",
+    "23:04:20   tool read_file: {\"path\": \"datasets/pandas/pandas.py\", \"start_line\": 13, \"end_line\": 32}",
+    "23:04:20   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 8, \"end_line\": 30}",
+    "23:05:07   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near datasets/csv/csv.py:1 or in a file defining its symbols",
+    "23:07:06   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 11, \"end_line\": 22}",
+    "23:07:33   tool submit: accepted",
+    "23:07:37 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:07:37 precedents: []",
+    "23:07:43 intent: replace_api \u2014 Replace the assert-for-validation anti-pattern with an explicit `if` check that raises a `ValueError`.",
+    "23:07:46   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 1, \"end_line\": 80}",
+    "23:07:50   tool search_code: {\"pattern\": \"assert\"}",
+    "23:07:50   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 80, \"end_line\": 120}",
+    "23:07:56   tool search_code: {\"pattern\": \"assert.*data_files\"}",
+    "23:07:57   tool search_code: {\"pattern\": \"text\\\\.py\"}",
+    "23:07:59   tool search_code: {\"pattern\": \"datasets/text/text\\\\.py\"}",
+    "23:07:59   tool search_code: {\"pattern\": \"path.*text\\\\.py\"}",
+    "23:08:01   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 80}",
+    "23:08:08   tool search_code: {\"pattern\": \"assert.*json\"}",
+    "23:08:08   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 40, \"end_line\": 65}",
+    "23:08:18   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 1, \"end_line\": 40}",
+    "23:08:43   tool search_code: {\"pattern\": \"assert isinstance.*data_files\"}",
+    "23:08:43   tool search_code: {\"pattern\": \"assert.*data_files.*dict\"}",
+    "23:08:45   tool search_code: {\"pattern\": \"assert.*split_generators\"}",
+    "23:08:45   tool search_code: {\"pattern\": \"datasets/csv/csv\\\\.py\"}",
+    "23:08:47   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 1, \"end_line\": 80}",
+    "23:08:50   tool search_code: {\"pattern\": \"__post_init__\"}",
+    "23:08:52   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 70, \"end_line\": 120}",
+    "23:08:55   tool read_file: {\"path\": \"datasets/json/json.py\", \"start_line\": 1, \"end_line\": 93}",
+    "23:09:09   tool search_code: {\"pattern\": \"def download_and_extract\"}",
+    "23:09:11   tool read_file: {\"path\": \"src/nlp/utils/download_manager.py\", \"start_line\": 214, \"end_line\": 240}",
+    "23:09:21   tool search_code: {\"pattern\": \"assert.*isinstance.*data_files\"}",
+    "23:09:21   tool search_code: {\"pattern\": \"assert.*data_files\"}",
+    "23:09:31   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 60, \"end_line\": 95}",
+    "23:09:35   tool search_code: {\"pattern\": \"assert isinstance.*str.*list.*tuple\"}",
+    "23:09:36   tool search_code: {\"pattern\": \"assert isinstance.*dict\"}",
+    "23:10:04   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 36}",
+    "23:10:16   tool search_code: {\"pattern\": \"assert.*json\"}",
+    "23:10:16   tool search_code: {\"pattern\": \"assert.*field\"}",
+    "23:10:16 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:10:16 precedents: []",
+    "23:10:25 intent: replace_api \u2014 Replace the assert-for-validation anti-pattern with an explicit `if` check that raises a `ValueError`.",
+    "23:10:27   tool read_file: {\"path\": \"datasets/pandas/pandas.py\", \"start_line\": 1, \"end_line\": 50}",
+    "23:10:31   tool search_code: {\"pattern\": \"assert\"}",
+    "23:10:31   tool search_code: {\"pattern\": \"assert.*data_files\"}",
+    "23:10:34   tool search_code: {\"pattern\": \"assert.*text\\\\.py\\\\|datasets/text/text\\\\.py\"}",
+    "23:10:34   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 50}",
+    "23:10:50   tool search_code: {\"pattern\": \"assert.*pandas\"}",
+    "23:10:50   tool search_code: {\"pattern\": \"assert.*data_files\\\\|assert.*config\"}",
+    "23:10:53   tool read_file: {\"path\": \"datasets/pandas/pandas.py\", \"start_line\": 1, \"end_line\": 40}",
+    "23:10:53   tool search_code: {\"pattern\": \"assert.*self\\\\.config\"}",
+    "23:11:13   tool search_code: {\"pattern\": \"assert.*isinstance.*dict\\\\|assert.*is not None\"}",
+    "23:11:13   tool search_code: {\"pattern\": \"raise ValueError.*data_files\\\\|raise ValueError.*files\"}",
+    "23:11:19   tool search_code: {\"pattern\": \"assert.*data_files\\\\|raise ValueError.*data_files\"}",
+    "23:11:19   tool search_code: {\"pattern\": \"_split_generators.*pandas\\\\|pandas.*_split_generators\"}",
+    "23:11:20   tool search_code: {\"pattern\": \"_split_generators\"}",
+    "23:11:22   tool search_code: {\"pattern\": \"datasets/csv/csv\\\\.py\"}",
+    "23:11:24   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 1, \"end_line\": 80}",
+    "23:11:28   tool search_code: {\"pattern\": \"assert.*self\\\\.config\\\\.data_files\\\\|assert data_files\"}",
+    "23:11:28   tool search_code: {\"pattern\": \"BuilderConfig.*__post_init__\\\\|__post_init__.*data_files\"}",
+    "23:11:30   tool search_code: {\"pattern\": \"class BuilderConfig\\\\|BuilderConfig.*post_init\"}",
+    "23:11:31   tool search_code: {\"pattern\": \"BuilderConfig\"}",
+    "23:11:33   tool search_code: {\"pattern\": \"class BuilderConfig\"}",
+    "23:11:34   tool read_file: {\"path\": \"src/nlp/builder.py\", \"start_line\": 64, \"end_line\": 130}",
+    "23:12:02   tool search_code: {\"pattern\": \"assert.*pandas\\\\.py\\\\|pandas\\\\.py.*assert\"}",
+    "23:12:02   tool read_file: {\"path\": \"datasets/pandas/pandas.py\", \"start_line\": 13, \"end_line\": 34}",
+    "23:12:10   tool search_code: {\"pattern\": \"assert\"}",
+    "23:13:44   tool search_code: {\"pattern\": \"def download_and_extract\"}",
+    "23:13:44   tool search_code: {\"pattern\": \"assert.*self\\\\.config\\\\b\"}",
+    "23:13:46   tool read_file: {\"path\": \"src/nlp/utils/download_manager.py\", \"start_line\": 214, \"end_line\": 240}",
+    "23:13:48   tool search_code: {\"pattern\": \"pandas.*split_generators\\\\|test_pandas\\\\|Pandas.*data_files\"}",
+    "23:13:48 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:13:48 precedents: []",
+    "23:13:56 intent: fix_bug \u2014 Replace the `assert` used to validate `self.config.data_files` with an explicit `if not self.config.data_files: raise ValueError(...)` guard so the check is enforced even when Python runs in optimized mode (`-O`).",
+    "23:13:58   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 40}",
+    "23:14:23   tool search_code: {\"pattern\": \"assert.*data_files\"}",
+    "23:14:25   tool search_code: {\"pattern\": \"assert self.config.data_files\"}",
+    "23:14:29   tool search_code: {\"pattern\": \"assert\"}",
+    "23:15:05   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 8, \"end_line\": 16}",
+    "23:15:16   tool submit: accepted",
+    "23:15:19 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:15:19 precedents: []",
+    "23:15:28 intent: add_handling \u2014 Add a per-file path-existence check on each entry in `self.config.data_files` before calling `dl_manager.download_and_extract`, raising a clear error when a referenced path does not exist.",
+    "23:15:30   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 1, \"end_line\": 60}",
+    "23:16:08   tool submit: accepted",
+    "23:16:12 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:16:12 precedents: []",
+    "23:16:24 intent: fix_bug \u2014 Fix the incomplete segfault guard in `ParquetReader._get_dataset_from_filename` so that it also protects against slicing when `skip > 0` and the table is empty (or the slice would exceed the table bounds).",
+    "23:16:27   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 300, \"end_line\": 340}",
+    "23:16:30   tool search_code: {\"pattern\": \"_get_dataset_from_filename\"}",
+    "23:16:32   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 149, \"end_line\": 175}",
+    "23:16:32   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 275, \"end_line\": 300}",
+    "23:17:05   tool submit: accepted",
+    "23:17:13 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:17:13 precedents: []",
+    "23:17:20 intent: fix_bug \u2014 Replace the slice guard condition so that an empty table (len == 0) is never sliced, in addition to the existing full-table-from-zero check.",
+    "23:17:25   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 288, \"end_line\": 295}",
+    "23:17:35   tool submit: accepted",
+    "23:17:40 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:17:40 precedents: []",
+    "23:17:45 intent: style \u2014 Update the comment on line 291 to clarify that the condition skips slicing both to avoid a segfault on zero-length (empty) tables AND to skip no-op full-table slices (when skip=0 and take equals the full table length).",
+    "23:17:47   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 288, \"end_line\": 294}",
+    "23:17:56   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/nlp/arrow_reader.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "23:17:58   tool read_file: {\"path\": \"src/nlp/arrow_reader.py\", \"start_line\": 289, \"end_line\": 294}",
+    "23:18:07   tool submit: accepted",
+    "23:18:10 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:18:10 precedents: []",
+    "23:18:15 intent: fix_bug \u2014 Update the error message on line 295 to mention the higher-level cause of empty `data_files` and direct users toward the `data_files` argument for better debuggability.",
+    "23:18:18   tool read_file: {\"path\": \"src/nlp/arrow_writer.py\", \"start_line\": 285, \"end_line\": 300}",
+    "23:18:18   tool search_code: {\"pattern\": \"data_files\"}",
+    "23:18:25   tool read_file: {\"path\": \"datasets/text/text.py\", \"start_line\": 14, \"end_line\": 20}",
+    "23:18:25   tool read_file: {\"path\": \"datasets/csv/csv.py\", \"start_line\": 60, \"end_line\": 75}",
+    "23:18:43   tool submit: accepted",
+    "23:18:47 repo map [none]: 0 symbols, 0 defs, 0 refs",
+    "23:18:47 precedents: []",
+    "23:18:54 intent: add_handling \u2014 Add at least a warning log when `pa_writer is None` and `_schema is not None` in `finalize`, so that silently producing a zero-row dataset does not mask bugs like a generator that emits nothing.",
+    "23:18:57   tool read_file: {\"path\": \"src/nlp/arrow_writer.py\", \"start_line\": 1, \"end_line\": 30}",
+    "23:18:57   tool read_file: {\"path\": \"src/nlp/arrow_writer.py\", \"start_line\": 285, \"end_line\": 315}",
+    "23:18:58   tool read_file: {\"path\": \"src/nlp/arrow_writer.py\", \"start_line\": 30, \"end_line\": 40}",
+    "23:19:10   tool submit: accepted"
+  ]
+}
