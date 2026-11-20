@@ -4,23 +4,24 @@
 {
   "model": "claude-sonnet-4-6",
   "instances_planned": 20,
-  "instances_done": 13,
-  "tests": 38,
-  "crfix_tests_passed": 8,
-  "stock_tests_passed": 10,
-  "crfix_mean_instance_rate": 0.3506787330316742,
-  "stock_mean_instance_rate": 0.37443438914027144,
+  "instances_done": 20,
+  "tests": 52,
+  "crfix_tests_passed": 10,
+  "stock_tests_passed": 13,
+  "crfix_mean_instance_rate": 0.3029411764705882,
+  "stock_mean_instance_rate": 0.34338235294117647,
   "crfix_better": [],
   "stock_better": [
     "getsentry__sentry-71942@a4f03f3",
-    "netbox-community__netbox-7662@7c147db"
+    "netbox-community__netbox-7662@7c147db",
+    "sqlfluff__sqlfluff-865@9e69af8"
   ],
-  "findings": 115,
-  "findings_fixed": 91,
-  "findings_no_change": 3,
-  "findings_gave_up": 13,
+  "findings": 166,
+  "findings_fixed": 131,
+  "findings_no_change": 4,
+  "findings_gave_up": 23,
   "findings_other_error": 0,
-  "recorded_spend_usd": 21.56,
+  "recorded_spend_usd": 61.0,
   "replay_parity": "0/0"
 }
 ```
@@ -39,11 +40,11 @@
 | `netbox-community__netbox-7662@7c147db` | done | 17 | 1 | 2 | 15 (15 / 0 / 0) | $1.47 | 17.7 |
 | `networkx__networkx-5305@072b960` | done | 3 | 2 | 2 | 10 (9 / 0 / 1) | $1.69 | 20.6 |
 | `numba__numba-4282@a062e23` | done | 1 | 0 | 0 | 5 (4 / 1 / 0) | $0.41 | 5.9 |
-| `pandas-dev__pandas-34933@de64663` | not run | | | | | | |
+| `pandas-dev__pandas-34933@de64663` | done | 1 | 1 | 1 | 8 (6 / 0 / 2) | $1.27 | 15.8 |
 | `pandas-dev__pandas-35284@644bdf7` | done | 1 | 1 | 1 | 6 (5 / 0 / 1) | $0.36 | 4.7 |
-| `pandas-dev__pandas-42635@59d4145` | not run | | | | | | |
-| `python__mypy-6803@8e6a9b8` | not run | | | | | | |
-| `scipy__scipy-20393@c92a476` | not run | | | | | | |
-| `skypilot-org__skypilot-1144@36893af` | not run | | | | | | |
-| `skypilot-org__skypilot-4067@ff528a5` | not run | | | | | | |
-| `sqlfluff__sqlfluff-865@9e69af8` | not run | | | | | | |
+| `pandas-dev__pandas-42635@59d4145` | done | 3 | 0 | 0 | 6 (5 / 0 / 1) | $0.80 | 11.5 |
+| `python__mypy-6803@8e6a9b8` | done | 2 | 1 | 1 | 7 (5 / 1 / 1) | $1.78 | 20.9 |
+| `scipy__scipy-20393@c92a476` | done | 1 | 0 | 0 | 9 (8 / 0 / 1) | $0.75 | 11.2 |
+| `skypilot-org__skypilot-1144@36893af` | done | 4 | 0 | 0 | 6 (6 / 0 / 0) | $0.50 | 6.3 |
+| `skypilot-org__skypilot-4067@ff528a5` | done | 1 | 0 | 0 | 10 (8 / 0 / 2) | $1.52 | 18.3 |
+| `sqlfluff__sqlfluff-865@9e69af8` | done | 2 | 0 | 1 | 5 (2 / 0 / 3) | $2.46 | 31.3 |
