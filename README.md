@@ -43,7 +43,7 @@ This section assumes nothing beyond a terminal. Steps 1–4 need **no API key an
 | --- | --- | --- | --- |
 | Python | 3.10 or newer (3.13 and 3.14 tested) | `python3 --version` | On macOS, if `python3` or `git` says the Xcode license has not been accepted, run `sudo xcodebuild -license accept` or use Homebrew's `python3`. |
 | git | any | `git --version` | |
-| Anthropic API key | — | `echo $ANTHROPIC_API_KEY` | Only for `crfix resolve` and `crfix eval` (step 5). A Claude.ai / Claude Code **subscription login does not work** for crfix, because it calls the API directly. |
+| Claude Code, logged in | — | `claude --version` | For `crfix resolve` and `crfix eval` (step 5). The default `--backend claude-code` runs every model call through `claude -p` on your Claude subscription. `--backend api` calls the Messages API instead and needs `ANTHROPIC_API_KEY`. |
 | `GITHUB_TOKEN` | — | | Only for `crfix harvest`. Without one, GitHub allows 60 requests per hour. |
 | Docker | — | `docker info` | Only for the c-CRAB validation pass in `validation/`. crfix itself does not use it. |
 
@@ -64,7 +64,7 @@ The install pulls in `anthropic`, `pydantic`, `jedi` and `httpx`, and puts a `cr
 
 ```bash
 .venv/bin/pytest -q
-# 67 passed in ~3s
+# 91 passed in ~7s
 ```
 
 All tests are offline. The model is replaced by a scripted fake, and GitHub by a mock transport. If anything fails here, stop and report it: everything later depends on it.
@@ -109,10 +109,11 @@ Arguments shared by `context` and `resolve`:
 | `--history FILE` | Review-history JSONL. Default: `<repo>/history.jsonl` if it exists. |
 | `--scip FILE` | `scip print --json` output. Default: `<repo>/index.scip.json` if it exists, otherwise Jedi. |
 
-### 5. Propose a fix (needs an API key; costs money)
+### 5. Propose a fix (uses your Claude subscription, or an API key with `--backend api`)
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...        # set it in your shell; never commit it or put it in a file in this repo
+# default: --backend claude-code (Claude Code must be logged in). For the API instead:
+# export ANTHROPIC_API_KEY=sk-ant-... and add --backend api
 ../../.venv/bin/crfix resolve --repo physics --file physics/kinematics.py --line 9 \
     --comment "Use trigsimp() here instead of simplify()"
 ```
@@ -161,6 +162,9 @@ Repositories that keep their package under `src/` or `lib/` (ansible, for exampl
 | A test that passed before now fails | Do not work around it. It is a regression. Report it with the `pytest` output. |
 
 ## Evaluation
+
+To run crfix on the c-CRAB benchmark (184 real pull requests, scored by hidden tests) on a Claude subscription, follow [HANDOFF.md](HANDOFF.md).
+
 
 [eval/cases.json](eval/cases.json) pins one case per failure mode, backed by small fixture repos with review history. The history includes distractors, for example a past PR where raising `max_length` *was* the right call. Each case runs under ablation variants:
 

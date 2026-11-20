@@ -11,7 +11,7 @@ Everything is on branch `subscription-backend`. Read "What the numbers mean" bef
 | macOS or Linux, about 40 GB free disk | `df -h ~` | One image at a time is kept; each is 0.4–7 GB |
 | Docker running | `docker info` | Images are linux/amd64. On Apple Silicon they run under emulation, which is slower but works |
 | Python 3.10+ | `python3 --version` | |
-| Claude Code, logged in **as the account that will pay** | `claude --version`, then `claude` → `/login` | Log in on that machine. Do not copy credential files between machines |
+| Claude Code, logged in **as the account that will pay** | `claude --version`, then `claude` → `/login` | Tested with 2.1.280; the backend needs `-p`, `--json-schema`, `--mcp-config` and `--tools ""`. Log in on that machine. Do not copy credential files between machines |
 | GitHub CLI, logged in | `gh auth status` | Used for the review-history harvest (GitHub API). Any GitHub account works |
 | git | `git --version` | |
 
@@ -22,7 +22,7 @@ git clone https://github.com/HenryASU/code-review-agent.git
 cd code-review-agent
 git checkout subscription-backend
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest -q                      # expect all passed (90 at handoff), offline, no API key
+.venv/bin/pytest -q                      # expect all passed (91 at handoff), offline, no API key
 
 # c-CRAB harness + data, outside this repo
 git clone https://github.com/c-CRAB-Benchmark/dataset ~/ccrab
