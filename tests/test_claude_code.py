@@ -16,7 +16,8 @@ FAKE = textwrap.dedent('''\
     argv = sys.argv[1:]
     prompt = sys.stdin.read()
     with open(os.environ["FAKE_LOG"], "a") as f:
-        f.write(json.dumps({"argv": argv, "prompt": prompt, "api_key": os.environ.get("ANTHROPIC_API_KEY")}) + "\\n")
+        f.write(json.dumps({"argv": argv, "prompt": prompt, "api_key": os.environ.get("ANTHROPIC_API_KEY"),
+                            "no_cache": os.environ.get("DISABLE_PROMPT_CACHING")}) + "\\n")
 
     def emit(obj):
         print(json.dumps(obj), flush=True)
@@ -157,3 +158,16 @@ def test_usage_cap_gives_up_after_the_max_wait(fake, monkeypatch, tmp_path):
     monkeypatch.setenv("FAKE_LIMIT_FILE", str(tmp_path / "capped"))
     with pytest.raises(UsageLimitError):
         llm.parse("sys", "u", Verdict)
+
+
+def test_one_shot_calls_skip_caching_and_use_parse_effort_fix_loop_does_not(fake, monkeypatch):
+    llm, calls = fake
+    verdict = {"addresses_request": True, "fixes_root_cause": True, "scope_ok": True, "reasoning": "ok"}
+    monkeypatch.setenv("FAKE_STRUCTURED", json.dumps(verdict))
+    llm.parse("sys", "u", Verdict)
+    monkeypatch.setenv("FAKE_CALLS", json.dumps([["submit_fix_plan", GOOD]]))
+    llm.run_tools("sys", "u", [], "submit_fix_plan", FixPlan)
+    parse_call, loop_call = calls()
+    assert parse_call["no_cache"] == "1" and loop_call["no_cache"] is None
+    effort = lambda c: c["argv"][c["argv"].index("--effort") + 1]  # noqa: E731
+    assert effort(parse_call) == "medium" and effort(loop_call) == "high"

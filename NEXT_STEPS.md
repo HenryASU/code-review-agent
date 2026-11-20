@@ -103,6 +103,15 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 - **Known gap:** some Claude Code reviews name files without their path (`ssh.py`). crfix skipped those comments: 8 comments, all in ansible-62373, a case where both fixers score 0.
 - **Next:** write the final report from these numbers (the progress report is in `validation/report/progress_report/`).
 
+**2026-11-18, local Mac, branch `subscription-backend`** (handoff: [`HANDOFF.md`](HANDOFF.md)):
+- **Subscription backend.** `crfix/claude_code.py` runs every stage through `claude -p` on a Claude subscription; the fix loop's tools are served to Claude Code over an in-process MCP server. `--backend claude-code` is the default. Usage caps are waited out, not recorded as failures.
+- **Step 1 done locally.** Images pull and run on Apple Silicon (amd64 under emulation). Stock replay reproduces the published score.
+- **crfix now gets the inputs it was designed for.** Earlier Track B runs had an empty review history (effectively the `no_history` ablation) and no PR context. Now: review threads from up to 30 PRs merged before the reviewed PR was opened (no leakage), the PR title/description/diff, the commented diff hunk, and bare file names resolved.
+- **c-CRAB scoring: 234 vs 458 tests.** The released per-instance results count 458 tests; the paper counts the 234 whose comment passed validation. Stock on the 234 is 75/234 = 32.1%, exactly the paper's Table 5. Results now carry both scores; headline the 234.
+- **The 155 dropped cases are mostly unfair tests, not hard fixes.** c-CRAB's test generator sees the whole merged file, so tests can demand unrequested changes or exact text. LLM triage (`validation/triage_tests.py`, partial, 263/772 tests): aligned 26% of tests from the dropped cases vs 72% of the validated 234. Do not present the 155 as "difficult cases".
+- **Martian's Code Review Bench** has CodeRabbit reviews but for 50 PRs with no overlap with c-CRAB and no tests; it can be cited for CodeRabbit's review quality, not used for Track A.
+- **Next:** full 184-instance run on a Max account per `HANDOFF.md`; finish the triage; Track A still needs a CodeRabbit account.
+
 ## Immediate next actions
 
 1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.

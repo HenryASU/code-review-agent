@@ -27,7 +27,7 @@ from typing import Any, Callable, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .llm import DEFAULT_MODEL, LLM, LLMError, Tool, inline_refs
+from .llm import DEFAULT_MODEL, DEFAULT_PARSE_EFFORT, LLM, LLMError, Tool, inline_refs
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -52,12 +52,13 @@ class UsageLimitError(LLMError):
 class ClaudeCodeLLM:
     def __init__(self, model: str = DEFAULT_MODEL, effort: str = "high", claude_bin: str | None = None,
                  timeout: int = CALL_TIMEOUT, limit_wait: int = LIMIT_WAIT, limit_max_wait: int = LIMIT_MAX_WAIT,
-                 log: Callable[[str], None] | None = None):
+                 log: Callable[[str], None] | None = None, parse_effort: str | None = DEFAULT_PARSE_EFFORT):
         self.claude_bin = claude_bin or shutil.which("claude")
         if not self.claude_bin:
             raise LLMError("`claude` (Claude Code) is not on PATH; install it and run `claude` once to log in")
         self.model = model
         self.effort = effort
+        self.parse_effort = parse_effort or effort
         self.timeout = timeout
         self.limit_wait, self.limit_max_wait = limit_wait, limit_max_wait
         self.log = log or (lambda msg: print(f"[claude-code] {msg}", flush=True, file=__import__("sys").stderr))
@@ -83,7 +84,9 @@ class ClaudeCodeLLM:
 
     def _parse(self, system: str, user: str, schema: type[T]) -> T:
         args = ["--output-format", "json", "--json-schema", json.dumps(inline_refs(schema.model_json_schema()))]
-        result = self._final(self._run(system, user, args, max_turns=4))
+        # One-shot call: nothing would read a cache entry back, and Claude Code writes 1-hour entries at 2x the
+        # input price, so caching only doubles the cost of these calls.
+        result = self._final(self._run(system, user, args, max_turns=4, effort=self.parse_effort, cache=False))
         output = result.get("structured_output")
         if output is None:
             raise LLMError(f"no structured output (subtype={result.get('subtype')})")
@@ -158,11 +161,11 @@ class ClaudeCodeLLM:
 
     # -- process handling ----------------------------------------------------
 
-    def _command(self, system: str, extra: list[str], max_turns: int) -> list[str]:
+    def _command(self, system: str, extra: list[str], max_turns: int, effort: str | None = None) -> list[str]:
         return [
             self.claude_bin, "-p",
             "--model", self.model,
-            "--effort", self.effort,
+            "--effort", effort or self.effort,
             "--system-prompt", system,
             "--tools", "",
             "--setting-sources", "",
@@ -172,16 +175,20 @@ class ClaudeCodeLLM:
             *extra,
         ]
 
-    def _env(self) -> dict[str, str]:
+    def _env(self, cache: bool = True) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
         env.setdefault("MCP_TOOL_TIMEOUT", str(CALL_TIMEOUT * 1000))
+        if not cache:
+            env["DISABLE_PROMPT_CACHING"] = "1"
         return env
 
-    def _run(self, system: str, user: str, extra: list[str], max_turns: int) -> dict:
+    def _run(self, system: str, user: str, extra: list[str], max_turns: int, effort: str | None = None,
+             cache: bool = True) -> dict:
         with tempfile.TemporaryDirectory(prefix="crfix-claude-") as cwd:  # no project CLAUDE.md to pick up
             try:
-                done = subprocess.run(self._command(system, extra, max_turns), input=user, capture_output=True,
-                                      text=True, cwd=cwd, env=self._env(), timeout=self.timeout)
+                done = subprocess.run(self._command(system, extra, max_turns, effort), input=user,
+                                      capture_output=True, text=True, cwd=cwd, env=self._env(cache),
+                                      timeout=self.timeout)
             except subprocess.TimeoutExpired as e:
                 raise LLMError(f"claude timed out after {self.timeout}s") from e
         result = _json_line(done.stdout.strip().splitlines()[-1] if done.stdout.strip() else "")

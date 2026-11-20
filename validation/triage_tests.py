@@ -15,7 +15,7 @@ This script asks a model to label every hidden test (no Docker, no fixing), for 
 
 Usage:
   python validation/triage_tests.py --funnel CCRAB/results_pipeline_funnel --data CCRAB_DATA \
-      [--set hard|final|all] [--limit N] [--jobs 4] [--model claude-opus-5] [--backend claude-code]
+      [--set hard|final|all] [--limit N] [--jobs 2] [--model claude-haiku-4-5] [--effort low] [--backend claude-code]
 Writes validation/results/triage/<set>.jsonl (one row per test; restartable) and prints a summary.
 """
 
@@ -139,8 +139,11 @@ def main() -> None:
     ap.add_argument("--data", required=True, type=Path)
     ap.add_argument("--set", choices=["hard", "final", "all"], default="all")
     ap.add_argument("--limit", type=int, help="first N tests per group (for a pilot)")
-    ap.add_argument("--jobs", type=int, default=4)
-    ap.add_argument("--model", default="claude-opus-5")
+    ap.add_argument("--jobs", type=int, default=2)
+    # Haiku at low effort: this is a labelling pass over ~770 tests. Opus at high effort used up a Claude
+    # subscription's session cap within minutes.
+    ap.add_argument("--model", default="claude-haiku-4-5")
+    ap.add_argument("--effort", default="low", choices=["low", "medium", "high"])
     ap.add_argument("--backend", default="claude-code")
     args = ap.parse_args()
 
@@ -156,7 +159,7 @@ def main() -> None:
     lock = threading.Lock()
 
     def one(t: dict) -> None:
-        llm = make_llm(args.backend, model=args.model, effort="high")
+        llm = make_llm(args.backend, model=args.model, effort=args.effort, parse_effort=args.effort)
         try:
             label = llm.parse(SYSTEM, prompt(t), Label).model_dump()
         except LLMError as e:

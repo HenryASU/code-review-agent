@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Resolves inline code-review comments by fixing what the reviewer meant, grounded in a repo map (SCIP/Jedi) and past PR review threads. See README.md for the pipeline and CLI flags; NEXT_STEPS.md for status and the progress log (Track B results, crfix v2); validation/README.md for c-CRAB validation results.
 
-**Working branch: `subscription-backend`.** All ongoing work happens here, not on `main`. It combines `main`'s QA pass with crfix v2 + Track B results (`claude/kind-fermat-38hl3l`) and adds the subscription backend.
+**Working branch: `subscription-backend`.** Full-run instructions for another machine: `HANDOFF.md`. All ongoing work happens here, not on `main`. It combines `main`'s QA pass with crfix v2 + Track B results (`claude/kind-fermat-38hl3l`) and adds the subscription backend.
 
 ## Commands
 - Env: `.venv/` (Homebrew Python 3.14). System `python3`/`git` are blocked until the Xcode license is accepted — use `.venv/bin/python`, `.venv/bin/pytest`, `.venv/bin/crfix`.
@@ -32,7 +32,7 @@ Resolves inline code-review comments by fixing what the reviewer meant, grounded
 - `tests/conftest.py` fixtures `shop` / `physics` copy `eval/fixtures/*` into `tmp_path` — use them rather than editing fixtures in place.
 
 ## Conventions
-- Model defaults live in `crfix/llm.py` (`claude-opus-5`, adaptive thinking, `fallbacks: "default"`). Don't add `budget_tokens`, `temperature`, or assistant prefill — rejected on this model.
+- Model defaults live in `crfix/llm.py` (`claude-opus-5`, adaptive thinking, `fallbacks: "default"`; the fix loop uses `effort`, the one-shot intent/judge calls `parse_effort`, default `medium`). On the claude-code backend one-shot calls run with `DISABLE_PROMPT_CACHING=1` (Claude Code's 1-hour cache writes cost 2x input and are never read back there). Don't add `budget_tokens`, `temperature`, or assistant prefill — rejected on this model.
 - Every pipeline stage must stay switchable in `pipeline.Config` so ablations in `evaluate.VARIANTS` keep working.
 - Deterministic checks (`checks.py`) run inside the agent loop; a failing check is returned to the model as a tool error, not raised.
 - Eval fixtures are tiny stand-in repos (no Django/SymPy dependency). Line numbers in `eval/cases.json` and tests are load-bearing — update both if you edit a fixture.
