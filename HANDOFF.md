@@ -22,7 +22,7 @@ git clone https://github.com/HenryASU/code-review-agent.git
 cd code-review-agent
 git checkout subscription-backend
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
-.venv/bin/pytest -q                      # expect all passed (89 at handoff), offline, no API key
+.venv/bin/pytest -q                      # expect all passed (90 at handoff), offline, no API key
 
 # c-CRAB harness + data, outside this repo
 git clone https://github.com/c-CRAB-Benchmark/dataset ~/ccrab
@@ -57,7 +57,7 @@ Expected: each prints `[trackb] <id>: x/y, validated a/b (published stock ...)` 
 validation/run_all.sh ~/ccrab ~/ccrab-data ~/ccrab-work full
 ```
 
-- **Time:** about 10–20 minutes per instance, so roughly 30–60 hours in total.
+- **Time:** about 10–35 minutes per instance (python-telegram-bot-3514 took 34 min under emulation), so roughly 40–80 hours in total.
 - **Usage caps:** when the subscription hits its session or weekly cap, crfix waits 15 minutes and retries, giving up after 8 hours. Tune with `CRFIX_LIMIT_WAIT` and `CRFIX_LIMIT_MAX_WAIT` (seconds).
 - **Stopping and resuming:** Ctrl-C or `kill` stops it. Running the same command again skips finished instances. An instance cut off mid-run is redone.
 - **Running unattended:** use `nohup validation/run_all.sh ... &` or `tmux`. The log is `~/ccrab-work/run_all-full.log`.
