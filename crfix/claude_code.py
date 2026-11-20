@@ -45,8 +45,20 @@ LIMIT_WAIT = int(os.environ.get("CRFIX_LIMIT_WAIT", "900"))  # seconds between r
 LIMIT_MAX_WAIT = int(os.environ.get("CRFIX_LIMIT_MAX_WAIT", str(8 * 3600)))  # then give up
 
 
+# Transient service or network failures reported by Claude Code ("API Error: Can't reach the API",
+# overloaded, 5xx). Retried a few times after a short wait instead of being recorded as a failed fix.
+TRANSIENT_PATTERN = re.compile(r"can't reach|overloaded|api error: 5\d\d|econnreset|socket hang up|"
+                               r"network error|timed? ?out", re.I)
+TRANSIENT_WAIT = int(os.environ.get("CRFIX_TRANSIENT_WAIT", "60"))
+TRANSIENT_RETRIES = 5
+
+
 class UsageLimitError(LLMError):
     """The subscription's usage cap was hit; the call itself was not attempted."""
+
+
+class TransientError(LLMError):
+    """A service or network failure that is worth retrying."""
 
 
 class ClaudeCodeLLM:
@@ -61,6 +73,7 @@ class ClaudeCodeLLM:
         self.parse_effort = parse_effort or effort
         self.timeout = timeout
         self.limit_wait, self.limit_max_wait = limit_wait, limit_max_wait
+        self.transient_wait = TRANSIENT_WAIT
         self.log = log or (lambda msg: print(f"[claude-code] {msg}", flush=True, file=__import__("sys").stderr))
         self.usage = dict.fromkeys(USAGE_KEYS, 0)
         self.cost_usd = 0.0  # Claude Code's own list-price estimate
@@ -68,10 +81,16 @@ class ClaudeCodeLLM:
     # -- public interface (matches llm.LLM) ----------------------------------
 
     def _waiting_out_limits(self, call: Callable[[], T]) -> T:
-        waited = 0
+        waited, transient = 0, 0
         while True:
             try:
                 return call()
+            except TransientError as e:
+                transient += 1
+                if transient > TRANSIENT_RETRIES:
+                    raise
+                self.log(f"{e}; retry {transient}/{TRANSIENT_RETRIES} in {self.transient_wait}s")
+                time.sleep(self.transient_wait)
             except UsageLimitError as e:
                 if waited >= self.limit_max_wait:
                     raise
@@ -221,6 +240,8 @@ class ClaudeCodeLLM:
         self.cost_usd += result.get("total_cost_usd") or 0.0
         if result.get("is_error") and LIMIT_PATTERN.search(str(result.get("result") or "")):
             raise UsageLimitError(f"usage cap: {str(result.get('result'))[:200]}")
+        if result.get("is_error") and TRANSIENT_PATTERN.search(str(result.get("result") or "")):
+            raise TransientError(f"transient: {str(result.get('result'))[:200]}")
         if result.get("stop_reason") == "refusal":
             raise LLMError(f"model declined the request: {result.get('result') or 'refusal'}")
         if result.get("is_error") and result.get("subtype") != "error_max_turns":

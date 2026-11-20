@@ -26,7 +26,7 @@ FAKE = textwrap.dedent('''\
     if os.environ.get("FAKE_LIMIT_FILE") and not os.path.exists(os.environ["FAKE_LIMIT_FILE"]):
         open(os.environ["FAKE_LIMIT_FILE"], "w").close()  # capped on the first call only
         emit({"type": "result", "subtype": "success", "is_error": True, "usage": usage,
-              "result": "You've hit your session limit · resets 7pm (America/Phoenix)"})
+              "result": os.environ.get("FAKE_LIMIT_TEXT", "You've hit your session limit · resets 7pm (America/Phoenix)")})
         sys.exit(1)
     if "--json-schema" in argv:
         emit({"type": "result", "subtype": "success", "is_error": False, "usage": usage, "total_cost_usd": 0.01,
@@ -171,3 +171,14 @@ def test_one_shot_calls_skip_caching_and_use_parse_effort_fix_loop_does_not(fake
     assert parse_call["no_cache"] == "1" and loop_call["no_cache"] is None
     effort = lambda c: c["argv"][c["argv"].index("--effort") + 1]  # noqa: E731
     assert effort(parse_call) == "medium" and effort(loop_call) == "high"
+
+
+def test_transient_api_errors_are_retried(fake, monkeypatch, tmp_path):
+    llm, calls = fake
+    llm.transient_wait, llm.log = 0, lambda msg: None
+    monkeypatch.setenv("FAKE_LIMIT_FILE", str(tmp_path / "once"))
+    monkeypatch.setenv("FAKE_LIMIT_TEXT", "API Error: Can't reach the API. Check your connection.")
+    verdict = {"addresses_request": True, "fixes_root_cause": True, "scope_ok": True, "reasoning": "ok"}
+    monkeypatch.setenv("FAKE_STRUCTURED", json.dumps(verdict))
+    assert llm.parse("sys", "u", Verdict) == Verdict(**verdict)
+    assert len(calls()) == 2
