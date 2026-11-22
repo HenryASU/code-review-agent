@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..models import CodeLocation, SymbolInfo
-from .base import MAX_LOCATIONS, RepoIndex
+from .base import EXTERNAL, MAX_LOCATIONS, RepoIndex
 
 ROLE_DEFINITION = 0x1
 
@@ -83,7 +83,7 @@ class ScipIndex(RepoIndex):
         return SymbolInfo(
             name=display_name(symbol),
             kind=str(info.get("kind")) if info.get("kind") is not None else None,
-            file=occ.file if occ else "<external>",
+            file=occ.file if occ else EXTERNAL,
             line=occ.line if occ else 0,
             signature=docs[0] if docs else None,
             doc="\n".join(docs[1:])[:400] or None,

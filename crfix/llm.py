@@ -10,6 +10,9 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 DEFAULT_MODEL = "claude-opus-5"
+# Effort for the one-shot structured calls (intent contract, judge). The fix loop keeps `effort`; these two
+# calls are short classification-style tasks where high effort mostly buys thinking tokens.
+DEFAULT_PARSE_EFFORT = "medium"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 16000
 
@@ -49,21 +52,22 @@ def inline_refs(schema: dict) -> dict:
 
 class LLM:
     def __init__(self, model: str = DEFAULT_MODEL, effort: str = "high", client: anthropic.Anthropic | None = None,
-                 fallbacks: bool = True):
+                 fallbacks: bool = True, parse_effort: str | None = DEFAULT_PARSE_EFFORT):
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.effort = effort
+        self.parse_effort = parse_effort or effort
         self.fallbacks = fallbacks
         # input_tokens is uncached input only; cache writes and reads are billed differently.
         self.usage = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0,
                       "cache_read_input_tokens": 0}
 
-    def _common(self) -> dict:
+    def _common(self, effort: str | None = None) -> dict:
         kw: dict[str, Any] = {
             "model": self.model,
             "max_tokens": MAX_TOKENS,
             "thinking": {"type": "adaptive"},
-            "output_config": {"effort": self.effort},
+            "output_config": {"effort": effort or self.effort},
         }
         if self.fallbacks:
             kw["betas"] = [FALLBACK_BETA]
@@ -79,7 +83,7 @@ class LLM:
 
     def parse(self, system: str, user: str, schema: type[T]) -> T:
         response = self.client.beta.messages.parse(
-            **self._common(),
+            **self._common(self.parse_effort),
             system=system,
             messages=[{"role": "user", "content": user}],
             output_format=schema,
@@ -141,21 +145,20 @@ class LLM:
                 continue
 
             results = []
-            accepted: T | None = None
             for call in calls:
                 if call.name == submit_name:
                     content, is_error = self._check_submission(call.input, submit_schema, validate)
-                    if not is_error:
-                        accepted = submit_schema.model_validate(call.input)
                     if on_event:
                         on_event("submit", "accepted" if not is_error else content)
+                    if not is_error:
+                        # Return at once: `validate` may record side state (the diff, check results) for the
+                        # plan it last saw, so a later submission in the same turn must not run after this one.
+                        return submit_schema.model_validate(call.input)
                 else:
                     content, is_error = self._run_tool(by_name.get(call.name), call.input)
                     if on_event:
                         on_event(call.name, json.dumps(call.input)[:200])
                 results.append({"type": "tool_result", "tool_use_id": call.id, "content": content, "is_error": is_error})
-            if accepted is not None:
-                return accepted
             # All results for one assistant turn go back in a single user message.
             messages.append({"role": "user", "content": results})
 
@@ -180,6 +183,28 @@ class LLM:
             obj = schema.model_validate(args)
         except ValidationError as e:
             return f"Submission does not match schema:\n{e}", True
-        if validate and (problem := validate(obj)):
+        try:
+            problem = validate(obj) if validate else None
+        except (OSError, ValueError) as e:
+            # A check that cannot run is reported to the model like a failed one (CLAUDE.md), not raised.
+            return f"Submission could not be checked — revise and resubmit:\n{type(e).__name__}: {e}", True
+        if problem:
             return f"Submission rejected — revise and resubmit:\n{problem}", True
         return "accepted", False
+
+
+BACKENDS = ("api", "claude-code")
+
+
+def make_llm(backend: str = "api", model: str = DEFAULT_MODEL, effort: str = "high",
+             parse_effort: str | None = DEFAULT_PARSE_EFFORT):
+    """`api` calls the Messages API (needs ANTHROPIC_API_KEY); `claude-code` runs `claude -p` on a subscription.
+
+    `effort` applies to the fix loop, `parse_effort` to the one-shot intent and judge calls (None: same as effort)."""
+    if backend == "claude-code":
+        from .claude_code import ClaudeCodeLLM
+
+        return ClaudeCodeLLM(model=model, effort=effort, parse_effort=parse_effort)
+    if backend != "api":
+        raise ValueError(f"unknown backend {backend!r}; choose from {BACKENDS}")
+    return LLM(model=model, effort=effort, parse_effort=parse_effort)

@@ -221,3 +221,64 @@ def test_test_command_not_run_on_structurally_bad_plan(physics):
     r = _resolver(physics, llm, use_judge=False, test_command="exit 1", test_timeout=30)
     r.resolve(TRIG)
     assert "tests_pass" not in llm.rejections[0]  # drift was caught first; tests never ran for it
+
+
+# -- review fixes ------------------------------------------------------------------
+
+OK = Verdict(addresses_request=True, fixes_root_cause=True, scope_ok=True, reasoning="ok")
+OUT_OF_SCOPE = Verdict(addresses_request=True, fixes_root_cause=True, scope_ok=False, reasoning="also edits G")
+
+
+def test_scope_rejection_is_not_accepted(physics):
+    llm = ScriptedLLM(INTENT, [GOOD_PLAN, GOOD_PLAN], [OUT_OF_SCOPE, OUT_OF_SCOPE])
+    res = _resolver(physics, llm).resolve(TRIG)
+    assert res.attempts == 2 and not res.accepted  # --apply must not write this
+
+
+def test_failed_retry_keeps_the_earlier_attempt(physics):
+    class FailsSecond(ScriptedLLM):
+        calls = 0
+
+        def run_tools(self, *a, **kw):
+            FailsSecond.calls += 1
+            if FailsSecond.calls == 2:
+                raise LLMError("no accepted submit_fix_plan after 30 turns")
+            return super().run_tools(*a, **kw)
+
+    llm = FailsSecond(INTENT, [GOOD_PLAN], [OUT_OF_SCOPE])
+    res = _resolver(physics, llm).resolve(TRIG)
+    assert res.plan is GOOD_PLAN and res.attempts == 1 and "+    return trigsimp(expr)" in res.diff
+    assert res.verdict is OUT_OF_SCOPE and not res.accepted
+
+
+def test_first_attempt_failure_still_raises(physics):
+    llm = ScriptedLLM(INTENT, [])
+    with pytest.raises(LLMError):
+        _resolver(physics, llm).resolve(TRIG)
+
+
+def test_two_submissions_in_one_turn_keep_diff_and_plan_together(physics):
+    """The first passing submission wins and nothing after it is validated, so `validate`'s side state
+    (diff, checks) belongs to the returned plan."""
+    seen = []
+    llm, _ = _fake_llm([_resp(
+        _block(type="tool_use", id="a", name="submit_fix_plan", input=GOOD_PLAN.model_dump()),
+        _block(type="tool_use", id="b", name="submit_fix_plan", input=DRIFT_PLAN.model_dump()),
+    )])
+    plan = llm.run_tools("s", "u", [], "submit_fix_plan", FixPlan, validate=lambda p: seen.append(p) or None)
+    assert plan == GOOD_PLAN and seen == [GOOD_PLAN]
+
+
+def test_validate_exception_goes_back_to_the_model():
+    def explode(_plan):
+        raise UnicodeDecodeError("utf-8", b"\xe9", 0, 1, "invalid continuation byte")
+
+    llm, msgs = _fake_llm([
+        _resp(_block(type="tool_use", id="a", name="submit_fix_plan", input=GOOD_PLAN.model_dump())),
+        _resp(_block(type="tool_use", id="b", name="submit_fix_plan", input=GOOD_PLAN.model_dump())),
+    ])
+    calls = iter([explode, lambda _p: None])
+    plan = llm.run_tools("s", "u", [], "submit_fix_plan", FixPlan, validate=lambda p: next(calls)(p))
+    assert plan == GOOD_PLAN
+    fed_back = msgs.calls[1]["messages"][-1]["content"][0]
+    assert fed_back["is_error"] and "could not be checked" in fed_back["content"]

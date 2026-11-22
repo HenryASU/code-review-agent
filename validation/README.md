@@ -6,7 +6,7 @@ Steps 0, 1 (partly) and 3 ran on 2026-11-03 in a Claude Code cloud session with 
 
 ## Step 0 — Orientation ✅
 
-- Offline suite: **28 passed** before any change. This branch adds 9 tests, so the count is now **37 passed**.
+- Offline suite: **28 passed** before any change. After the second session the count is **67 passed**.
 - Credential the Anthropic SDK would resolve here: **none**. `ANTHROPIC_API_KEY` is unset and there is no `ant auth login` profile. Steps 4–6 and 8 stay blocked on the Setup decision.
 - Entry points confirmed in code:
 
@@ -54,6 +54,25 @@ For Step 4, the comments with the most specific asks are `ansible-59946` ("keep 
 
 **Pinned model for Step 8: `claude-opus-5`** for both resolvers. It is crfix's default, and `crfix/llm.py`'s request shape (adaptive thinking, `fallbacks: "default"`) is written for it. The stock resolver defaults to `claude-sonnet-4-6` (`run_agent_resolution.py:37`), so pass `--model claude-opus-5` to it explicitly. If the team prefers the cheaper model, pin both to that one instead and check that `crfix/llm.py`'s request is accepted. The only requirement is that both resolvers use the same model.
 
+## Step 4 prep — grounding on the real subset repos ✅ (no model calls)
+
+[`ground_subset.py`](ground_subset.py) fetches each instance's reviewed commit (depth 1, outside this repo). It places the comment, checking c-CRAB's `original_line` against the diff hunk, and runs crfix's Jedi grounding exactly as `crfix context` would. The checked-out code is only parsed, never executed. → [`results/step4prep_grounding.jsonl`](results/step4prep_grounding.jsonl), which holds the full `RepoContext` per instance.
+
+| Instance | Symbols | Defs | Refs | Note |
+| --- | ---: | ---: | ---: | --- |
+| sympy-19913 | 4 | 4 | 12 | crashed Jedi before the fix (EDGE_CASES R1) |
+| manim-509 | 4 | 3 | 12 | |
+| ansible-59946 | 3 | 1 | 0 | `lib/` layout (R4); dynamic `C.*` constant (R6) |
+| networkx-7159 | 1 | 1 | 12 | comment on a continuation line; 0 before statement widening (R2) |
+| netbox-10171 | 9 | 3 | 12 | |
+| vision-4457 | 0 | 0 | 0 | comment on a docstring line: expected (R5) |
+| pandas-23480 | 4 | 4 | 12 | slowest, ~6–12 s |
+| mlflow-1658 | 4 | 2 | 12 | |
+| python-telegram-bot-3514 | 5 | 1 | 5 | |
+| numpy-12123 | 5 | 0 | 0 | comment is about a warning string; only stdlib symbols, correctly not expanded (R3) |
+
+All 10 anchors were placed exactly (`original_line` matched the hunk). Refs are capped at 12 (`MAX_LOCATIONS`). Whether this grounding is *useful* to the model is Step 4's question and needs a live model.
+
 ## Steps 4–6 — Intent, Fix agent and Judge in isolation ✅ ran · ⏳ awaiting human sign-off
 
 All three stages ran against the live model (`claude-opus-5`, effort `high`, the pinned model) on the three instances README picked for Step 4: `ansible-59946`, `python-telegram-bot-3514` and `numpy-12123`. [`run_stages.py`](run_stages.py) drives crfix's own `Resolver` stages; it re-implements no prompt and no loop.
@@ -91,6 +110,8 @@ git clone --depth 1 https://github.com/c-CRAB-Benchmark/dataset.git /path/to/ccr
     > validation/results/step1_image_manifest.jsonl
 .venv/bin/python validation/select_subset.py /path/to/ccrab/results_pipeline_funnel/stage4_agent_resolved.jsonl \
     validation/results/step1_image_manifest.jsonl 10 > validation/results/step3_subset.json
+.venv/bin/python validation/ground_subset.py /path/to/ccrab/results_pipeline_funnel/stage4_agent_resolved.jsonl \
+    validation/results/step3_subset.json /path/outside/repo/checkouts > validation/results/step4prep_grounding.jsonl
 ```
 
 Steps 4–6 (calls the live model; needs `ANTHROPIC_API_KEY`):

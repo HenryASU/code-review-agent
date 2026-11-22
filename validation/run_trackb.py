@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -37,8 +38,9 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from crfix.history import HistoryStore
-from crfix.llm import LLM
-from crfix.models import ReviewComment
+from crfix.history.github import GitHubHarvester
+from crfix.llm import BACKENDS, make_llm
+from crfix.models import PullRequestContext, ReviewComment
 from crfix.pipeline import Config, Resolver
 from crfix.repomap import open_index
 
@@ -128,8 +130,86 @@ def human_findings(rec: dict) -> list[dict]:
         turns = re.split(r"(?m)^(@\w+):\n", c.get("text") or "")
         kept = [b.strip() for who, b in zip(turns[1::2], turns[2::2]) if who != "@author"]
         out.append({"file": c.get("path"), "line": c.get("original_line") or c.get("line"), "type": "human",
-                    "description": "\n\n".join(kept) if kept else (c.get("text") or "").strip()})
+                    "description": "\n\n".join(kept) if kept else (c.get("text") or "").strip(),
+                    "diff_hunk": c.get("diff_hunk")})
     return out
+
+
+def validated_indices(tests_path: Path, rec: dict) -> set[int]:
+    """Indices of the tests whose comment survived c-CRAB's validation stage (the paper's 234 tests).
+
+    The released scores count every Stage-3 test of a final instance (458), including tests for comments
+    that failed validation. A test is matched to its comment by text, since `comment_index` does not index
+    `reference_review_comments`. Only meaningful when `rec` comes from the Stage-4 (final) file."""
+    def norm(t: str) -> str:
+        return re.sub(r"\s+", " ", t or "").strip()
+
+    kept = {norm(c.get("text")) for c in rec.get("reference_review_comments") or []}
+    results = json.loads(tests_path.read_text()).get("results", [])
+    return {i for i, e in enumerate(results) if norm(e.get("comment_text")) in kept}
+
+
+# -- what crfix is given besides the comment ------------------------------------------------------
+
+
+def file_patch(patch: str, path: str) -> str:
+    """The part of a unified diff that touches `path`."""
+    parts = re.split(r"(?m)^(?=diff --git )", patch or "")
+    return "".join(p for p in parts if p.startswith(f"diff --git a/{path} b/"))
+
+
+def pr_context(rec: dict, path: str) -> PullRequestContext:
+    """The PR as the reviewer saw it: title, description, files and diff at the reviewed (head) commit."""
+    patch = (rec.get("commit_to_review") or {}).get("patch_to_review") or ""
+    files = re.findall(r"(?m)^diff --git a/(\S+) b/", patch)
+    return PullRequestContext(title=rec.get("title") or "", description=rec.get("body") or "",
+                              changed_files=files, file_patch=file_patch(patch, path) or None)
+
+
+def hunk_for(patch: str, line: int) -> str | None:
+    """The hunk of a one-file diff whose new-side range contains `line`: what a GitHub comment is attached to."""
+    hunks = re.split(r"(?m)^(?=@@ )", patch or "")
+    for h in hunks:
+        m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", h)
+        if m and int(m.group(1)) <= line < int(m.group(1)) + int(m.group(2) or 1):
+            return h[:4000]
+    return None
+
+
+def resolve_path(repo: Path, name: str) -> str | None:
+    """`name` as a repo-relative path. Some reviews give only a file name (`ssh.py`); use it when exactly one
+    file in the repository has that name."""
+    if (repo / name).is_file():
+        return name
+    if "/" in name:
+        return None
+    hits = [p for p in repo.rglob(name) if p.is_file() and ".git" not in p.relative_to(repo).parts]
+    return str(hits[0].relative_to(repo)) if len(hits) == 1 else None
+
+
+def history_for(rec: dict, prs: int, cache: Path, log) -> HistoryStore:
+    """Review threads from up to `prs` of the project's PRs merged before this PR was opened (no leakage of this
+    PR's own resolution). Cached per repo and cutoff. Needs GITHUB_TOKEN; without it, returns an empty store."""
+    if prs <= 0:
+        return HistoryStore()
+    cutoff = rec.get("created_at") or ""
+    path = cache / f"{rec['repo'].replace('/', '__')}__{cutoff[:19].replace(':', '')}__{prs}.jsonl"
+    if path.exists():
+        return HistoryStore.load(path)
+    if not os.environ.get("GITHUB_TOKEN"):
+        log("history: GITHUB_TOKEN not set; running without review history")
+        return HistoryStore()
+    try:
+        store = HistoryStore()
+        for p in GitHubHarvester(rec["repo"]).harvest(limit=prs, merged_before=cutoff):
+            store.add(p)
+    except Exception as e:  # noqa: BLE001 — history is an aid; a failed harvest must not sink the instance
+        log(f"history: harvest failed ({type(e).__name__}: {str(e)[:200]}); running without it")
+        return HistoryStore()
+    cache.mkdir(parents=True, exist_ok=True)
+    store.save(path)
+    log(f"history: {len(store)} threads from PRs merged before {cutoff[:10]}")
+    return store
 
 
 def stage3_tests(path: Path) -> list[tuple[int, str]]:
@@ -186,7 +266,18 @@ def install(c: Container) -> None:
 
 
 def image_for(iid: str) -> str:
-    return f"ghcr.io/c-crab-benchmark/{iid.split('@')[0].lower()}:latest"
+    """The published image, unless one was built locally with c-CRAB's `execution.build_swe_care`.
+
+    The 155 cases dropped from the final benchmark have no published image, so they are built locally.
+    The builder tags them `reviewbench/<org>__<repo>:py<ver>-pr<N>` (or `reviewbench/<slug>:latest`)."""
+    slug = iid.split("@")[0].lower()
+    repo, number = slug.rsplit("-", 1)
+    r = sh(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"])
+    for tag in r.stdout.split():
+        name, _, version = tag.partition(":")
+        if (name == f"reviewbench/{repo}" and version.endswith(f"-pr{number}")) or name == f"reviewbench/{slug}":
+            return tag
+    return f"ghcr.io/c-crab-benchmark/{slug}:latest"
 
 
 def pull(image: str) -> None:
@@ -204,9 +295,10 @@ def pull(image: str) -> None:
 
 
 def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budget, log,
-                     config: Config | None = None) -> tuple[list[dict], dict]:
-    llm = LLM(model=model, effort="high")
-    resolver = Resolver(open_index(repo), HistoryStore(), llm, config or Config(), log=log)
+                     config: Config | None = None, backend: str = "api", rec: dict | None = None,
+                     history: HistoryStore | None = None) -> tuple[list[dict], dict]:
+    llm = make_llm(backend, model=model, effort="high")
+    resolver = Resolver(open_index(repo), history or HistoryStore(), llm, config or Config(), log=log)
     rows = []
     # Bottom-up per file, so an accepted edit does not shift the lines later findings point at.
     order = sorted(range(len(findings)), key=lambda k: (findings[k].get("file") or "", -(findings[k].get("line") or 0)))
@@ -217,9 +309,12 @@ def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budge
         if budget.exhausted():
             row["skipped"] = "budget exhausted"
             continue
-        if not f.get("file") or not (repo / f["file"]).is_file():
+        path = resolve_path(repo, f["file"]) if f.get("file") else None
+        if not path:
             row["skipped"] = "file not in repository"
             continue
+        if path != f["file"]:
+            row["resolved_path"] = path
         line = int(f.get("line") or 1)
         body = f.get("description") or ""
         if f.get("suggestion"):
@@ -227,7 +322,9 @@ def resolve_findings(repo: Path, findings: list[dict], model: str, budget: Budge
         before = dict(llm.usage)
         t0 = time.time()
         try:
-            res = resolver.resolve(ReviewComment(file=f["file"], line=line, body=body))
+            pr = pr_context(rec, path) if rec else None
+            hunk = f.get("diff_hunk") or (hunk_for(pr.file_patch, line) if pr and pr.file_patch else None)
+            res = resolver.resolve(ReviewComment(file=path, line=line, body=body, diff_hunk=hunk, pr=pr))
             row.update(
                 accepted=res.accepted, no_change=res.no_change, attempts=res.attempts,
                 checks=[c.model_dump() for c in res.checks],
@@ -266,8 +363,9 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     published = json.loads(src["published"].read_text()) if src["published"].exists() else {}
     log_lines: list[str] = []
     log = lambda m: log_lines.append(f"{time.strftime('%H:%M:%S')} {m}")  # noqa: E731
-    result = {"instance_id": iid, "model": None if args.replay_baseline else args.model,
-              "mode": "replay-baseline" if args.replay_baseline else "crfix",
+    replay = args.replay_baseline or args.replay_gold
+    result = {"instance_id": iid, "model": None if replay else args.model,
+              "mode": "replay-baseline" if args.replay_baseline else "replay-gold" if args.replay_gold else "crfix",
               "num_findings": len(findings), "num_tests": len(tests),
               "reviews": args.reviews,
               "published_baseline": {k: published.get(k) for k in ("model", "num_tests", "num_tests_passed", "test_pass_rate")}}
@@ -284,6 +382,15 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
 
             if args.replay_baseline:
                 diff = published.get("agent_diff") or ""
+            elif args.replay_gold:
+                # What the project actually merged after the review: if this fails the hidden tests, the image
+                # (not the fixer) is broken, so a zero for crfix or stock there says nothing.
+                merged = rec["merged_commit"]
+                c.run(f"git cat-file -e {merged}^{{commit}} || git fetch --quiet origin {merged}", timeout=600)
+                r = c.run(f"git diff --binary {head} {merged}", timeout=120)
+                if r.returncode:
+                    raise RuntimeError(f"no merged commit in the image: {r.stderr[:500]}")
+                diff = r.stdout
             elif args.rescore:
                 diff = previous.get("diff") or ""
                 result.update(findings=previous.get("findings"), usage=previous.get("usage"),
@@ -294,11 +401,16 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
                 r = sh(["docker", "cp", f"{c.name}:/workspace", str(repo)], timeout=1800)
                 if r.returncode:
                     raise RuntimeError(f"docker cp failed: {r.stderr[:500]}")
-                config = Config(max_fix_turns=args.max_turns, use_repo_map=not args.no_repo_map)
-                rows, usage = resolve_findings(repo, findings, args.model, budget, log, config)
+                config = Config(max_fix_turns=args.max_turns, use_repo_map=not args.no_repo_map,
+                                use_history=args.history_prs > 0, use_pr_context=not args.no_pr_context)
+                history = history_for(rec, args.history_prs, Path(args.work) / "history", log)
+                rows, usage = resolve_findings(repo, findings, args.model, budget, log, config, args.backend,
+                                               rec=rec, history=history)
                 result["config"] = {"max_fix_turns": config.max_fix_turns,
                                     "max_fix_input_tokens": config.max_fix_input_tokens,
-                                    "use_repo_map": config.use_repo_map}
+                                    "use_repo_map": config.use_repo_map,
+                                    "use_pr_context": config.use_pr_context,
+                                    "history_prs": args.history_prs, "history_threads": len(history)}
                 result.update(findings=rows, usage=usage)
                 # Bytes, not text mode: text mode turns CRLF into LF and the diff no longer applies to CRLF files.
                 diff = subprocess.run(["git", "-C", str(repo), "diff"], capture_output=True).stdout.decode(
@@ -333,6 +445,11 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
         if not args.keep_images:
             sh(["docker", "rmi", "-f", image])
     passed = sum(t["test_passed"] for t in result["test_results"])
+    validated = validated_indices(src["tests"], rec)
+    for t in result["test_results"]:
+        t["validated"] = t["comment_index"] in validated
+    vt = [t for t in result["test_results"] if t["validated"]]
+    result.update(num_validated_tests=len(vt), num_validated_tests_passed=sum(t["test_passed"] for t in vt))
     result.update(num_tests_passed=passed, test_pass_rate=passed / len(tests) if tests else 0.0,
                   seconds=round(time.time() - t0, 1), log=log_lines)
     if not result.get("error") and any(f.get("skipped") == "budget exhausted" for f in result.get("findings", [])):
@@ -343,7 +460,8 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     else:
         (out_dir / "result.json").write_text(json.dumps(result, indent=2))
     pb = result["published_baseline"]
-    print(f"[trackb] {iid}: {passed}/{len(tests)} (published stock {pb['num_tests_passed']}/{pb['num_tests']})"
+    print(f"[trackb] {iid}: {passed}/{len(tests)}, validated {result['num_validated_tests_passed']}/"
+          f"{result['num_validated_tests']} (published stock {pb['num_tests_passed']}/{pb['num_tests']})"
           f"{' ERROR ' + result['error'][:120] if result.get('error') else ''} · ${budget.spent:.2f} spent",
           file=sys.stderr, flush=True)
     return result
@@ -352,7 +470,11 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
 def run_dir(args) -> Path:
     if args.replay_baseline:
         return OUT / "replay"
-    return OUT / (f"{args.model}-{args.tag}" if args.tag else args.model)
+    if args.replay_gold:
+        return OUT / (f"gold-{args.tag}" if args.tag else "gold")
+    # Subscription runs get their own folder: their prompts differ slightly (tool-name note) from API runs.
+    name = args.model if args.backend == "api" else f"{args.model}-claude-code"
+    return OUT / (f"{name}-{args.tag}" if args.tag else name)
 
 
 def spent_so_far(args) -> float:
@@ -368,14 +490,21 @@ def main() -> None:
     ap.add_argument("--model", default="claude-sonnet-4-6", choices=sorted(PRICES))
     ap.add_argument("--budget-usd", type=float, default=90.0, help="stop starting new findings past this total spend")
     ap.add_argument("--replay-baseline", action="store_true")
+    ap.add_argument("--replay-gold", action="store_true",
+                    help="apply the merged change instead of running crfix (no model calls): checks the image itself")
     ap.add_argument("--rescore", action="store_true",
                     help="re-run only the scoring on the diff saved in an existing result.json (no API calls)")
     ap.add_argument("--keep-images", action="store_true")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--ledger", type=Path, help="shared spend file: --budget-usd then caps the total across "
                     "all processes and all concurrent runs that use this file")
+    ap.add_argument("--backend", choices=BACKENDS, default="claude-code",
+                    help="claude-code: run crfix through `claude -p` on a Claude subscription (spend is list-price equivalent)")
     ap.add_argument("--max-turns", type=int, default=Config().max_fix_turns, help="Config.max_fix_turns")
     ap.add_argument("--no-repo-map", action="store_true", help="ablation: turn the repo map off")
+    ap.add_argument("--no-pr-context", action="store_true", help="ablation: hide the PR description, diff and hunk")
+    ap.add_argument("--history-prs", type=int, default=30,
+                    help="review history from this many earlier merged PRs (needs GITHUB_TOKEN); 0 turns it off")
     ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
     ap.add_argument("--reviews", choices=["claude-code", "human"], default="claude-code",
                     help="review comments to resolve: Claude Code's published reviews, or the original human ones")
