@@ -38,3 +38,22 @@ Sign test p = 1.00: no measurable effect of the repo map in this setup.
 - November 3–17 runs: v1 $51.65 plus Steps 4–6 under $1, v2 $17.37, final config $23.38 (including excluded results).
 - November 19–20 runs: shared ledger total $69.83, which includes a $3 margin added after a container restart.
 - Console reported a 95% prompt-cache hit rate and about $71 saved over 7 days.
+
+## Same runs, scored on the paper's 234 validated tests
+
+`validation/rescore_validated.py` applies `run_trackb.validated_indices` (a test counts when its comment
+survived c-CRAB's validation stage) to the saved per-test results. Sanity check: the published stock run
+over all 184 instances gives 75/234 = 32.1%, the paper's number for Claude Code.
+
+| Run | Cases | Validated tests | crfix | Standard fixer | crfix better | Standard better | Sign test p |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v1, development (16 finished) | 16 | 17 | 7 | 7 | 0 | 0 | 1.00 |
+| v2, development | 20 | 21 | 7 | 8 | 0 | 1 | 1.00 |
+| final, development | 20 | 21 | 8 | 8 | 0 | 0 | 1.00 |
+| final, held-out | 20 | 26 | 9 | 11 | 0 | 2 | 0.50 |
+| final, held-out 2 (first 10) | 10 | 14 | 3 | 3 | 1 | 2 | 1.00 |
+| **final, all** | **50** | **61** | **20 (32.8%)** | **22 (36.1%)** | **1** | **4** | **0.38** |
+| final, held-out only (both sets) | 30 | 40 | 12 | 14 | 1 | 4 | 0.38 |
+| ablation: repo map off, held-out | 20 | 26 | 8 | 11 | 0 | 3 | 0.25 |
+
+On the validated tests, the repo-map ablation is map on 9/26 vs map off 8/26 on the same 20 cases.
