@@ -1,8 +1,8 @@
-%% crfix final report (DRAFT), ACM Primary Article Template (acmart, sigconf), course options.
+%% crfix final report, ACM Primary Article Template (acmart, sigconf) as used for KDD, course options.
 %% Build: latexmk -pdf main.tex   (or upload main.tex + references.bib to Overleaf)
 %%
 %% TODO before submission:
-%%   - fill Section 6.5 / Table 7 with the full 184-instance run (marked TBD)
+%%   - fill the full 184-instance run (marked TBD: abstract, Table 11, Conclusion)
 %%   - add CodeRabbit (Track A) if it is run; otherwise keep it under Limitations
 %%   - confirm the CCS concepts at https://dl.acm.org/ccs
 \documentclass[sigconf, authorversion, nonacm]{acmart}
@@ -16,14 +16,19 @@
 \usetikzlibrary{positioning,arrows.meta}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, breaklines=true,
+        frame=single, framerule=0.3pt, xleftmargin=2pt, xrightmargin=2pt}
 \newcommand{\tbd}{\textbf{TBD}}
+\setlength{\emergencystretch}{2em}
 \usepackage{etoolbox}
 \AtBeginEnvironment{table}{\small\setlength{\tabcolsep}{3.5pt}}
+\AtBeginEnvironment{table*}{\small\setlength{\tabcolsep}{3.5pt}}
 
 \begin{document}
 
 \title[crfix Final Report]{crfix: A Context-Grounded Fixer for AI Code Review Comments}
-\subtitle{Final Report (Draft)}
+\subtitle{Final Report}
 
 \author{Henry Hyun}
 \email{dhyun1@asu.edu}
@@ -60,15 +65,18 @@
 \renewcommand{\shortauthors}{Hyun et al.}
 
 \begin{abstract}
-crfix is a fixer for code review comments. It writes down what the reviewer asked for, gives the model the
-structure of the code, and checks every fix before accepting it. We compare it with the standard fixer of
-the c-CRAB benchmark, using the same reviews, the same model and the benchmark's hidden tests. Since the
-progress report we fixed the checker problem we found there, cut the cost per case from \$3.23 to \$1.22,
-grew the test set from 16 to 50 cases, scored on the paper's validated tests, and ran an ablation. On 50
-cases, crfix passed 24 of 115 hidden tests and the standard fixer 29 (validated: 20/61 vs.\ 22/61). The two
-tied on 43 cases, and the difference is not significant ($p=0.12$). Turning the repository map off did not
-change the score (10/52 both ways). Every loss on a validated test traces to a fix it could not finish, not to a wrong
-fix it accepted. A full 184-case run with review history is in progress (\tbd).
+AI tools can now turn a code review comment into a code change, but they often make the wrong change: they
+hide the symptom, or they fix something the reviewer did not ask about. We built \emph{crfix}, a fixer that
+first writes the reviewer's request down as a small contract, gives the model the structure of the code,
+and accepts a fix only after automatic checks and a model judge agree. We compare crfix with the standard
+fixer of the c-CRAB benchmark on the same AI-written reviews, with the same model, scored by the benchmark's
+hidden tests. On 50 cases (30 of them held out), crfix passed 20 of 61 validated tests and the standard fixer
+22 (32.8\% vs.\ 36.1\%; all tests: 24/115 vs.\ 29/115). The two tied on 43 cases; the difference is not
+significant ($p=0.38$; 95\% bootstrap interval for the all-test gap: $-10.5$ to $+1.9$ points). Since our
+progress report we cut the cost per case from \$3.23 to \$1.22 and cut the share of spend wasted on stuck
+comments from 66\% to 38\%. Turning the repository map off did not change the score. Every loss on a
+validated test traces to a fix crfix could not finish, not to a wrong fix it accepted. A full 184-case run on
+a Claude subscription, with review history, is in progress (\tbd).
 \end{abstract}
 
 \begin{CCSXML}
@@ -99,68 +107,173 @@ fix it accepted. A full 184-case run with review history is in progress (\tbd).
 
 \maketitle
 
-%% ---------------------------------------------------------------------------
+%% ===========================================================================
 \section{Introduction}
 
-AI tools can now read a reviewer's comment and change the code. They often find the right lines but make the
-wrong change: they hide the symptom (\emph{symptom patching}), or they fix something the reviewer did not ask
-about (\emph{intent drift}). crfix tries to prevent both. It turns the comment into an explicit request,
-gives the model the code's structure and the project's past reviews, and checks each fix against the
-request.
+Code review is one of the main ways software teams catch problems, and it is slow: a reviewer writes a
+comment, and the author has to understand it and change the code~\cite{bacchelli2013}. AI tools now do both
+halves. Some write the review comments; others read a comment and edit the code. The second kind is often
+good at finding \emph{where} to change the code and still wrong about \emph{what} to change. We see two
+common mistakes:
 
-Our question: \emph{does this extra structure fix more review comments than a strong general-purpose fixer,
-on the same reviews and the same model?} The progress report gave a first answer on 16 cases. It also found
-a problem in crfix itself. Table~\ref{tab:since} shows what changed since then.
+\begin{itemize}
+  \item \textbf{Symptom patching.} The fix hides the problem instead of removing it. Example: the reviewer
+    says a database field stores the wrong kind of data, and the tool makes the field longer.
+  \item \textbf{Intent drift.} The fix changes something real, but not what the reviewer asked. Example: the
+    reviewer asks to replace \texttt{simplify()} with \texttt{trigsimp()}, and the tool changes a constant.
+\end{itemize}
+
+Both mistakes are easy to miss in review, because the change still looks reasonable. They are the review
+version of a known problem in program repair: a patch can pass the available tests and still be
+wrong~\cite{qi2015, overfitting}.
+
+crfix tries to prevent both mistakes with structure around the model. It writes the comment down as an
+explicit contract (what kind of change, which names must appear or disappear, what is out of scope), gives
+the model a map of the code and similar past reviews, checks every proposed fix against the contract, and
+asks a second model call to judge the result.
+
+\paragraph{Question.} \emph{Does this structure fix more review comments than a strong general-purpose
+fixer, on the same reviews and with the same model?} We answer it on c-CRAB~\cite{ccrab-paper}, a benchmark
+whose hidden tests check whether a review comment was actually addressed.
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item crfix, a six-stage fixer in which every stage can be switched off for ablation (Section~\ref{sec:methods}).
+  \item A controlled comparison with c-CRAB's standard fixer on 50 cases, 30 of them held out, scored on the
+    paper's validated tests and reproducing its published number (75/234) exactly (Sections~\ref{sec:setup}--\ref{sec:results}).
+  \item A metric discussion: why we headline validated tests, pair results by case, and report reliability
+    and cost alongside accuracy (Section~\ref{sec:metrics}).
+  \item An honest negative result with a diagnosis: crfix does not beat the standard fixer yet; its losses
+    come from fix loops that cannot finish, mostly on non-Python files, and the repository map, as offered,
+    goes almost unused (Sections~\ref{sec:results}--\ref{sec:discussion}).
+\end{itemize}
+
+Table~\ref{tab:since} summarizes what changed since our progress report.
 
 \begin{table}
   \caption{Since the progress report.}
   \label{tab:since}
   \begin{tabular}{lll}
     \toprule
-    & Progress report & Final \\
+    & Progress & Final \\
     \midrule
-    Cases scored & 16 & 50 (+10 with history) \\
+    Cases scored & 16 & 50 (+10 pilot) \\
     Hidden tests & 24 & 115 (61 validated) \\
-    crfix vs.\ standard & 8 vs.\ 10 & 24 vs.\ 29 \\
-    Validated tests (paper's 234) & not used & 20 vs.\ 22 \\
-    Unseen (held-out) cases & 0 & 30 \\
+    crfix vs.\ standard (all tests) & 8 vs.\ 10 & 24 vs.\ 29 \\
+    crfix vs.\ standard (validated) & 7 vs.\ 7 & 20 vs.\ 22 \\
+    Held-out cases & 0 & 30 \\
     Ablation (repo map off) & none & 20 cases \\
-    ``Must add'' check rejections & 64 & 5 (in v2) \\
+    ``Must add'' fails per 100 comments & 74 & 11 \\
+    Spend on given-up comments & 66\% & 38\% \\
     Cost per case & \$3.23 & \$1.22 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-%% ---------------------------------------------------------------------------
+%% ===========================================================================
 \section{Related Work}
 
-c-CRAB~\cite{ccrab-paper, ccrab-repo} turns real GitHub review comments into hidden tests and scores review
-tools by passing their comments to a fixed fixer (Claude Code). crfix replaces that fixer. RepoGraph
-\cite{repograph} showed that repository-level structure helps software-engineering agents, which motivates
-crfix's repo map. RAP-Gen~\cite{rapgen} showed that retrieving past fixes helps program repair, which
-motivates crfix's review-history retrieval.
+\paragraph{Automating code review.} Early work trained models to imitate reviewers: Tufano et
+al.~\cite{tufano2021} learned to produce the revised code from the submitted code and a comment, and
+CodeReviewer~\cite{codereviewer} pre-trained one model for estimating change quality, writing comments and
+refining code. Both score outputs against the code that was eventually merged, using exact match or BLEU.
+That rewards copying one specific fix and penalizes other correct ones. c-CRAB~\cite{ccrab-paper,
+ccrab-repo} replaces text similarity with hidden tests generated from real review comments: a test fails
+before the fix and passes only when the comment is handled. It was built to rank review tools, so it feeds
+every tool's comments to one fixed fixer (Claude Code). That fixer is the part crfix replaces.
 
-%% ---------------------------------------------------------------------------
+\paragraph{Repository-level agents.} SWE-bench~\cite{swebench} made hidden-test evaluation of real GitHub
+issues standard. SWE-agent~\cite{sweagent} showed that the tools an agent is given (its interface) matter as
+much as the model, and Agentless~\cite{agentless} showed that a fixed localize-repair-validate pipeline can
+compete with free-form agents. crfix sits between them: fixed stages around one tool-using agent.
+RepoGraph~\cite{repograph} showed that giving agents a graph of the repository helps; crfix's Ground stage
+follows the same idea with a code index (Jedi~\cite{jedi} or SCIP~\cite{scip}).
+
+\paragraph{Retrieval for repair.} RAP-Gen~\cite{rapgen} retrieves past bug fixes similar to the current bug
+and improves program repair. crfix's Retrieve stage does the same with past review threads (BM25~\cite{bm25}).
+
+\paragraph{Feedback and judges.} Self-Refine~\cite{selfrefine} and Reflexion~\cite{reflexion} improve model
+output by feeding critique back to the model. crfix's Check stage is a deterministic version of this: failed
+checks go back to the agent as tool errors. Using a model as a judge~\cite{llmjudge} is now common; crfix uses
+one as a last gate, not as the evaluation metric.
+
+\paragraph{Patch correctness.} In program repair, many patches that pass the tests are still
+wrong~\cite{qi2015, overfitting}. This is why crfix checks intent and not only tests, and why we read every
+case where the two fixers disagree instead of trusting the pass rate alone.
+
+%% ===========================================================================
 \section{Data}
+\label{sec:data}
 
-\paragraph{Benchmark.} c-CRAB keeps 184 pull requests whose comments its own fixer could resolve. Each has a
-Docker image and hidden tests. The released results count 458 tests. The paper counts 234: the tests whose
-comment passed c-CRAB's validation stage. Using those 234, the published standard fixer scores 75/234 =
-32.1\%, exactly the paper's number. We report both counts, with the validated one as the headline.
+\paragraph{The benchmark.} We use the public c-CRAB data~\cite{ccrab-repo}. Each case is a real Python pull
+request with review comments, a hidden test per comment, and a Docker image so the tests run the same way
+everywhere. Table~\ref{tab:funnel} shows how c-CRAB built its cases. The last stage kept only pull requests
+whose comments its standard fixer could resolve. So the benchmark is, by construction, filtered with the
+fixer we compare against. This favors the standard fixer, and we keep it in mind when reading results.
 
-\paragraph{Our cases.}
+\begin{table}
+  \caption{How c-CRAB built its cases (from its released files).}
+  \label{tab:funnel}
+  \begin{tabular}{lrr}
+    \toprule
+    Stage & Pull requests & Comments \\
+    \midrule
+    Collected & 671 & 1{,}313 \\
+    Checked fail-then-pass test generated & 339 & 485 \\
+    Standard fixer resolved (final benchmark) & 184 & 234 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Two ways to count tests.} The released per-case results for the 184 cases contain 458 tests. The
+paper counts 234: the tests whose comment survived the validation stage. We confirmed this by re-scoring the
+published standard-fixer results: on the 234 they give 75/234 = 32.1\%, exactly the paper's number. We
+report both counts and headline the validated one (Section~\ref{sec:metrics} explains why).
+
+\paragraph{Are the tests fair?} c-CRAB's test generator sees the whole merged file, not just the comment, so
+a test can demand changes the comment never asked for, or exact text where the comment leaves the form open.
+A teammate labeled a sample of tests with a small model (Claude Haiku~4.5; 263 tests so far, a partial run).
+A test is \emph{aligned} if any reasonable fix that does only what the comment asks would pass it:
+
+\begin{center}\small
+\begin{tabular}{lrr}
+  \toprule
+  Tests & Labeled & Aligned \\
+  \midrule
+  Validated (in the paper's 234) & 60 & 43 (72\%) \\
+  Kept cases, not validated & 81 & 37 (46\%) \\
+  Dropped cases (the 155) & 122 & 32 (26\%) \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent These labels come from a model and a sample, so they are rough. They still point in a clear
+direction: tests outside the validated set are much more likely to check something the reviewer never asked
+for.
+
+\paragraph{The 155 dropped pull requests} have tests but no public Docker images (the registry returns 401).
+Given the triage above, they are mostly unfair tests rather than hard fixes, so we do not present them as a
+``hard'' set. We built images for two of them locally: crfix passed neither test (with the human reviews),
+and the merged fix passed both.
+
+\paragraph{Our case sets.} crfix has no training step, but we still tuned it by looking at results, so we keep
+tuning and reporting apart:
 \begin{itemize}
-  \item \textbf{Development (20):} used to find and fix problems in crfix.
-  \item \textbf{Held-out (20 + 10):} drawn at random (fixed seeds) after development and not looked at
-    before the final runs.
-  \item \textbf{Full run (184):} all benchmark cases, run on a Claude subscription (\tbd).
+  \item \textbf{Development (20 cases):} 10 cases with the smallest changes, one per project, and 10 drawn at
+    random. Every change to crfix since the progress report was made while looking at these.
+  \item \textbf{Held-out (30 cases):} 20 drawn at random with seed 20261117 and 10 more with seed 20261120,
+    after development ended. We did not look at them before the final runs.
+  \item \textbf{Full run (184 cases):} every benchmark case, on the subscription backend (\tbd).
 \end{itemize}
-The 155 pull requests c-CRAB dropped have tests but no public Docker images, so we could not score them.
 
-\paragraph{Reviews.} Both fixers resolve the same published Claude Code reviews (369 comments on the 50 cases).
+\paragraph{Reviews.} c-CRAB publishes the review comments Claude Code wrote for each case, together with the
+standard fixer's results on them. Both fixers resolve these same comments: 369 comments on our 50 cases, 2 to
+16 per case. The human comments that the tests were generated from are not shown to either fixer, so a fixer
+can only pass a test if the AI review raised the same issue.
 
-%% ---------------------------------------------------------------------------
+%% ===========================================================================
 \section{Methods}
+\label{sec:methods}
 
 \begin{figure}[t]
   \centering
@@ -185,117 +298,372 @@ The 155 pull requests c-CRAB dropped have tests but no public Docker images, so 
     \draw[arr] (j) -- node[left, lab] {accepts} (a);
     \draw[arr] (j.south east) .. controls (1.5,-2.6) and (4.2,-2.6) .. node[below, lab, pos=0.55] {rejects: retry once} (f.south);
   \end{tikzpicture}
-  \caption{crfix for one review comment. In the final configuration the Check loop is capped at 20 turns.}
+  \caption{crfix for one review comment. In the final configuration the Fix--Check loop is capped at 20
+  turns and 300k input tokens.}
   \Description{Flow diagram. Ground leads to Retrieve, then Interpret, then Fix. Fix sends each proposal to
   Check; a failed check goes back to Fix. A passing proposal goes to Judge, which accepts it or sends it back
   to Fix once with feedback.}
   \label{fig:pipeline}
 \end{figure}
 
-crfix (Figure~\ref{fig:pipeline}) handles one comment at a time. \emph{Ground} maps the code around the
-comment (Jedi~\cite{jedi} or SCIP~\cite{scip}). \emph{Retrieve} finds similar past reviews with
-BM25~\cite{bm25}. \emph{Interpret} writes the request as a contract. \emph{Fix} is a tool-using agent.
-\emph{Check} tests each proposal against the contract and returns failures to the agent. \emph{Judge} reviews
-the accepted fix. Since the progress report:
+crfix (Figure~\ref{fig:pipeline}) handles one comment at a time and keeps each accepted fix before moving to
+the next comment, so later comments see earlier fixes.
 
-\begin{itemize}
-  \item \textbf{v2 checks.} A change already made by an earlier fix counts as done. A quoted expression
-    passes when all its names are added. \texttt{v1.16} contains \texttt{1.16}.
-  \item \textbf{Caps and caching.} Each fix loop is capped (20 turns, 300k input tokens), and prompts are cached.
-  \item \textbf{Subscription backend.} crfix can run through Claude Code on a subscription instead of the API.
-    The full run uses this backend and adds review history from earlier PRs, plus the PR description and diff.
-\end{itemize}
+\paragraph{1. Ground.} Find the symbols in the commented lines (widened to the whole enclosing statement),
+where they are defined, and who uses them. We use a SCIP index when one exists and Jedi otherwise. The summary
+goes into the first prompt, and two tools, \texttt{find\_definition} and \texttt{find\_references}, let the
+agent query the map.
 
-%% ---------------------------------------------------------------------------
-\section{Experiments}
+\paragraph{2. Retrieve.} Find similar past review threads from the same project with BM25, boosted for the
+same file and directory. History comes from pull requests merged \emph{before} the reviewed one was opened,
+so nothing leaks from the future. The agent can also search history with a tool.
 
-All runs use \texttt{claude-sonnet-4-6} and the same Claude Code reviews as the published standard fixer, so
-only the fixer differs. We score crfix with the benchmark's own steps (Docker image, install, each test run
-alone). Re-scoring the published standard-fixer patches with our setup reproduced the published scores on
-10 of 10 cases.
+\paragraph{3. Interpret.} One model call writes the comment as a contract with fixed fields:
+\texttt{requested\_action} (e.g.\ \texttt{fix\_bug}, \texttt{rename}), a one-line \texttt{directive},
+\texttt{must\_introduce} and \texttt{must\_remove} names, the \texttt{reported\_symptom}, and
+\texttt{out\_of\_scope} changes. Naming the tempting shallow fix as out of scope is the main defense against
+symptom patching.
 
-\begin{enumerate}
-  \item \textbf{Versions (development, 20 cases):} v1 (progress report) $\rightarrow$ v2 $\rightarrow$ final.
-  \item \textbf{Held-out (30 cases):} the final configuration on unseen cases.
-  \item \textbf{Ablation (held-out, 20 cases):} the final configuration with the repository map turned off.
-  \item \textbf{Full run (184 cases):} subscription backend, with review history and PR context (\tbd).
-\end{enumerate}
-We compare per case with a two-sided sign test on the cases where the two fixers differ.
+\paragraph{4. Fix.} A tool-using agent reads files, searches code, queries the map and history, and ends by
+submitting a plan: exact search-and-replace edits, or ``no change needed'' with a reason.
 
-%% ---------------------------------------------------------------------------
-\section{Results}
-
-\subsection{crfix Versions}
+\paragraph{5. Check.} Deterministic checks run on every submission (Table~\ref{tab:checks}). A failure goes
+back to the agent as a tool error with the reason, and the agent revises. If the loop reaches its cap
+without an accepted plan, crfix \emph{gives up} on the comment and changes nothing.
 
 \begin{table}
-  \caption{crfix versions on the development cases. Std.\ = standard fixer on the same cases.}
-  \label{tab:versions}
-  \begin{tabular}{lrrrrr}
+  \caption{The checks run on every submitted fix.}
+  \label{tab:checks}
+  \begin{tabular}{lp{5.1cm}}
     \toprule
-    Version & Cases & crfix & Std. & Gave up & \$/case \\
+    Check & Rejects a fix when \dots \\
     \midrule
-    v1 (progress report) & 16 & 8/24 & 10/24 & 13\% & 3.23 \\
-    v2 (12-turn cap) & 20 & 9/32 & 11/32 & 20\% & 0.87 \\
-    final (20-turn cap) & 20 & 10/32 & 11/32 & 13\% & 1.08 \\
+    edits apply & an edit's search text is not in the file \\
+    addresses code & no edit touches the commented lines or their statement \\
+    introduces & a \texttt{must\_introduce} name is not added \\
+    removes & a \texttt{must\_remove} name is still there \\
+    not a limit bump & the only change is a bigger number \\
+    no change & ``no change'' is claimed but a requested name is missing or present \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:versions}: relaxing the checks cut ``must add'' rejections from 64 to 5 and fixed netbox-10171
-(1/2 $\rightarrow$ 2/2). The 12-turn cap in v2 was too tight: 20\% of comments hit it, and pandas-23480 dropped
-from 1/1 to 0/1. A 20-turn cap restored it. Cost per case fell by about two-thirds.
+\paragraph{6. Judge.} A second model call reads the diff as the reviewer and answers three questions: does
+it do what was asked, does it fix the cause, does it stay in scope. If not, the judge's reasoning goes back
+to the Fix stage for one more attempt.
+
+\paragraph{Changes since the progress report.} The progress report found that the ``introduces'' check
+compared exact code text, so correct fixes worded differently were rejected until the loop gave up. We
+changed four things:
+\begin{itemize}
+  \item \textbf{Checks (v2).} Match names, not exact text: a quoted expression passes when all its names are
+    added; a name already added or removed by an earlier fix in the same case counts as done; and
+    \texttt{v1.16} contains \texttt{1.16}.
+  \item \textbf{Caps.} Each fix loop is capped at 20 turns (12 in v2) and 300k input tokens.
+  \item \textbf{Prompt caching} of the growing tool-loop conversation.
+  \item \textbf{Subscription backend.} crfix can run every stage through Claude Code on a subscription
+    instead of the API, serving its tools over a local MCP server. This backend also passes the pull request
+    title, description and diff, and real review history. It is used for the full run.
+\end{itemize}
+
+\paragraph{Implementation.} crfix is written in Python with 91 offline tests (no network, scripted models).
+Each stage can be turned off in its configuration, which is how we run ablations.
+
+%% ===========================================================================
+\section{Evaluation Setup}
+\label{sec:setup}
+
+\paragraph{Controlled comparison.} c-CRAB published the standard fixer's patches and scores on all 184 cases,
+using Claude Code's reviews and \texttt{claude-sonnet-4-6}. We give crfix the same reviews and the same model,
+so only the fixer differs. (Our original plan used a newer model; we switched so we could reuse the published
+results instead of re-running the standard fixer.)
+
+\paragraph{Scoring.} We follow c-CRAB's scoring script: start the case's Docker image, reset to the reviewed
+commit, install the project, apply the fixer's final diff, install again, and run each hidden test on its
+own. If a fixer changes nothing, all its tests count as failed. Before running crfix we re-scored the
+published standard-fixer patches with our harness and got the same score on 10 of 10 cases, so differences
+come from the fixers, not from how we run tests.
+
+\paragraph{Experiments.}
+\begin{enumerate}
+  \item \textbf{Component checks:} each stage alone on 3 hand-picked cases, and the whole pipeline with
+    scripted models on two small offline fixtures.
+  \item \textbf{Versions (development):} v1 (progress report) $\rightarrow$ v2 $\rightarrow$ final.
+  \item \textbf{Final configuration (50 cases):} development and held-out.
+  \item \textbf{Ablation (20 held-out cases):} the final configuration with the repository map turned off.
+  \item \textbf{Full run (184 cases):} subscription backend with review history and PR context (\tbd).
+\end{enumerate}
+Costs are computed from recorded token counts at list price, including cache writes and reads.
+
+\subsection{Metrics}
+\label{sec:metrics}
+
+Choosing the metric was a real decision here, because the obvious ones mislead in different ways.
+
+\paragraph{Primary: validated-test pass rate.} The share of the paper's validated tests that pass, summed over
+tests. Tests check behavior or structure the comment asked for, so they measure resolution, not similarity
+to one reference fix. We headline the validated tests because the triage in Section~\ref{sec:data} shows the
+others are much less often aligned with the comment (46\% vs.\ 72\%), and because it makes our numbers
+comparable with the paper.
+
+\paragraph{Secondary: all-test pass rate} (458-test count), for comparison with the released files, and the
+\textbf{per-case mean} pass rate. A test-level sum lets one case dominate: netbox-7662 alone has 17 of our 115
+tests. The per-case mean weighs cases equally.
+
+\paragraph{Paired comparison.} The two fixers run on the same cases, and case difficulty dominates the
+variance: on 25 of our 50 cases both fixers pass nothing, and on 13 both pass everything. So we compare
+\emph{per case}: we count cases where one fixer passed more tests and run a two-sided exact sign test on
+those. We also report a 95\% bootstrap interval (10{,}000 resamples of cases) for the gap in pass rate.
+
+\paragraph{Process metrics.} Pass rates do not say \emph{why} a fixer fails. For crfix we also track each
+comment's outcome (fixed, ``no change needed'', gave up, other), check failures per comment, and tool calls.
+The gave-up rate is a reliability metric: a comment crfix gives up on is left untouched.
+
+\paragraph{Cost.} Dollars per case and per passed test, and minutes per case. The published standard-fixer
+results do not include cost, so we can only report crfix's.
+
+\paragraph{What we did not use.} Exact match and BLEU against the merged code reward copying one fix and
+punish correct alternatives. A model judge as the metric would share the biases of the model being judged.
+Our own diff labels (\emph{resolved}, \emph{symptom\_patch}, \emph{intent\_drift}) need hand-written expected
+patterns per case, so we use them only on the offline fixtures.
+
+\paragraph{What the metric still misses.} Some tests still check exact text (Section~\ref{sec:loss}), so a
+correct fix can fail. And a fixer can only pass a test if the AI review raised the issue the test was written
+for. Both limits apply to both fixers, but the benchmark's filtering (Section~\ref{sec:data}) means they need
+not apply equally.
+
+%% ===========================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Component Checks}
+
+Before the large runs we tested each part alone (Table~\ref{tab:components}). On three cases with clear
+comments, using \texttt{claude-opus-5}, Interpret wrote 3 correct contracts, Fix produced 3 accepted fixes
+that match the merged fix in substance, and Judge gave the expected verdict on 6 good and 4 deliberately bad
+fixes. With scripted models on two offline fixtures, the checks blocked both the symptom patch and the
+intent-drift patch whenever the Interpret stage was on; with every stage off (``baseline''), both bad patches
+went through and were scored as symptom patch and intent drift.
+
+\begin{table}
+  \caption{Component checks. Top: live model on 3 hand-picked cases. Bottom: scripted models on offline
+  fixtures; ``blocked'' means the checks refused the bad plan until the loop ended.}
+  \label{tab:components}
+  \begin{tabular}{lp{5.3cm}}
+    \toprule
+    Stage & Result \\
+    \midrule
+    Interpret & 3 of 3 contracts correct \\
+    Fix & 3 of 3 accepted; all match the merged fix in substance \\
+    Judge & 10 of 10 verdicts as expected (6 good, 4 bad fixes) \\
+    \midrule
+    Symptom patch & full, no history, no map: blocked; baseline: \emph{symptom\_patch} \\
+    Intent drift & full, no history, no map: blocked; baseline: \emph{intent\_drift} \\
+    Correct fix & resolved in every variant \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent These show the parts work on easy cases. They say nothing yet about real benchmark performance.
+
+\subsection{crfix Versions on the Development Cases}
+
+\begin{table}
+  \caption{crfix versions on the development cases. Std.\ = standard fixer on the same cases.}
+  \label{tab:versions}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Version & Cases & crfix & Std. & Val.\ crfix/Std. & Gave up & \$/case \\
+    \midrule
+    v1 (progress) & 16 & 8/24 & 10/24 & 7/17 vs.\ 7 & 13\% & 3.23 \\
+    v2 (12 turns) & 20 & 9/32 & 11/32 & 7/21 vs.\ 8 & 20\% & 0.87 \\
+    final (20 turns) & 20 & 10/32 & 11/32 & 8/21 vs.\ 8 & 13\% & 1.08 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:versions}. The v2 checks cut ``must add'' failures from 64 (on 86 comments) to 5 (on 111) and
+fixed netbox-10171 (1/2 $\rightarrow$ 2/2): its stuck comment had been asked to ``add'' a change an earlier fix
+had already made. But the 12-turn cap in v2 was too tight: 20\% of comments hit it, and pandas-23480 dropped
+from 1/1 to 0/1. A 20-turn cap restored it. The cost per case fell by about two-thirds, mostly from caching
+and from no longer spending 30 turns on comments that could not pass.
 
 \subsection{Final Configuration on 50 Cases}
 
 \begin{table}
-  \caption{Final configuration vs.\ the standard fixer (Std.). ``Better'' counts cases where one side
-  passed more tests.}
+  \caption{Final configuration vs.\ the standard fixer (Std.). ``Better'' counts cases where one side passed
+  more tests; $p$ is a two-sided sign test on those cases.}
   \label{tab:final}
   \begin{tabular}{lrrrrr}
     \toprule
     Set & Cases & crfix & Std. & crfix / Std.\ better & $p$ \\
     \midrule
-    \multicolumn{6}{l}{\emph{All tests}} \\
-    Development & 20 & 10/32 & 11/32 & 0 / 1 & 1.00 \\
-    Held-out & 30 & 14/83 & 18/83 & 1 / 5 & 0.22 \\
-    \textbf{All} & \textbf{50} & \textbf{24/115} & \textbf{29/115} & \textbf{1 / 6} & \textbf{0.12} \\
-    \midrule
     \multicolumn{6}{l}{\emph{Validated tests (paper's 234)}} \\
     Development & 20 & 8/21 & 8/21 & 0 / 0 & 1.00 \\
     Held-out & 30 & 12/40 & 14/40 & 1 / 4 & 0.38 \\
     \textbf{All} & \textbf{50} & \textbf{20/61} & \textbf{22/61} & \textbf{1 / 4} & \textbf{0.38} \\
+    \midrule
+    \multicolumn{6}{l}{\emph{All tests (released files)}} \\
+    Development & 20 & 10/32 & 11/32 & 0 / 1 & 1.00 \\
+    Held-out & 30 & 14/83 & 18/83 & 1 / 5 & 0.22 \\
+    \textbf{All} & \textbf{50} & \textbf{24/115} & \textbf{29/115} & \textbf{1 / 6} & \textbf{0.12} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:final}: crfix passed 20.9\% of all tests and the standard fixer 25.2\% (validated: 32.8\% vs.\
-36.1\%). The two tied on 43 of 50 cases. No difference is significant. crfix resolved 293 of 369 comments,
-said ``no change needed'' on 17, and gave up on 47 (12.7\%).
+Table~\ref{tab:final}. On validated tests crfix passed 32.8\% and the standard fixer 36.1\%; on all tests,
+20.9\% and 25.2\%. The per-case mean tells the same story (31.7\% vs.\ 36.4\%). The two fixers scored the same
+on 43 of 50 cases. The gap on all tests is $-4.3$ points with a 95\% bootstrap interval of $-10.5$ to
+$+1.9$, so the data cannot rule out a tie, and they also cannot rule out a moderate loss. On validated tests
+the held-out gap (30.0\% vs.\ 35.0\%) is no smaller than on development (38.1\% vs.\ 38.1\%), so there is no
+sign that the held-out cases were easier for crfix. Appendix~\ref{app:cases} lists every case.
+
+Table~\ref{tab:contingency} breaks the 115 tests down. The standard fixer's advantage is 8 tests it passed and
+crfix did not, against 3 the other way. The fixers fail together far more often than apart.
+
+\begin{table}
+  \caption{The 115 tests by which fixer passed them.}
+  \label{tab:contingency}
+  \begin{tabular}{lrr}
+    \toprule
+    & Std.\ passed & Std.\ failed \\
+    \midrule
+    crfix passed & 21 & 3 \\
+    crfix failed & 8 & 83 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{What Happened to Each Comment}
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        xbar stacked, width=\columnwidth, height=3.6cm, bar width=8pt,
+        xmin=0, xmax=100, xlabel={Share of comments (\%)}, xlabel style={font=\footnotesize},
+        symbolic y coords={v1,v2,final},
+        ytick=data, yticklabels={v1 (86),v2 (111),final (369)}, y dir=reverse,
+        yticklabel style={font=\scriptsize}, xticklabel style={font=\scriptsize},
+        legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=4, draw=none},
+        legend cell align=left]
+      \addplot[fill=black!20, draw=black!60] coordinates {(80.2,v1) (73.0,v2) (79.4,final)};
+      \addplot[fill=black!40, draw=black!60] coordinates {(7.0,v1) (4.5,v2) (4.6,final)};
+      \addplot[fill=black!80, draw=black] coordinates {(12.8,v1) (19.8,v2) (12.7,final)};
+      \addplot[fill=white, draw=black!60] coordinates {(0,v1) (2.7,v2) (3.3,final)};
+      \legend{Fixed, No change, Gave up, Other}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Comment outcomes by version (number of comments in brackets).}
+  \Description{Stacked horizontal bars. v1: 80.2\% fixed, 7.0\% no change, 12.8\% gave up. v2: 73.0\% fixed,
+  4.5\% no change, 19.8\% gave up, 2.7\% other. Final: 79.4\% fixed, 4.6\% no change, 12.7\% gave up, 3.3\% other.}
+  \label{fig:outcomes}
+\end{figure}
+
+Of the 369 comments on the 50 cases (Figure~\ref{fig:outcomes}), crfix fixed 293 (79.4\%), answered ``no
+change needed'' on 17 (4.6\%), and gave up on 47 (12.7\%). The other 12 were 8 comments whose file it could
+not locate (Claude Code's review named a file without its path, or a directory), 3 internal errors, and 1
+that the judge rejected twice. The judge sent 12 comments (3.3\%) back for a second attempt.
+
+\begin{table}
+  \caption{Comment outcomes by file type (final configuration).}
+  \label{tab:filetype}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    File type & Comments & Fixed & No change & Gave up & Other \\
+    \midrule
+    Python & 328 & 262 & 16 & 40 (12.2\%) & 10 \\
+    Non-Python & 41 & 31 & 1 & 7 (17.1\%) & 2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Comments on non-Python files are rarer but get stuck more often (Table~\ref{tab:filetype}). The repo map
+covers only Python, and these comments often overlap (several comments on the same lines of a YAML file).
+
+\paragraph{Contracts.} Of the 311 comments with a saved contract, the most common requested actions were
+\texttt{fix\_bug} (86), \texttt{add\_handling} (80), \texttt{replace\_api} (32) and \texttt{style} (30), and
+244 (78\%) named at least one name to add or remove. So the name checks apply to most comments, which is why
+their precision matters so much.
+
+\subsection{Why Fixes Were Rejected}
+
+\begin{table}
+  \caption{Failed checks per 100 comments.}
+  \label{tab:rejections}
+  \begin{tabular}{lrr}
+    \toprule
+    Check & v1 (86 comments) & Final (369) \\
+    \midrule
+    introduces (must add) & 74 & 11 \\
+    removes (must remove) & 19 & 22 \\
+    edits apply & 36 & 30 \\
+    addresses commented code & 22 & 12 \\
+    other & 8 & 3 \\
+    \midrule
+    Rejected submissions & 130 & 72 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:rejections}. The ``must add'' fix worked: 74 failures per 100 comments became 11. Rejected
+submissions per comment nearly halved. But ``must remove'' failures did not fall, and one of them was a bug:
+a name written after a dot, as in \texttt{status.HTTP\_405\_...}, was never seen as removed.
+On sentry-71942 this rejected every correct fix 11 times until crfix gave up (Section~\ref{sec:loss}). A later
+fix on the subscription branch matches bare names inside qualified ones; it is in the full run but not in the
+50-case numbers. ``Edits apply'' failures (the agent's search text not matching the file) also stay common.
 
 \subsection{Ablation: Repository Map}
 
 \begin{table}
-  \caption{Repository map on vs.\ off (held-out, 20 cases).}
+  \caption{Repository map on vs.\ off (same 20 held-out cases).}
   \label{tab:ablation}
-  \begin{tabular}{lrrr}
+  \begin{tabular}{lrrrrr}
     \toprule
-    & All tests & Validated & Cost \\
+    & All tests & Validated & Gave up & Cost & Min/case \\
     \midrule
-    Map on & 10/52 & 9/26 & \$24.82 \\
-    Map off & 10/52 & 8/26 & \$24.09 \\
+    Map on & 10/52 & 9/26 & 23/166 (13.9\%) & \$24.82 & 15.7 \\
+    Map off & 10/52 & 8/26 & 27/166 (16.3\%) & \$24.09 & 14.9 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:ablation}: the map made no measurable difference. With the map on, the agent asked it for
-definitions 48 times and for usages 4 times, against 596 file reads and 427 text searches.
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        xbar, width=0.92\columnwidth, height=4.2cm, bar width=5pt,
+        xmin=0, xmax=760, xlabel={Tool calls (20 held-out cases)}, xlabel style={font=\footnotesize},
+        symbolic y coords={read file,search code,find definition,find references},
+        ytick=data, y dir=reverse,
+        yticklabel style={font=\scriptsize}, xticklabel style={font=\scriptsize},
+        legend style={font=\scriptsize, at={(0.98,0.05)}, anchor=south east},
+        nodes near coords, nodes near coords style={font=\tiny}]
+      \addplot[fill=black!70] coordinates {(596,read file) (427,search code) (48,find definition) (4,find references)};
+      \addplot[fill=black!20] coordinates {(629,read file) (566,search code) (0,find definition) (0,find references)};
+      \legend{Map on, Map off}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{How the agent explored the code, with and without the map tools.}
+  \Description{Grouped horizontal bars. Map on: read file 596, search code 427, find definition 48, find
+  references 4. Map off: read file 629, search code 566, map tools not offered.}
+  \label{fig:tools}
+\end{figure}
 
-\subsection{Cost}
+Table~\ref{tab:ablation}: turning the map off made no measurable difference. The two runs differ on two cases,
+one each way (mypy-6803 and skypilot-1144). Figure~\ref{fig:tools} shows why: with the map on, the agent asked
+for a definition 48 times and for usages 4 times, against 596 file reads and 427 text searches. Without the
+map it simply searched more (566 vs.\ 427). Across all 50 cases the ratio is the same: 100 map calls against
+2{,}411 reads and searches. The agent treats the map as optional and prefers the tools it already knows.
 
-The 50 final-configuration cases cost \$61.00 (\$1.22 per case). The API console reported a 95\% prompt-cache
-hit rate. In the progress report, 66\% of the spend went to comments crfix gave up on.
+\subsection{Cost and Time}
 
-\subsection{Full Run (184 Cases)}
+The 50 cases cost \$61.00: \$1.22 per case, \$2.54 per passed test, and \$3.05 per passed validated test. A
+case took a median of 14 minutes (at most 40). Comments crfix gave up on used \$23.47, or 38\% of the spend,
+down from 66\% in the progress report; finished comments used \$35.35. The API console reported a 95\%
+prompt-cache hit rate. Over the whole project we spent about \$162 of API credit.
+
+\subsection{Subscription Backend and Full Run}
 
 \begin{table}
   \caption{Subscription backend with review history and PR context.}
@@ -304,65 +672,121 @@ hit rate. In the progress report, 66\% of the spend went to comments crfix gave 
     \toprule
     Run & Cases & crfix (val.) & Std.\ (val.) & crfix / Std.\ better \\
     \midrule
+    Smoke test & 2 & 1/2 & 1/2 & 0 / 0 \\
     Pilot sample & 10 & 6/14 & 5/14 & 2 / 1 \\
     Full run & 184 & \tbd/234 & 75/234 & \tbd \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:full}: on a 10-case pilot, crfix with review history passed 6 of 14 validated tests and the
-standard fixer 5. This is the only setting so far where crfix scored higher, but 10 cases cannot separate the
-two. \tbd: full-run result.
+Table~\ref{tab:full}. On a random 10-case pilot, crfix with review history (33 to 222 past threads per case)
+and the pull request context passed 6 of 14 validated tests and the standard fixer 5. This is the only setting
+so far where crfix scored higher, but 10 cases cannot separate the two. A two-case smoke test on a team
+member's machine reproduced the expected scores (python-telegram-bot-3514 1/1, prefect-18444 0/2). \tbd:
+full-run result.
 
-%% ---------------------------------------------------------------------------
+\subsection{Where the Fixers Disagree}
+\label{sec:loss}
+
+We read all seven cases where the scores differ, using crfix's logs, both diffs and the hidden test code.
+
+\paragraph{Standard fixer better, validated tests (4).}
+\begin{itemize}
+  \item \textbf{sentry-71942.} The test wants 404 instead of 405 when a feature flag is off. crfix gave up on
+    exactly that comment because of the dotted-name bug above.
+  \item \textbf{airflow-32366.} crfix gave up on a \texttt{Dockerfile} comment.
+  \item \textbf{ansible-65021.} Four overlapping comments asked to remove debug tasks from a YAML playbook;
+    crfix fixed some and gave up on one, leaving two \texttt{debug:} tasks.
+  \item \textbf{sqlfluff-865.} crfix made the same code fix as the standard fixer but did not regenerate a
+    YAML parse fixture that the test reads, and gave up on both fixture comments.
+\end{itemize}
+
+\paragraph{Standard fixer better, unvalidated tests only (2).} \textbf{dvc-2596}: crfix removed the guard the
+comment pointed at but not an identical one ten lines below (a partial fix). \textbf{netbox-7662}: crfix
+removed \texttt{blank=True, null=True}, which makes the field required, since \texttt{blank=False} is
+Django's default; the test wants the literal text \texttt{blank=False}.
+
+\paragraph{crfix better (1): haystack-1604.} The human reviewer had asked that \texttt{delete\_labels} match
+the signature of \texttt{delete\_documents}. Claude Code's review never said that; it only noted that callers
+must branch on the store type. crfix's contract turned this into:
+\begin{lstlisting}
+directive: add a first-class `ids` parameter to
+  delete_labels, mirroring delete_documents
+\end{lstlisting}
+The agent then used the map to look up the definition of \texttt{delete\_documents} and copied its
+signature into every document store. crfix passed 2 of 3 validated tests; the standard fixer passed none. This is the
+design working as intended: Interpret recovers the underlying request, and the map supplies the project's
+existing pattern.
+
+%% ===========================================================================
 \section{Discussion}
+\label{sec:discussion}
 
 \subsection{What Worked}
-\begin{sloppypar}
 \begin{itemize}
-  \item \textbf{The checker fix.} ``Must add'' rejections fell from 64 to 5.
-  \item \textbf{Cost.} The cost per case fell from \$3.23 to \$1.22.
-  \item \textbf{No wrong fixes accepted.} We read all seven cases where the two fixers disagree. None of the
-    four losses on validated tests came from a wrong fix that passed crfix's checks. The other two losses were
-    a partial fix (dvc-2596) and a correct fix that the test rejected (netbox-7662).
-  \item \textbf{Interpretation.} On haystack-1604, the review only noted that callers had to branch on store
-    type. crfix read this as ``give \texttt{delete\_labels} an \texttt{ids} parameter like
-    \texttt{delete\_documents}'', looked up that signature with the repo map, and passed both validated tests.
-    The standard fixer passed neither.
-  \item \textbf{Trustworthy measurement.} Our scoring reproduced the published results on 10 of 10 cases, and
-    the validated split gives the paper's 75/234. Held-out cases were kept apart from development.
+  \item \textbf{Diagnosing and fixing the checker.} The progress report traced crfix's failures to one check.
+    Fixing it cut ``must add'' failures from 74 to 11 per 100 comments and restored a lost case.
+  \item \textbf{Cost.} \$3.23 $\rightarrow$ \$1.22 per case, and the share of spend wasted on stuck comments
+    fell from 66\% to 38\%.
+  \item \textbf{No wrong fixes accepted.} None of the four validated losses came from a wrong fix passing
+    crfix's checks. When crfix is wrong, it mostly fails to act; it rarely acts wrongly.
+  \item \textbf{Interpretation.} haystack-1604 shows the contract recovering a request the review only
+    implied.
+  \item \textbf{Measurement.} Our harness reproduced the published scores on 10 of 10 cases and the paper's
+    75/234; held-out cases were kept apart from development; we report both test counts.
 \end{itemize}
-\end{sloppypar}
 
 \subsection{What Did Not}
 \begin{itemize}
-  \item \textbf{No win over the standard fixer.} On 50 cases crfix is slightly behind (24 vs.\ 29 tests),
-    within noise.
-  \item \textbf{The repo map did not help.} The agent rarely used it, so this result says more about how we
-    offer the map than about structure itself.
-  \item \textbf{Fix loops still get stuck.} All four validated losses are comments crfix gave up on. On sentry
-    the cause was a second checker bug, now fixed: a name written after a dot, as in
-    \texttt{status.HTTP\_405}, was never counted as removed. The other three were on non-Python files (YAML, a \texttt{Dockerfile}, a generated
-    fixture). Across all comments, crfix gave up on 12\% of Python ones and 17\% of others.
-  \item \textbf{Strict tests.} Two losses are on tests that check exact text, for example the literal
-    \texttt{blank=False} where crfix wrote an equivalent change.
+  \item \textbf{No win over the standard fixer.} crfix is slightly behind on every count (validated 20 vs.\
+    22, all 24 vs.\ 29), within noise but consistently.
+  \item \textbf{The repository map went unused.} 100 map calls against 2{,}411 reads and searches, and no
+    effect when removed. This says more about how we offered the map than about code structure itself:
+    SWE-agent~\cite{sweagent} found that the interface decides what an agent uses.
+  \item \textbf{Fix loops still get stuck.} 12.7\% of comments, more on non-Python files, and all four
+    validated losses. Each give-up leaves the comment untouched, which is costly when its test is the one
+    being scored.
+  \item \textbf{Strict checks cut both ways.} The same checks that block symptom patches on our fixtures
+    blocked correct fixes on sentry. A check is only as good as its precision, and every false rejection
+    costs a comment.
+\end{itemize}
+
+\subsection{What We Would Do Next}
+\begin{itemize}
+  \item \textbf{A fallback for stuck loops.} When the loop hits its cap, send the best plan that failed only
+    name checks to the judge instead of giving up. This targets three of the four validated losses.
+  \item \textbf{Put the map where the agent looks.} Attach definitions and usages to \texttt{read\_file} and
+    \texttt{search\_code} results instead of offering separate tools.
+  \item \textbf{Non-Python support.} Treat YAML, Dockerfiles and generated fixtures explicitly, including
+    ``regenerate this fixture'' as a known action.
 \end{itemize}
 
 \subsection{Limitations}
-50 cases are few: one case moves the rate by about 2 points. The benchmark keeps only cases the standard
-fixer could already solve, which favors it. Review history did not run in our API experiments. CodeRabbit
-(Track A) was not run (\tbd).
+\begin{itemize}
+  \item \textbf{Sample size.} 50 cases and 61 validated tests: one case moves the validated rate by about
+    2--5 points. The full run addresses this (\tbd).
+  \item \textbf{Benchmark bias.} The 184 cases were kept because the standard fixer resolved them, which
+    favors it.
+  \item \textbf{Retrieval untested in API runs.} The 50-case runs had no review history or PR context; only the
+    10-case pilot and the full run have them.
+  \item \textbf{One model, one review source.} All runs use one model (\texttt{claude-sonnet-4-6})
+    and Claude Code's reviews. CodeRabbit reviews (our planned second source) were not run (\tbd).
+  \item \textbf{Triage is model-labeled} and partial (263 tests).
+\end{itemize}
 
-%% ---------------------------------------------------------------------------
+%% ===========================================================================
 \section{Conclusion}
 
-crfix matches the standard fixer on most cases but does not beat it yet: 24 vs.\ 29 tests on 50 cases, not
-significant. We fixed the problem the progress report found and cut cost by about two-thirds. We also showed
-that crfix's losses on validated tests come from fixes it cannot finish, mostly on non-Python files, not from accepting wrong
-ones. The repository map, as offered, had no effect. Next steps are getting the agent to use the map, adding
-support for non-Python files, and the full 184-case run with review history (\tbd).
+crfix wraps a code-fixing agent in an explicit contract, a code map, deterministic checks and a judge. On 50
+c-CRAB cases with the same reviews and model as the benchmark's standard fixer, it ties on 43 cases and is
+slightly behind overall (validated 20/61 vs.\ 22/61, $p=0.38$). We fixed the checker problem found in the
+progress report and cut the cost per case by about two-thirds. The results also show where the remaining gap
+is: crfix's validated losses come from fixes it could not finish, mostly on non-Python files, not from
+accepting wrong fixes, and the repository map, as offered, was barely used. The next steps are a fallback for
+stuck loops, putting structure into the tools the agent already uses, and the full 184-case run with review
+history (\tbd).
 
-%% ---------------------------------------------------------------------------
+%% ===========================================================================
 \begin{acks}
 \begin{sloppypar}
 Following the course syllabus, we disclose that this project used a generative AI coding assistant (Claude,
@@ -380,6 +804,76 @@ meant to be reviewed by a person.
 
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{references}
+
+%% ===========================================================================
+\appendix
+\section{Per-Case Results}
+\label{app:cases}
+
+\begin{table*}
+  \caption{Final configuration on all 50 cases. Set: D = development, H = held-out (seed 20261117), H2 =
+  held-out (seed 20261120). crfix and Std.\ = tests passed; Val.\ = validated tests. Comm.\ = review comments;
+  Gave up = comments crfix gave up on; Cost in US dollars.}
+  \label{tab:cases}
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    Case & Set & crfix (all) & Std.\ (all) & crfix (val.) & Std.\ (val.) & Comm. & Gave up & Cost \\
+    \midrule
+sympy-19913 & D & 1/1 & 1 & 1/1 & 1 & 2 & 0 & 0.12 \\
+manim-509 & D & 1/1 & 1 & 1/1 & 1 & 5 & 0 & 1.32 \\
+ansible-59946 & D & 0/1 & 0 & 0/1 & 0 & 4 & 1 & 0.59 \\
+networkx-7159 & D & 0/1 & 0 & 0/1 & 0 & 2 & 1 & 1.11 \\
+netbox-10171 & D & 2/2 & 2 & 1/1 & 1 & 5 & 0 & 0.24 \\
+vision-4457 & D & 2/2 & 2 & 1/1 & 1 & 5 & 0 & 0.63 \\
+pandas-23480 & D & 1/1 & 1 & 1/1 & 1 & 6 & 0 & 1.83 \\
+mlflow-1658 & D & 1/1 & 1 & 1/1 & 1 & 5 & 2 & 1.24 \\
+python-telegram-bot-3514 & D & 1/1 & 1 & 1/1 & 1 & 7 & 0 & 0.88 \\
+numpy-12123 & D & 0/1 & 0 & 0/1 & 0 & 4 & 1 & 0.53 \\
+taipy-1042 & D & 0/3 & 0 & 0/1 & 0 & 11 & 3 & 3.28 \\
+prefect-18444 & D & 0/2 & 0 & 0/1 & 0 & 6 & 0 & 0.57 \\
+ColossalAI-4080 & D & 0/3 & 0 & 0/1 & 0 & 10 & 1 & 1.08 \\
+dvc-2596 & D & 0/4 & 1 & 0/2 & 0 & 4 & 0 & 1.14 \\
+numpy-15425 & D & 0/1 & 0 & 0/1 & 0 & 4 & 0 & 0.18 \\
+pandas-35974 & D & 0/3 & 0 & 0/1 & 0 & 9 & 2 & 2.39 \\
+pandas-55938 & D & 1/1 & 1 & 1/1 & 1 & 2 & 0 & 0.50 \\
+scrapy-2456 & D & 0/1 & 0 & 0/1 & 0 & 10 & 0 & 0.57 \\
+sqlfluff-541 & D & 0/1 & 0 & 0/1 & 0 & 6 & 1 & 2.17 \\
+sqlglot-5284 & D & 0/1 & 0 & 0/1 & 0 & 4 & 2 & 1.19 \\
+manim-482 & H & 0/1 & 0 & 0/1 & 0 & 6 & 2 & 1.93 \\
+ansible-33909 & H & 0/1 & 0 & 0/1 & 0 & 14 & 2 & 1.60 \\
+ansible-62373 & H & 0/2 & 0 & 0/1 & 0 & 7 & 0 & 0.00 \\
+haystack-1413 & H & 1/3 & 1 & 1/1 & 1 & 8 & 0 & 0.86 \\
+frappe-13065 & H & 1/1 & 1 & 1/1 & 1 & 10 & 1 & 1.67 \\
+sentry-71942 & H & 0/4 & 1 & 0/1 & 1 & 8 & 3 & 2.09 \\
+datasets-586 & H & 1/1 & 1 & 1/1 & 1 & 11 & 1 & 1.18 \\
+keep-100 & H & 1/2 & 1 & 1/1 & 1 & 9 & 1 & 1.24 \\
+langflow-918 & H & 0/1 & 0 & 0/1 & 0 & 6 & 1 & 1.23 \\
+netbox-7662 & H & 1/17 & 2 & 0/5 & 0 & 15 & 0 & 1.47 \\
+networkx-5305 & H & 2/3 & 2 & 2/2 & 2 & 10 & 1 & 1.69 \\
+numba-4282 & H & 0/1 & 0 & 0/1 & 0 & 5 & 0 & 0.41 \\
+pandas-34933 & H & 1/1 & 1 & 1/1 & 1 & 8 & 2 & 1.27 \\
+pandas-35284 & H & 1/1 & 1 & 1/1 & 1 & 6 & 1 & 0.36 \\
+pandas-42635 & H & 0/3 & 0 & 0/1 & 0 & 6 & 1 & 0.80 \\
+mypy-6803 & H & 1/2 & 1 & 1/2 & 1 & 7 & 1 & 1.78 \\
+scipy-20393 & H & 0/1 & 0 & 0/1 & 0 & 9 & 1 & 0.75 \\
+skypilot-1144 & H & 0/4 & 0 & 0/1 & 0 & 6 & 0 & 0.50 \\
+skypilot-4067 & H & 0/1 & 0 & 0/1 & 0 & 10 & 2 & 1.52 \\
+sqlfluff-865 & H & 0/2 & 1 & 0/1 & 1 & 5 & 3 & 2.46 \\
+ansible-65021 & H2 & 0/1 & 1 & 0/1 & 1 & 9 & 2 & 3.02 \\
+airflow-26766 & H2 & 0/1 & 0 & 0/1 & 0 & 8 & 3 & 2.23 \\
+airflow-32366 & H2 & 0/2 & 2 & 0/1 & 1 & 9 & 1 & 1.12 \\
+haystack-1604 & H2 & 2/3 & 0 & 2/3 & 0 & 6 & 0 & 0.87 \\
+moto-7406 & H2 & 0/4 & 0 & 0/1 & 0 & 10 & 0 & 0.37 \\
+authentik-12630 & H2 & 1/10 & 1 & 0/1 & 0 & 10 & 1 & 1.75 \\
+hummingbot-4889 & H2 & 0/4 & 0 & 0/2 & 0 & 16 & 3 & 1.92 \\
+keep-3054 & H2 & 0/3 & 0 & 0/2 & 0 & 14 & 0 & 2.89 \\
+matplotlib-26151 & H2 & 1/1 & 1 & 1/1 & 1 & 6 & 0 & 0.31 \\
+matplotlib-27172 & H2 & 0/2 & 0 & 0/1 & 0 & 4 & 0 & 0.15 \\
+    \midrule
+    Total & & 24/115 & 29 & 20/61 & 22 & 369 & 47 & 61.00 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
 
 \end{document}
 \endinput
