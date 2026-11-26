@@ -1,0 +1,718 @@
+{
+  "instance_id": "Avaiga__taipy-1042@a76a34b",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 11,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "taipy/core/scenario/_scenario_manager.py",
+      "line": 276,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:sorted(x.tags)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly fixes the tag-sorting bug in both _scenario_manager.py and taipy.py by replacing `getattr(x, sort_key)` with `sorted(x.tags)` when `sort_key == 'tags'`, which converts the raw Set[str] to a sorted list of strings for lexicographic comparison. This addresses the exact symptom reported (non-deterministic ordering due to set subset semantics), fixes the root cause (set comparison operators are replaced with list comparison), and doesn't touch any other sort logic or unrelated code."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "When sort_key is 'tags', sort by a deterministic lexicographic representation of the tags set instead of the raw Set[str], which uses subset semantics and produces non-deterministic ordering.",
+        "explicit_targets": [
+          "scenarios.sort",
+          "sort_key",
+          "tags",
+          "getattr(x, sort_key)"
+        ],
+        "must_introduce": [
+          "sorted(x.tags)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Sorting by tags uses Python Set[str] subset/superset comparison semantics instead of lexicographic order, producing non-deterministic results.",
+        "out_of_scope": [
+          "changing the sort logic for other sort_key values (name, id, creation_date)",
+          "changing the sort_key type annotation",
+          "adding a default sort_key fallback",
+          "changing how _get_all() is called"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/taipy/core/scenario/_scenario_manager.py\n+++ b/taipy/core/scenario/_scenario_manager.py\n@@ -273,7 +273,7 @@\n         scenarios = [scenario for scenario in cls._get_all() if scenario.is_primary]\n         if sorted:\n             if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-                scenarios.sort(key=lambda x: getattr(x, sort_key))\n+                scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n             else:\n                 scenarios.sort(key=lambda x: x.name)\n         return scenarios\n--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -548,7 +548,7 @@\n \n     if sorted:\n         if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-            scenarios.sort(key=lambda x: getattr(x, sort_key))\n+            scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n         else:\n             scenarios.sort(key=lambda x: x.name)\n \n",
+      "written": [
+        "taipy/core/scenario/_scenario_manager.py",
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 2921,
+        "output_tokens": 2157,
+        "cache_creation_input_tokens": 4168,
+        "cache_read_input_tokens": 3533
+      },
+      "seconds": 44.3
+    },
+    {
+      "finding_index": 5,
+      "file": "taipy/core/scenario/_scenario_manager.py",
+      "line": 271,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:sorted",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff renames the parameter `sorted` to `is_sorted` in `_get_primary_scenarios`, which is exactly what the review comment requested. This eliminates the shadowing at its source: after the rename, `sorted(x.tags)` in the lambda on line 276 now correctly resolves to the built-in `sorted()` function rather than the boolean parameter, fixing the root cause. The only changes made are renaming the parameter declaration and its one usage in the `if` condition \u2014 no sort logic, return types, or unrelated code was altered."
+      },
+      "intent": {
+        "requested_action": "rename",
+        "directive": "Rename the parameter `sorted` in `_get_primary_scenarios` so it no longer shadows Python's built-in `sorted()` function.",
+        "explicit_targets": [
+          "sorted"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "sorted"
+        ],
+        "reported_symptom": "The parameter `sorted` shadows Python's built-in `sorted()` function, breaking the call to `sorted(x.tags)` on line 276 which resolves to the boolean parameter instead of the built-in.",
+        "out_of_scope": [
+          "changing the sort logic or sort_key parameter",
+          "changing the return type",
+          "refactoring the sorting implementation",
+          "adding new sort keys"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/taipy/core/scenario/_scenario_manager.py\n+++ b/taipy/core/scenario/_scenario_manager.py\n@@ -268,10 +268,10 @@\n \n     @classmethod\n     def _get_primary_scenarios(\n-        cls, sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n+        cls, is_sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n     ) -> List[Scenario]:\n         scenarios = [scenario for scenario in cls._get_all() if scenario.is_primary]\n-        if sorted:\n+        if is_sorted:\n             if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n                 scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n             else:\n",
+      "written": [
+        "taipy/core/scenario/_scenario_manager.py"
+      ],
+      "tokens": {
+        "input_tokens": 2740,
+        "output_tokens": 2746,
+        "cache_creation_input_tokens": 4296,
+        "cache_read_input_tokens": 3072
+      },
+      "seconds": 48.4
+    },
+    {
+      "finding_index": 8,
+      "file": "taipy/core/taipy.py",
+      "line": 587,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan after 12 turns",
+      "tokens": {
+        "input_tokens": 1574,
+        "output_tokens": 10937,
+        "cache_creation_input_tokens": 18981,
+        "cache_read_input_tokens": 117571
+      },
+      "seconds": 168.8
+    },
+    {
+      "finding_index": 10,
+      "file": "taipy/core/taipy.py",
+      "line": 578,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:optional",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:lexicographical",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:optiononal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:lexographical",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff fixes all three typos mentioned in the review: 'optiononal' \u2192 'optional' on line 578, and 'lexographical' \u2192 'lexicographical' on both lines 532 and 584. No other changes were made beyond the requested typo corrections."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Fix two typos in docstrings: change 'optiononal' to 'optional' on line 578 and 'lexographical' to 'lexicographical' on lines 532 and 584.",
+        "explicit_targets": [
+          "optiononal",
+          "lexographical"
+        ],
+        "must_introduce": [
+          "optional",
+          "lexicographical"
+        ],
+        "must_remove": [
+          "optiononal",
+          "lexographical"
+        ],
+        "reported_symptom": null,
+        "out_of_scope": [
+          "changing parameter descriptions or semantics",
+          "reformatting docstring structure",
+          "fixing other spelling issues elsewhere in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -529,7 +529,7 @@\n     Returns:\n         The list of scenarios filtered by cycle or tag and optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n-        and in lexographical order for tags.\n+        and in lexicographical order for tags.\n         If no filtering criteria are provided, this method returns all existing scenarios.\n         If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n@@ -575,13 +575,13 @@\n \n     Parameters:\n          sorted (Optional[bool]): The option to sort scenarios. The default sorting key is name.\n-         sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optiononal sort_key to decide\n+         sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide\n          upon what key scenarios are sorted.\n \n     Returns:\n         The list containing all primary scenarios, optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n-        and in lexographical order for tags.\n+        and in lexicographical order for tags.\n         If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n     return _ScenarioManagerFactory._build_manager()._get_primary_scenarios(sorted, sort_key)\n",
+      "written": [
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 2864,
+        "output_tokens": 19902,
+        "cache_creation_input_tokens": 17508,
+        "cache_read_input_tokens": 33843
+      },
+      "seconds": 327.7
+    },
+    {
+      "finding_index": 0,
+      "file": "taipy/core/taipy.py",
+      "line": 551,
+      "type": "bug",
+      "error": "KeyError: PosixPath('/tmp/claude-0/-home-user-code-review-agent/f65d8bf4-d7d4-59c5-9cbd-2fa6df7eb735/scratchpad/work/Avaiga__taipy-1042-a76a34b/taipy/core/task/task_id.py')",
+      "tokens": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      },
+      "seconds": 4.0
+    },
+    {
+      "finding_index": 7,
+      "file": "taipy/core/taipy.py",
+      "line": 549,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:_sort_scenarios",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `_sort_scenarios` as a static method on `_ScenarioManager` exactly as requested, and both duplicated if/else sorting blocks in `get_scenarios()` (taipy.py) and `_get_primary_scenarios()` (_scenario_manager.py) are replaced with calls to the new helper. The sorting behaviour itself is preserved unchanged. No other logic is moved or altered, keeping the change tightly scoped to the DRY refactor asked for."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Extract the duplicated scenario sorting logic from `get_scenarios()` in `taipy.py` and `_get_primary_scenarios()` in `_scenario_manager.py` into a single shared helper function named `_sort_scenarios()`.",
+        "explicit_targets": [
+          "get_scenarios",
+          "_get_primary_scenarios",
+          "scenarios.sort"
+        ],
+        "must_introduce": [
+          "_sort_scenarios"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The sorting logic is duplicated verbatim in two places, meaning any future fix must be applied in both.",
+        "out_of_scope": [
+          "fixing the tags bug mentioned parenthetically",
+          "changing the sort keys or sort behavior",
+          "moving other logic out of get_scenarios or _get_primary_scenarios",
+          "renaming sort_key parameter"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/taipy/core/scenario/_scenario_manager.py\n+++ b/taipy/core/scenario/_scenario_manager.py\n@@ -266,16 +266,20 @@\n             fil.update({\"cycle\": cycle.id})\n         return cls._get_all_by(filters)\n \n+    @staticmethod\n+    def _sort_scenarios(scenarios: List[Scenario], sort_key: Optional[str]) -> None:\n+        if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n+            scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n+        else:\n+            scenarios.sort(key=lambda x: x.name)\n+\n     @classmethod\n     def _get_primary_scenarios(\n         cls, is_sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n     ) -> List[Scenario]:\n         scenarios = [scenario for scenario in cls._get_all() if scenario.is_primary]\n         if is_sorted:\n-            if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-                scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n-            else:\n-                scenarios.sort(key=lambda x: x.name)\n+            cls._sort_scenarios(scenarios, sort_key)\n         return scenarios\n \n     @classmethod\n--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -547,10 +547,7 @@\n         scenarios = []\n \n     if sorted:\n-        if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-            scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n-        else:\n-            scenarios.sort(key=lambda x: x.name)\n+        scenario_manager._sort_scenarios(scenarios, sort_key)\n \n     return scenarios\n \n",
+      "written": [
+        "taipy/core/scenario/_scenario_manager.py",
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 3147,
+        "output_tokens": 5385,
+        "cache_creation_input_tokens": 11292,
+        "cache_read_input_tokens": 29634
+      },
+      "seconds": 74.7
+    },
+    {
+      "finding_index": 4,
+      "file": "taipy/core/taipy.py",
+      "line": 511,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:sorted",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff renames the parameter `sorted` to `is_sorted` in both `get_scenarios` and `get_primary_scenarios` functions, updating the function signatures, docstrings, and usages within the function bodies. This directly addresses the reviewer's request to avoid shadowing Python's built-in `sorted()` function. The chosen name `is_sorted` is one of the suggested alternatives and is consistent with the internal implementation. No unrelated changes are made."
+      },
+      "intent": {
+        "requested_action": "rename",
+        "directive": "Rename the parameter `sorted` to a clearer name like `descending`, `order`, or `is_sorted` to avoid shadowing Python's built-in `sorted()` function.",
+        "explicit_targets": [
+          "sorted"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "sorted"
+        ],
+        "reported_symptom": "The parameter name `sorted` shadows Python's built-in `sorted()` function within the function scope, which is confusing and error-prone for future maintainers.",
+        "out_of_scope": [
+          "changing the parameter type",
+          "changing the default value",
+          "adding or removing other parameters",
+          "changing sort_key options",
+          "modifying the function body logic"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Which specific replacement name should be used: `descending`, `order`, or `is_sorted`?"
+      },
+      "diff": "--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -508,7 +508,7 @@\n def get_scenarios(\n     cycle: Optional[Cycle] = None,\n     tag: Optional[str] = None,\n-    sorted: Optional[bool] = False,\n+    is_sorted: Optional[bool] = False,\n     sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\",\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of existing scenarios filtered by cycle or tag.\n@@ -521,7 +521,7 @@\n     Parameters:\n          cycle (Optional[Cycle^]): The optional `Cycle^` to filter scenarios by.\n          tag (Optional[str]): The optional tag to filter scenarios by.\n-         sorted (Optional[bool]): If True, the returned list of scenarios is sorted by the sorting key.\n+         is_sorted (Optional[bool]): If True, the returned list of scenarios is sorted by the sorting key.\n          The default value is False.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide upon\n          what key scenarios are sorted. The default sorting key is \"name\".\n@@ -531,7 +531,7 @@\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n         and in lexicographical order for tags.\n         If no filtering criteria are provided, this method returns all existing scenarios.\n-        If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n+        If is_sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n     scenario_manager = _ScenarioManagerFactory._build_manager()\n     if not cycle and not tag:\n@@ -546,7 +546,7 @@\n     else:\n         scenarios = []\n \n-    if sorted:\n+    if is_sorted:\n         scenario_manager._sort_scenarios(scenarios, sort_key)\n \n     return scenarios\n@@ -566,12 +566,12 @@\n \n \n def get_primary_scenarios(\n-    sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n+    is_sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of all primary scenarios.\n \n     Parameters:\n-         sorted (Optional[bool]): The option to sort scenarios. The default sorting key is name.\n+         is_sorted (Optional[bool]): The option to sort scenarios. The default sorting key is name.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide\n          upon what key scenarios are sorted.\n \n@@ -579,9 +579,9 @@\n         The list containing all primary scenarios, optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n         and in lexicographical order for tags.\n-        If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n-    \"\"\"\n-    return _ScenarioManagerFactory._build_manager()._get_primary_scenarios(sorted, sort_key)\n+        If is_sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n+    \"\"\"\n+    return _ScenarioManagerFactory._build_manager()._get_primary_scenarios(is_sorted, sort_key)\n \n \n def is_promotable(scenario: Union[Scenario, ScenarioId]) -> bool:\n",
+      "written": [
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 3597,
+        "output_tokens": 5720,
+        "cache_creation_input_tokens": 9800,
+        "cache_read_input_tokens": 50801
+      },
+      "seconds": 85.9
+    },
+    {
+      "finding_index": 6,
+      "file": "taipy/core/taipy.py",
+      "line": 511,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:descending",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a `descending` parameter to both `get_scenarios` (in taipy.py) and `_sort_scenarios` (in _scenario_manager.py), wiring it through to `list.sort(reverse=descending)`. This directly addresses the reviewer's request to support both ascending and decreasing sort orders. The root cause (no `reverse` argument in `list.sort`) is fixed at the source in `_sort_scenarios` rather than patched superficially. The changes are scoped to the targeted functions (`get_scenarios`, `_sort_scenarios`) with appropriate docstring updates, and no unrelated functions or parameters are modified."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a `descending` (or `reverse`) parameter to `get_scenarios` so that sort order can be either ascending or decreasing, fulfilling the stated specification.",
+        "explicit_targets": [
+          "get_scenarios",
+          "is_sorted",
+          "sort_key"
+        ],
+        "must_introduce": [
+          "descending"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Only ascending sort is supported; the specification requires the sort to be increasing or decreasing.",
+        "out_of_scope": [
+          "changing the sort_key allowed literals",
+          "removing the is_sorted parameter",
+          "changing the return type",
+          "adding sorting to other get_* functions"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Should the parameter be named `descending` (bool) or `reverse` (bool), or something else like `order: Literal['asc','desc']`?"
+      },
+      "diff": "--- a/taipy/core/scenario/_scenario_manager.py\n+++ b/taipy/core/scenario/_scenario_manager.py\n@@ -267,11 +267,14 @@\n         return cls._get_all_by(filters)\n \n     @staticmethod\n-    def _sort_scenarios(scenarios: List[Scenario], sort_key: Optional[str]) -> None:\n+    def _sort_scenarios(scenarios: List[Scenario], sort_key: Optional[str], descending: bool = False) -> None:\n         if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-            scenarios.sort(key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key))\n+            scenarios.sort(\n+                key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key),\n+                reverse=descending,\n+            )\n         else:\n-            scenarios.sort(key=lambda x: x.name)\n+            scenarios.sort(key=lambda x: x.name, reverse=descending)\n \n     @classmethod\n     def _get_primary_scenarios(\n--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -510,6 +510,7 @@\n     tag: Optional[str] = None,\n     is_sorted: Optional[bool] = False,\n     sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\",\n+    descending: Optional[bool] = False,\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of existing scenarios filtered by cycle or tag.\n \n@@ -525,11 +526,13 @@\n          The default value is False.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide upon\n          what key scenarios are sorted. The default sorting key is \"name\".\n+         descending (Optional[bool]): If True, the sort order is descending. If False (the default), the sort\n+         order is ascending. This parameter has no effect if `is_sorted` is False.\n \n     Returns:\n         The list of scenarios filtered by cycle or tag and optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n-        and in lexicographical order for tags.\n+        and in lexicographical order for tags when `descending` is False, and in the reverse order when True.\n         If no filtering criteria are provided, this method returns all existing scenarios.\n         If is_sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n@@ -547,7 +550,7 @@\n         scenarios = []\n \n     if is_sorted:\n-        scenario_manager._sort_scenarios(scenarios, sort_key)\n+        scenario_manager._sort_scenarios(scenarios, sort_key, descending=descending or False)\n \n     return scenarios\n \n",
+      "written": [
+        "taipy/core/scenario/_scenario_manager.py",
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 3349,
+        "output_tokens": 3737,
+        "cache_creation_input_tokens": 6443,
+        "cache_read_input_tokens": 8018
+      },
+      "seconds": 59.0
+    },
+    {
+      "finding_index": 9,
+      "file": "taipy/core/taipy.py",
+      "line": 511,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:bool",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Optional[bool]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes `Optional[bool]` to `bool` for the `is_sorted` parameter in both `get_scenarios` and `get_primary_scenarios`, exactly as requested. The fix is made at the signature level (not masked with a runtime guard), which correctly addresses the root cause. The `descending` and `sort_key` parameters are left untouched, keeping the change within the requested scope. The docstrings are also updated to reflect the new type, which is a minimal necessary accompanying change."
+      },
+      "intent": {
+        "requested_action": "change_type",
+        "directive": "Change the type hint for `is_sorted` from `Optional[bool]` to `bool` (with default `False`) in both `get_scenarios` and `get_primary_scenarios`, because `None` is not a meaningful value for that parameter.",
+        "explicit_targets": [
+          "is_sorted",
+          "get_scenarios",
+          "get_primary_scenarios"
+        ],
+        "must_introduce": [
+          "bool"
+        ],
+        "must_remove": [
+          "Optional[bool]"
+        ],
+        "reported_symptom": "`Optional[bool]` misleadingly allows `None` as a value for `is_sorted`, but `None` has no distinct meaning and falls through to the same behavior as `False`.",
+        "out_of_scope": [
+          "changing the type of `descending` parameter",
+          "changing the type of `sort_key` parameter",
+          "changing the default value of `is_sorted`",
+          "modifying runtime behavior when `None` is passed",
+          "adding a `None` guard/check inside the function body"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -508,7 +508,7 @@\n def get_scenarios(\n     cycle: Optional[Cycle] = None,\n     tag: Optional[str] = None,\n-    is_sorted: Optional[bool] = False,\n+    is_sorted: bool = False,\n     sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\",\n     descending: Optional[bool] = False,\n ) -> List[Scenario]:\n@@ -522,7 +522,7 @@\n     Parameters:\n          cycle (Optional[Cycle^]): The optional `Cycle^` to filter scenarios by.\n          tag (Optional[str]): The optional tag to filter scenarios by.\n-         is_sorted (Optional[bool]): If True, the returned list of scenarios is sorted by the sorting key.\n+         is_sorted (bool): If True, the returned list of scenarios is sorted by the sorting key.\n          The default value is False.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide upon\n          what key scenarios are sorted. The default sorting key is \"name\".\n@@ -569,12 +569,12 @@\n \n \n def get_primary_scenarios(\n-    is_sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n+    is_sorted: bool = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of all primary scenarios.\n \n     Parameters:\n-         is_sorted (Optional[bool]): The option to sort scenarios. The default sorting key is name.\n+         is_sorted (bool): The option to sort scenarios. The default sorting key is name.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide\n          upon what key scenarios are sorted.\n \n",
+      "written": [
+        "taipy/core/taipy.py"
+      ],
+      "tokens": {
+        "input_tokens": 3178,
+        "output_tokens": 2304,
+        "cache_creation_input_tokens": 4428,
+        "cache_read_input_tokens": 2923
+      },
+      "seconds": 36.9
+    },
+    {
+      "finding_index": 3,
+      "file": "tests/core/scenario/test_scenario_manager.py",
+      "line": 844,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan after 12 turns",
+      "tokens": {
+        "input_tokens": 1771,
+        "output_tokens": 16303,
+        "cache_creation_input_tokens": 22387,
+        "cache_read_input_tokens": 100368
+      },
+      "seconds": 276.5
+    },
+    {
+      "finding_index": 2,
+      "file": "tests/core/test_taipy.py",
+      "line": 458,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan after 12 turns",
+      "tokens": {
+        "input_tokens": 1715,
+        "output_tokens": 32378,
+        "cache_creation_input_tokens": 41527,
+        "cache_read_input_tokens": 151842
+      },
+      "seconds": 577.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 26856,
+    "output_tokens": 101569,
+    "cache_creation_input_tokens": 140830,
+    "cache_read_input_tokens": 501605
+  },
+  "diff": "diff --git a/taipy/core/scenario/_scenario_manager.py b/taipy/core/scenario/_scenario_manager.py\nindex 69b4ab132..d41e312bb 100644\n--- a/taipy/core/scenario/_scenario_manager.py\n+++ b/taipy/core/scenario/_scenario_manager.py\n@@ -266,16 +266,23 @@ class _ScenarioManager(_Manager[Scenario], _VersionMixin):\n             fil.update({\"cycle\": cycle.id})\n         return cls._get_all_by(filters)\n \n+    @staticmethod\n+    def _sort_scenarios(scenarios: List[Scenario], sort_key: Optional[str], descending: bool = False) -> None:\n+        if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n+            scenarios.sort(\n+                key=lambda x: sorted(x.tags) if sort_key == \"tags\" else getattr(x, sort_key),\n+                reverse=descending,\n+            )\n+        else:\n+            scenarios.sort(key=lambda x: x.name, reverse=descending)\n+\n     @classmethod\n     def _get_primary_scenarios(\n-        cls, sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n+        cls, is_sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n     ) -> List[Scenario]:\n         scenarios = [scenario for scenario in cls._get_all() if scenario.is_primary]\n-        if sorted:\n-            if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-                scenarios.sort(key=lambda x: getattr(x, sort_key))\n-            else:\n-                scenarios.sort(key=lambda x: x.name)\n+        if is_sorted:\n+            cls._sort_scenarios(scenarios, sort_key)\n         return scenarios\n \n     @classmethod\ndiff --git a/taipy/core/taipy.py b/taipy/core/taipy.py\nindex 76c559cf4..72be0bc63 100644\n--- a/taipy/core/taipy.py\n+++ b/taipy/core/taipy.py\n@@ -508,8 +508,9 @@ def delete(entity_id: Union[TaskId, DataNodeId, SequenceId, ScenarioId, JobId, C\n def get_scenarios(\n     cycle: Optional[Cycle] = None,\n     tag: Optional[str] = None,\n-    sorted: Optional[bool] = False,\n+    is_sorted: bool = False,\n     sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\",\n+    descending: Optional[bool] = False,\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of existing scenarios filtered by cycle or tag.\n \n@@ -521,17 +522,19 @@ def get_scenarios(\n     Parameters:\n          cycle (Optional[Cycle^]): The optional `Cycle^` to filter scenarios by.\n          tag (Optional[str]): The optional tag to filter scenarios by.\n-         sorted (Optional[bool]): If True, the returned list of scenarios is sorted by the sorting key.\n+         is_sorted (bool): If True, the returned list of scenarios is sorted by the sorting key.\n          The default value is False.\n          sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide upon\n          what key scenarios are sorted. The default sorting key is \"name\".\n+         descending (Optional[bool]): If True, the sort order is descending. If False (the default), the sort\n+         order is ascending. This parameter has no effect if `is_sorted` is False.\n \n     Returns:\n         The list of scenarios filtered by cycle or tag and optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n-        and in lexographical order for tags.\n+        and in lexicographical order for tags when `descending` is False, and in the reverse order when True.\n         If no filtering criteria are provided, this method returns all existing scenarios.\n-        If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n+        If is_sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n     scenario_manager = _ScenarioManagerFactory._build_manager()\n     if not cycle and not tag:\n@@ -546,11 +549,8 @@ def get_scenarios(\n     else:\n         scenarios = []\n \n-    if sorted:\n-        if sort_key in [\"name\", \"id\", \"creation_date\", \"tags\"]:\n-            scenarios.sort(key=lambda x: getattr(x, sort_key))\n-        else:\n-            scenarios.sort(key=lambda x: x.name)\n+    if is_sorted:\n+        scenario_manager._sort_scenarios(scenarios, sort_key, descending=descending or False)\n \n     return scenarios\n \n@@ -569,22 +569,22 @@ def get_primary(cycle: Cycle) -> Optional[Scenario]:\n \n \n def get_primary_scenarios(\n-    sorted: Optional[bool] = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n+    is_sorted: bool = False, sort_key: Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]] = \"name\"\n ) -> List[Scenario]:\n     \"\"\"Retrieve a list of all primary scenarios.\n \n     Parameters:\n-         sorted (Optional[bool]): The option to sort scenarios. The default sorting key is name.\n-         sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optiononal sort_key to decide\n+         is_sorted (bool): The option to sort scenarios. The default sorting key is name.\n+         sort_key (Optional[Literal[\"name\", \"id\", \"creation_date\", \"tags\"]]): The optional sort_key to decide\n          upon what key scenarios are sorted.\n \n     Returns:\n         The list containing all primary scenarios, optionally sorted by name, id, creation_date or tags.\n         The sorting is in increasing order for dates, in alphabetical order for name and id\n-        and in lexographical order for tags.\n-        If sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n+        and in lexicographical order for tags.\n+        If is_sorted is set to true, but an incorrect or no sort_key is provided, then the scenarios are sorted by name.\n     \"\"\"\n-    return _ScenarioManagerFactory._build_manager()._get_primary_scenarios(sorted, sort_key)\n+    return _ScenarioManagerFactory._build_manager()._get_primary_scenarios(is_sorted, sort_key)\n \n \n def is_promotable(scenario: Union[Scenario, ScenarioId]) -> bool:\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_sort_scenarios_supports_config_id_and_is_a_dedicated_method FAILED [100%]\n\n=================================== FAILURES ===================================\n_______ test_sort_scenarios_supports_config_id_and_is_a_dedicated_method _______\ntest_review_comment_0.py:19: in test_sort_scenarios_supports_config_id_and_is_a_dedicated_method\n    assert (\nE   AssertionError: Expected _ScenarioManager._sort_scenarios(sort_key=...) to support 'config_id' in its Literal annotation (requested in review). Got annotation: typing.Optional[str]\nE   assert (typing.Optional[str] is not <class 'inspect._empty'> and 'config_id' in 'typing.Optional[str]')\nE    +  where <class 'inspect._empty'> = inspect._empty\nE    +  and   'typing.Optional[str]' = str(typing.Optional[str])\n=============================== warnings summary ===============================\n../usr/local/lib/python3.11/site-packages/requests/__init__.py:113\n  /usr/local/lib/python3.11/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (6.0.0.post1)/charset_normalizer (3.3.2) doesn't match a supported version!\n    warnings.warn(\n\ntaipy/rest/api/schemas/datanode.py:101\n  /workspace/taipy/rest/api/schemas/datanode.py:101: RemovedInMarshmallow4Warning: The 'default' argument to fields is deprecated. Use 'dump_default' instead.\n    join_operator = fields.String(default=\"AND\")\n\n../usr/local/lib/python3.11/site-packages/marshmallow/fields.py:1180\n  /usr/local/lib/python3.11/site-packages/marshmallow/fields.py:1180: RemovedInMarshmallow4Warning: The 'default' argument to fields is deprecated. Use 'dump_default' instead.\n    super().__init__(**kwargs)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_sort_scenarios_supports_config_id_and_is_a_dedicated_method\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n======================== 1 failed, 3 warnings in 5.85s =========================\n\n"
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_sort_scenarios_uses_id_tiebreaker_for_equal_values FAILED   [100%]\n\n=================================== FAILURES ===================================\n___________ test_sort_scenarios_uses_id_tiebreaker_for_equal_values ____________\ntest_review_comment_1.py:19: in test_sort_scenarios_uses_id_tiebreaker_for_equal_values\n    s_late = _ScenarioManager._create(cfg, now + datetime.timedelta(days=2), \"same_tags\")\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntaipy/core/scenario/_scenario_manager.py:151: in _create\n    is_primary_scenario = len(cls._get_all_by_cycle(cycle)) == 0 if cycle else False\n                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntaipy/core/scenario/_scenario_manager.py:267: in _get_all_by_cycle\n    return cls._get_all_by(filters)\n           ^^^^^^^^^^^^^^^^^^^^^^^^\ntaipy/core/_manager/_manager.py:114: in _get_all_by\n    return cls._repository._load_all(filters)\n           ^^^^^^^^^^^^^^^\nE   AttributeError: type object '_ScenarioManager' has no attribute '_repository'\n=============================== warnings summary ===============================\n../usr/local/lib/python3.11/site-packages/requests/__init__.py:113\n  /usr/local/lib/python3.11/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 (2.6.3) or chardet (6.0.0.post1)/charset_normalizer (3.3.2) doesn't match a supported version!\n    warnings.warn(\n\ntaipy/rest/api/schemas/datanode.py:101\n  /workspace/taipy/rest/api/schemas/datanode.py:101: RemovedInMarshmallow4Warning: The 'default' argument to fields is deprecated. Use 'dump_default' instead.\n    join_operator = fields.String(default=\"AND\")\n\n../usr/local/lib/python3.11/site-packages/marshmallow/fields.py:1180\n  /usr/local/lib/python3.11/site-packages/marshmallow/fields.py:1180: RemovedInMarshmallow4Warning: The 'default' argument to fields is deprecated. Use 'dump_default' instead.\n    super().__init__(**kwargs)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_sort_scenarios_uses_id_tiebreaker_for_equal_values - Attr...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n======================== 1 failed, 3 warnings in 5.60s =========================\n\n"
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_scenario_config_does_not_set_instance_specific_fields_name_and_tags FAILED [100%]\n\n=================================== FAILURES ===================================\n___ test_scenario_config_does_not_set_instance_specific_fields_name_and_tags ___\ntest_review_comment_2.py:16: in test_scenario_config_does_not_set_instance_specific_fields_name_and_tags\n    assert (\nE   AssertionError: tests/core/test_taipy.py should not pass instance-specific 'name' or 'tags' to Config.configure_scenario().\nE   assert not ['tags', 'tags', 'tags']\n=========================== short test summary info ============================\nFAILED ../dev::test_scenario_config_does_not_set_instance_specific_fields_name_and_tags\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n"
+    }
+  ],
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 1776.4,
+  "log": [
+    "00:44:29 repo map [jedi]: 7 symbols, 5 defs, 12 refs",
+    "00:44:29 precedents: []",
+    "00:44:39 intent: fix_bug \u2014 When sort_key is 'tags', sort by a deterministic lexicographic representation of the tags set instead of the raw Set[str], which uses subset semantics and produces non-deterministic ordering.",
+    "00:44:42   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 269, \"end_line\": 280}",
+    "00:44:42   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 545, \"end_line\": 560}",
+    "00:45:05   tool submit: accepted",
+    "00:45:11 repo map [jedi]: 6 symbols, 3 defs, 9 refs",
+    "00:45:11 precedents: []",
+    "00:45:18 intent: rename \u2014 Rename the parameter `sorted` in `_get_primary_scenarios` so it no longer shadows Python's built-in `sorted()` function.",
+    "00:45:21   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 269, \"end_line\": 280}",
+    "00:45:21   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 540, \"end_line\": 595}",
+    "00:45:47   tool submit: accepted",
+    "00:45:59 repo map [jedi]: 5 symbols, 4 defs, 12 refs",
+    "00:45:59 precedents: []",
+    "00:46:08 intent: refactor \u2014 Move the sorting logic for `get_primary_scenarios` out of `_ScenarioManager._get_primary_scenarios()` and into `taipy.py`, so that sorting is consistently performed at the public API layer just as it is for `get_scenarios`.",
+    "00:46:11   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 265, \"end_line\": 310}",
+    "00:46:11   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 540, \"end_line\": 595}",
+    "00:46:15   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 490, \"end_line\": 556}",
+    "00:46:20   tool find_references: {\"symbol\": \"_ScenarioManager._get_primary_scenarios\"}",
+    "00:46:25   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 795, \"end_line\": 850}",
+    "00:47:10   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:_ScenarioManager._get_primary_scenarios: reviewer asked to remove/replace `_ScenarioManager._get_primary_scenarios` but the fix keeps it",
+    "00:47:31   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:_ScenarioManager._get_primary_scenarios: reviewer asked to remove/replace `_ScenarioManager._get_primary_scenarios` but the fix keeps it",
+    "00:47:36   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 268, \"end_line\": 295}",
+    "00:47:53   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 260, \"end_line\": 285}",
+    "00:47:55   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 583, \"end_line\": 592}",
+    "00:48:11   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:_ScenarioManager._get_primary_scenarios: reviewer asked to remove/replace `_ScenarioManager._get_primary_scenarios` but the fix keeps it",
+    "00:48:38   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 1, \"end_line\": 30}",
+    "00:48:46   tool search_code: {\"pattern\": \"Literal\"}",
+    "00:48:46 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "00:48:46 precedents: []",
+    "00:48:49 intent: style \u2014 Fix two typos in docstrings: change 'optiononal' to 'optional' on line 578 and 'lexographical' to 'lexicographical' on lines 532 and 584.",
+    "00:48:52   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 525, \"end_line\": 590}",
+    "00:49:01   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: taipy/core/taipy.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "00:49:04   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 530, \"end_line\": 535}",
+    "00:49:04   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 576, \"end_line\": 587}",
+    "00:49:43   tool search_code: {\"pattern\": \"lexographical\"}",
+    "00:49:44   tool search_code: {\"pattern\": \"optiononal\"}",
+    "00:50:33   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 510, \"end_line\": 520}",
+    "00:52:24   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 529, \"end_line\": 535}",
+    "00:52:24   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 576, \"end_line\": 586}",
+    "00:54:10   tool submit: accepted",
+    "00:54:18 repo map [jedi]: 1 symbols, 1 defs, 2 refs",
+    "00:54:18 precedents: []",
+    "00:54:23 intent: refactor \u2014 Extract the duplicated scenario sorting logic from `get_scenarios()` in `taipy.py` and `_get_primary_scenarios()` in `_scenario_manager.py` into a single shared helper function named `_sort_scenarios()`.",
+    "00:54:25   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 500, \"end_line\": 560}",
+    "00:54:26   tool search_code: {\"pattern\": \"_get_primary_scenarios\"}",
+    "00:54:28   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 260, \"end_line\": 310}",
+    "00:54:28   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 1, \"end_line\": 40}",
+    "00:54:30   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 1, \"end_line\": 40}",
+    "00:54:30   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 40, \"end_line\": 80}",
+    "00:54:43   tool search_code: {\"pattern\": \"_ScenarioManager\"}",
+    "00:54:43   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 40, \"end_line\": 80}",
+    "00:54:58   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 240, \"end_line\": 285}",
+    "00:55:25   tool submit: accepted",
+    "00:55:33 repo map [jedi]: 3 symbols, 2 defs, 2 refs",
+    "00:55:33 precedents: []",
+    "00:55:36 intent: rename \u2014 Rename the parameter `sorted` to a clearer name like `descending`, `order`, or `is_sorted` to avoid shadowing Python's built-in `sorted()` function.",
+    "00:55:38   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 600}",
+    "00:56:01   tool search_code: {\"pattern\": \"_get_primary_scenarios\\\\|_sort_scenarios\"}",
+    "00:56:03   tool search_code: {\"pattern\": \"_get_primary_scenarios\"}",
+    "00:56:03   tool search_code: {\"pattern\": \"_sort_scenarios\"}",
+    "00:56:04   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 270, \"end_line\": 295}",
+    "00:56:12   tool search_code: {\"pattern\": \"get_scenarios.*sorted\\\\|get_primary_scenarios.*sorted\"}",
+    "00:56:12   tool read_file: {\"path\": \"tests/core/test_taipy.py\", \"start_line\": 477, \"end_line\": 510}",
+    "00:56:18   tool search_code: {\"pattern\": \"tp\\\\.get_scenarios.*sorted\\\\|tp\\\\.get_primary_scenarios.*sorted\"}",
+    "00:56:18   tool search_code: {\"pattern\": \"get_scenarios.*sorted=\\\\|get_primary_scenarios.*sorted=\"}",
+    "00:56:25   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 552}",
+    "00:56:27   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 568, \"end_line\": 585}",
+    "00:56:55   tool submit: accepted",
+    "00:56:58 repo map [jedi]: 3 symbols, 2 defs, 3 refs",
+    "00:56:58 precedents: []",
+    "00:57:04 intent: add_handling \u2014 Add a `descending` (or `reverse`) parameter to `get_scenarios` so that sort order can be either ascending or decreasing, fulfilling the stated specification.",
+    "00:57:07   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 600}",
+    "00:57:07   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 270, \"end_line\": 320}",
+    "00:57:21   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 265, \"end_line\": 285}",
+    "00:57:21   tool search_code: {\"pattern\": \"_sort_scenarios\"}",
+    "00:57:52   tool submit: accepted",
+    "00:57:57 repo map [jedi]: 3 symbols, 2 defs, 3 refs",
+    "00:57:57 precedents: []",
+    "00:58:10 intent: change_type \u2014 Change the type hint for `is_sorted` from `Optional[bool]` to `bool` (with default `False`) in both `get_scenarios` and `get_primary_scenarios`, because `None` is not a meaningful value for that parameter.",
+    "00:58:12   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 600}",
+    "00:58:30   tool submit: accepted",
+    "00:58:35 repo map [jedi]: 5 symbols, 4 defs, 12 refs",
+    "00:58:35 precedents: []",
+    "00:58:47 intent: fix_bug \u2014 Correct the expected sort order in the tags assertion so it matches what the sort actually produces, because set subset semantics cannot order {'banana','kiwi'} vs {'apple','banana'} and stable sort preserves input order ([scenario_1, scenario_2]), not [scenario_2, scenario_1].",
+    "00:58:50   tool search_code: {\"pattern\": \"def test_get_primary_scenarios_sorted\"}",
+    "00:58:50   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 280, \"end_line\": 320}",
+    "00:58:52   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 816, \"end_line\": 845}",
+    "00:58:54   tool search_code: {\"pattern\": \"_sort_scenarios\"}",
+    "00:58:55   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 270, \"end_line\": 287}",
+    "00:59:27   tool search_code: {\"pattern\": \"def tags\"}",
+    "00:59:28   tool search_code: {\"pattern\": \"tags.*=.*set\\\\|tags.*set()\"}",
+    "00:59:29   tool read_file: {\"path\": \"taipy/core/scenario/scenario.py\", \"start_line\": 474, \"end_line\": 490}",
+    "00:59:42   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 268, \"end_line\": 290}",
+    "01:01:08   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 830, \"end_line\": 845}",
+    "01:01:08   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 279, \"end_line\": 290}",
+    "01:01:21   tool search_code: {\"pattern\": \"scenario_1_cfg = Config.configure_scenario.*scenario_3\\\\|scenario_2_cfg = Config.configure_scenario.*scenario_1\"}",
+    "01:01:21   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 816, \"end_line\": 845}",
+    "01:01:45   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 275, \"end_line\": 290}",
+    "01:01:46   tool search_code: {\"pattern\": \"get_primary_scenarios.*sorted=True\"}",
+    "01:02:55   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 842, \"end_line\": 845}",
+    "01:03:10   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "01:03:12 repo map [jedi]: 5 symbols, 4 defs, 12 refs",
+    "01:03:12 precedents: []",
+    "01:03:32 intent: fix_bug \u2014 Fix the tag-sorting logic in `get_scenarios` to use a deterministic lexicographic ordering instead of subset semantics so the test assertion for `sort_key='tags'` does not produce false positives or failures depending on `_get_all()` iteration order.",
+    "01:03:35   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 570}",
+    "01:03:35   tool read_file: {\"path\": \"tests/core/test_taipy.py\", \"start_line\": 400, \"end_line\": 460}",
+    "01:03:37   tool find_definition: {\"symbol\": \"_ScenarioManager._sort_scenarios\"}",
+    "01:03:38   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 270, \"end_line\": 310}",
+    "01:04:22   tool find_definition: {\"symbol\": \"Scenario.tags\"}",
+    "01:04:22   tool read_file: {\"path\": \"tests/core/test_taipy.py\", \"start_line\": 438, \"end_line\": 460}",
+    "01:05:01   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 260, \"end_line\": 280}",
+    "01:05:01   tool read_file: {\"path\": \"taipy/core/scenario/scenario.py\", \"start_line\": 470, \"end_line\": 490}",
+    "01:05:29   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 508, \"end_line\": 560}",
+    "01:06:01   tool read_file: {\"path\": \"tests/core/test_taipy.py\", \"start_line\": 1, \"end_line\": 50}",
+    "01:06:03   tool search_code: {\"pattern\": \"def get_scenarios.*sorted\"}",
+    "01:06:49   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 500, \"end_line\": 516}",
+    "01:06:49   tool search_code: {\"pattern\": \"get_scenarios.*sorted=True\"}",
+    "01:07:17   tool search_code: {\"pattern\": \"x\\\\.tags\"}",
+    "01:07:17   tool search_code: {\"pattern\": \"sort_key.*tags\"}",
+    "01:09:03   tool read_file: {\"path\": \"taipy/core/scenario/_scenario_manager.py\", \"start_line\": 268, \"end_line\": 295}",
+    "01:09:03   tool read_file: {\"path\": \"tests/core/scenario/test_scenario_manager.py\", \"start_line\": 820, \"end_line\": 860}",
+    "01:12:20   tool search_code: {\"pattern\": \"lambda x: sorted\"}",
+    "01:12:20   tool search_code: {\"pattern\": \"is_sorted\"}",
+    "01:12:47   tool search_code: {\"pattern\": \"get_scenarios.*is_sorted\"}",
+    "01:12:47   tool read_file: {\"path\": \"taipy/core/taipy.py\", \"start_line\": 568, \"end_line\": 595}"
+  ]
+}

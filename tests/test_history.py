@@ -116,3 +116,23 @@ def test_save_is_atomic(tmp_path, monkeypatch):
     except OSError:
         pass
     assert "keep me" in path.read_text() and not list(tmp_path.glob("*.tmp"))
+
+
+def test_harvest_before_cutoff_uses_search_and_stops_at_limit():
+    # Only PRs merged before the reviewed PR was opened may be used, or its own resolution would leak.
+    thread = {"id": 1, "path": "a.py", "body": "x", "created_at": "2020-01-01T00:00:00Z",
+              "original_commit_id": "c1", "user": {"login": "a"}}
+    routes = {
+        "/search/issues": {"items": [{"number": 5}, {"number": 4}, {"number": 3}]},
+        "/repos/o/r/pulls/5/comments": [],  # no inline review: does not count towards the limit
+        "/repos/o/r/pulls/5/commits": [],
+        "/repos/o/r/pulls/4/comments": [thread],
+        "/repos/o/r/pulls/4/commits": [_commit("c1", "2019-12-31T00:00:00Z")],
+        "/repos/o/r/pulls/3/comments": [thread],
+    }
+    log: list[str] = []
+    got = GitHubHarvester("o/r", client=_fake_github(routes, log)).harvest(limit=1, merged_before="2020-02-03T04:05:06Z")
+    assert [p.pr for p in got] == [4]
+    search = next(u for u in log if "/search/issues" in u)
+    assert "merged%3A%3C2020-02-03T04%3A05%3A06Z" in search and "repo%3Ao%2Fr" in search
+    assert not any("/pulls/3/" in u for u in log)  # stopped once one PR with threads was found

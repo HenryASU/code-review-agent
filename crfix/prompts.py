@@ -15,11 +15,46 @@ Only put identifiers in must_introduce / must_remove when the reviewer's words o
 explicit; leave them empty rather than guessing."""
 
 
+MAX_PR_DESCRIPTION = 3000
+MAX_FILE_PATCH = 8000
+
+
+def pr_context(comment) -> str:
+    """The pull request and the diff hunk the comment was left on, when known. Empty otherwise."""
+    parts = []
+    if comment.pr:
+        pr = comment.pr
+        files = "\n".join(f"  {f}" for f in pr.changed_files[:50]) or "  (unknown)"
+        desc = pr.description.strip()[:MAX_PR_DESCRIPTION] or "(none)"
+        parts.append(f"""<pull_request>
+Title: {pr.title}
+Description:
+{desc}
+Files changed:
+{files}
+</pull_request>""")
+        if pr.file_patch:
+            parts.append(f"""<pr_diff_for_commented_file>
+{pr.file_patch[:MAX_FILE_PATCH]}
+</pr_diff_for_commented_file>""")
+    if comment.diff_hunk:
+        parts.append(f"""<diff_hunk_commented_on>
+{comment.diff_hunk}
+</diff_hunk_commented_on>""")
+    return "\n\n".join(parts)
+
+
+def _review_comment(comment) -> str:
+    head = f"""<review_comment file="{comment.file}" line="{comment.line}">
+{comment.body}
+</review_comment>"""
+    ctx = pr_context(comment)
+    return f"{head}\n\n{ctx}" if ctx else head
+
+
 def intent_user(comment, code: str, precedents_text: str) -> str:
     return f"""\
-<review_comment file="{comment.file}" line="{comment.line}">
-{comment.body}
-</review_comment>
+{_review_comment(comment)}
 
 <commented_code>
 {code}
@@ -66,9 +101,7 @@ def fix_user(comment, intent, context, precedents_text: str, feedback: str | Non
         for s in context.symbols
     ) or "  (none)"
     parts = [
-        f"""<review_comment file="{comment.file}" line="{comment.line}">
-{comment.body}
-</review_comment>
+        f"""{_review_comment(comment)}
 
 <reviewer_intent>
 {intent.model_dump_json(indent=2)}

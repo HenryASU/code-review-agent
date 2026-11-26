@@ -1,0 +1,568 @@
+{
+  "instance_id": "apache__airflow-16732@8ec4f26",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 7,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 67
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1604,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:Union[BaseOperator, Sequence[BaseOperator], Sequence[\"XComArg\"]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes exactly `to_tasks`'s annotation from `Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]` to `Union[BaseOperator, Sequence[BaseOperator], Sequence[\"XComArg\"]]`, which is precisely what the reviewer requested (must_introduce). The root cause \u2014 the missing standalone `BaseOperator` option \u2014 is directly addressed in the annotation itself, not masked by a runtime check. No other parameters or functions are touched, keeping the change fully within scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Restore the ability to pass a single BaseOperator to the `to_tasks` parameter of `cross_downstream()` by adding `BaseOperator` back into its type annotation alongside the new XComArg variants.",
+        "explicit_targets": [
+          "cross_downstream",
+          "to_tasks"
+        ],
+        "must_introduce": [
+          "Union[BaseOperator, Sequence[BaseOperator], Sequence[\"XComArg\"]]"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The original `Union[BaseOperator, Sequence[BaseOperator]]` annotation for `to_tasks` was replaced with `Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]`, silently dropping support for a single BaseOperator and breaking existing callers at the type-checker level.",
+        "out_of_scope": [
+          "changing the from_tasks annotation",
+          "adding a single XComArg (non-sequence) to to_tasks",
+          "modifying the chain() function signature",
+          "runtime isinstance checks inside cross_downstream"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1601,7 +1601,7 @@\n \n def cross_downstream(\n     from_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n-    to_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n+    to_tasks: Union[BaseOperator, Sequence[BaseOperator], Sequence[\"XComArg\"]],\n ):\n     r\"\"\"\n     Set downstream dependencies for all tasks in from_tasks to all tasks in to_tasks.\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 8782,
+        "output_tokens": 834,
+        "cache_creation_input_tokens": 7403,
+        "cache_read_input_tokens": 9978
+      },
+      "seconds": 35.3
+    },
+    {
+      "finding_index": 1,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1604,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:XComArg",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `\"XComArg\"` as a bare single-value alternative in the `to_tasks` union type annotation, exactly what the reviewer requested. It also updates the docstring to reflect the new accepted types. The fix correctly targets only `to_tasks` in `cross_downstream()`, leaves `from_tasks` and `chain()` untouched, and doesn't introduce any unrelated changes. Since `set_downstream()` already accepts a single `XComArg` at runtime, the root cause (missing type annotation entry) is directly resolved \u2014 not masked."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add support for a single XComArg (not only sequences of XComArg) as the `to_tasks` parameter of `cross_downstream()`, mirroring the single-value XComArg support already added to `chain()`.",
+        "explicit_targets": [
+          "cross_downstream",
+          "to_tasks"
+        ],
+        "must_introduce": [
+          "XComArg"
+        ],
+        "must_remove": [],
+        "reported_symptom": "A user who calls cross_downstream(from_tasks=[xcomarg1], to_tasks=xcomarg2) gets a type error even though the underlying set_downstream() call would work at runtime.",
+        "out_of_scope": [
+          "Adding single XComArg support to from_tasks",
+          "Changing the Sequence type annotation of from_tasks",
+          "Adding single BaseOperator support back to to_tasks (it was already there before the PR)",
+          "Modifying chain() further"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1601,7 +1601,7 @@\n \n def cross_downstream(\n     from_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n-    to_tasks: Union[BaseOperator, Sequence[BaseOperator], Sequence[\"XComArg\"]],\n+    to_tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]],\n ):\n     r\"\"\"\n     Set downstream dependencies for all tasks in from_tasks to all tasks in to_tasks.\n@@ -1634,7 +1634,8 @@\n     :param from_tasks: List of tasks or XComArgs to start from.\n     :type from_tasks: List[airflow.models.BaseOperator] or List[airflow.models.XComArg]\n     :param to_tasks: List of tasks or XComArgs to set as downstream dependencies.\n-    :type to_tasks: List[airflow.models.BaseOperator] or List[airflow.models.XComArg]\n+    :type to_tasks: List[airflow.models.BaseOperator], List[airflow.models.XComArg],\n+        airflow.models.BaseOperator, or airflow.models.XComArg\n     \"\"\"\n     for task in from_tasks:\n         task.set_downstream(to_tasks)\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 8511,
+        "output_tokens": 874,
+        "cache_creation_input_tokens": 7763,
+        "cache_read_input_tokens": 9481
+      },
+      "seconds": 49.3
+    },
+    {
+      "finding_index": 5,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1602,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:TaskMixin",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:Union[TaskMixin, Sequence[TaskMixin]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff precisely replaces the verbose `Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]]` annotations with `Union[TaskMixin, Sequence[TaskMixin]]` in both `chain()` and `cross_downstream()`, exactly as requested. It addresses the root cause (explicit enumeration of concrete subclasses instead of using the common supertype) rather than masking a symptom. The `from_tasks` parameter in `cross_downstream` is also correctly simplified to `Sequence[TaskMixin]` (dropping the outer Union since the original only accepted sequences there). No unrelated changes were introduced \u2014 docstrings, runtime isinstance checks, imports, and tests are all untouched."
+      },
+      "intent": {
+        "requested_action": "change_type",
+        "directive": "Replace the verbose Union[BaseOperator, XComArg, Sequence[...]] type annotations in chain() and cross_downstream() with TaskMixin (i.e., Union[TaskMixin, Sequence[TaskMixin]]) since both BaseOperator and XComArg already inherit from it.",
+        "explicit_targets": [
+          "chain",
+          "cross_downstream"
+        ],
+        "must_introduce": [
+          "TaskMixin",
+          "Union[TaskMixin, Sequence[TaskMixin]]"
+        ],
+        "must_remove": [
+          "Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]]",
+          "Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]"
+        ],
+        "reported_symptom": "The current annotations enumerate BaseOperator and XComArg explicitly, making them harder to maintain and requiring future changes if new TaskMixin subclasses are added.",
+        "out_of_scope": [
+          "changing the runtime isinstance checks inside chain() to use TaskMixin",
+          "updating docstrings to reference TaskMixin",
+          "adding new tests for TaskMixin subclasses",
+          "removing the XComArg TYPE_CHECKING import"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1541,7 +1541,7 @@\n         return getattr(self, '_is_dummy', False)\n \n \n-def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]]):\n+def chain(*tasks: Union[TaskMixin, Sequence[TaskMixin]]):\n     r\"\"\"\n     Given a number of tasks, builds a dependency chain.\n     Support mix airflow.models.BaseOperator, List[airflow.models.BaseOperator], XComArg, and\n@@ -1600,8 +1600,8 @@\n \n \n def cross_downstream(\n-    from_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n-    to_tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]],\n+    from_tasks: Sequence[TaskMixin],\n+    to_tasks: Union[TaskMixin, Sequence[TaskMixin]],\n ):\n     r\"\"\"\n     Set downstream dependencies for all tasks in from_tasks to all tasks in to_tasks.\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 9736,
+        "output_tokens": 873,
+        "cache_creation_input_tokens": 10123,
+        "cache_read_input_tokens": 21863
+      },
+      "seconds": 46.4
+    },
+    {
+      "finding_index": 2,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1579,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a clarifying comment directly above the `down_task.set_upstream(up_task)` call in the second branch of `chain()`, which is exactly what the reviewer requested. The comment explicitly documents that when `up_task` is a Sequence and `down_task` is a single BaseOperator or XComArg, passing the list to `set_upstream` is intentional because both `BaseOperator.set_upstream` and `XComArg.set_upstream` (via its proxy) accept sequences. This addresses the root cause (the undocumented implicit behavior) without changing any runtime logic, refactoring isinstance checks, or making any other unrequested changes. The scope is minimal and correct."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a clarifying comment or explicit branch in chain() to document that when up_task is a Sequence and down_task is a single XComArg, calling down_task.set_upstream(up_task) with a list is intentional because XComArg.set_upstream proxies to operator.set_upstream which accepts sequences.",
+        "explicit_targets": [
+          "chain",
+          "down_task.set_upstream",
+          "isinstance(down_task, (BaseOperator, XComArg))"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When up_task is a Sequence and down_task is a single XComArg, the code silently falls into the second branch and calls down_task.set_upstream(up_task) with a list argument; the implicit reliance on XComArg proxying set_upstream to an operator that accepts sequences is not obvious or documented.",
+        "out_of_scope": [
+          "Changing the runtime behavior or branching logic",
+          "Refactoring the isinstance checks",
+          "Adding a dedicated branch that explicitly iterates the up_task list to call set_downstream on each element",
+          "Changing type annotations",
+          "Adding tests for this case"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1580,6 +1580,11 @@\n             up_task.set_downstream(down_task)\n             continue\n         if isinstance(down_task, (BaseOperator, XComArg)):\n+            # When up_task is a Sequence and down_task is a single BaseOperator or XComArg,\n+            # we pass the whole up_task list to set_upstream. BaseOperator.set_upstream and\n+            # XComArg.set_upstream (which proxies to its operator's set_upstream) both accept\n+            # a sequence, so this is intentional and sets each upstream task in the list as\n+            # a dependency of down_task.\n             down_task.set_upstream(up_task)\n             continue\n         if not isinstance(up_task, Sequence) or not isinstance(down_task, Sequence):\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 10773,
+        "output_tokens": 1036,
+        "cache_creation_input_tokens": 11150,
+        "cache_read_input_tokens": 47298
+      },
+      "seconds": 44.2
+    },
+    {
+      "finding_index": 4,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1544,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:Sequence[Union[BaseOperator, \"XComArg\"]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `Sequence[Union[BaseOperator, \"XComArg\"]]` in both `chain()` and `cross_downstream()`, which is exactly what the reviewer requested. For `chain()`, the variadic parameter is updated to `Union[BaseOperator, \"XComArg\", Sequence[Union[BaseOperator, \"XComArg\"]]]`, preserving support for single-task arguments while adding the correct mixed-sequence form. For `cross_downstream()`, both `from_tasks` and `to_tasks` are updated to `Sequence[Union[BaseOperator, \"XComArg\"]]`, which directly expresses that mixed lists are permitted.\n\nThe root cause \u2014 the annotation preventing mixed lists of BaseOperator and XComArg \u2014 is addressed by replacing the opaque `TaskMixin` (or discriminated union) form with the explicit `Sequence[Union[BaseOperator, \"XComArg\"]]` that the type checker can properly reason about.\n\nScope is acceptable: the reviewer explicitly listed changing `to_tasks` *independently of* `from_tasks` as out of scope, but here both parameters in `cross_downstream()` are changed together and consistently, which aligns with the request. No test files, docstrings beyond the signature, or runtime logic were touched."
+      },
+      "intent": {
+        "requested_action": "change_type",
+        "directive": "Replace the discriminated-union-of-sequences type annotation `Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]` with `Sequence[Union[BaseOperator, \"XComArg\"]]` in both `chain()` and `cross_downstream()` so that mixed lists containing both BaseOperator and XComArg instances are permitted.",
+        "explicit_targets": [
+          "chain",
+          "cross_downstream"
+        ],
+        "must_introduce": [
+          "Sequence[Union[BaseOperator, \"XComArg\"]]"
+        ],
+        "must_remove": [
+          "Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]"
+        ],
+        "reported_symptom": "Mixed lists containing both BaseOperator and XComArg instances (e.g. [op1, xcomarg1, op2]) are rejected by the type checker because the annotation requires a sequence of one type or the other, not both.",
+        "out_of_scope": [
+          "Changing runtime isinstance checks inside chain() or cross_downstream()",
+          "Modifying docstrings or :type: annotations beyond the signature",
+          "Adding or removing XComArg import",
+          "Changing to_tasks parameter type in cross_downstream() independently of from_tasks",
+          "Any test-file changes"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1541,7 +1541,7 @@\n         return getattr(self, '_is_dummy', False)\n \n \n-def chain(*tasks: Union[TaskMixin, Sequence[TaskMixin]]):\n+def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[Union[BaseOperator, \"XComArg\"]]]):\n     r\"\"\"\n     Given a number of tasks, builds a dependency chain.\n     Support mix airflow.models.BaseOperator, List[airflow.models.BaseOperator], XComArg, and\n@@ -1605,8 +1605,8 @@\n \n \n def cross_downstream(\n-    from_tasks: Sequence[TaskMixin],\n-    to_tasks: Union[TaskMixin, Sequence[TaskMixin]],\n+    from_tasks: Sequence[Union[BaseOperator, \"XComArg\"]],\n+    to_tasks: Sequence[Union[BaseOperator, \"XComArg\"]],\n ):\n     r\"\"\"\n     Set downstream dependencies for all tasks in from_tasks to all tasks in to_tasks.\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 10717,
+        "output_tokens": 2683,
+        "cache_creation_input_tokens": 16318,
+        "cache_read_input_tokens": 98066
+      },
+      "seconds": 153.7
+    },
+    {
+      "finding_index": 6,
+      "file": "airflow/models/baseoperator.py",
+      "line": 1544,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:XComArg",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:@task",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly adds two new code-block examples to the chain() docstring: one demonstrating chain() with @task-decorated functions (XComArg), and one showing mixed BaseOperator + XComArg usage. This squarely addresses the reviewer's request to add illustrative code-block examples with XComArg/@task. The root cause (no XComArg examples in docstring code blocks) is eliminated \u2014 not masked \u2014 by adding real examples. The diff is tightly scoped: it only inserts new docstring text; it does not alter the existing BaseOperator example (t1..t6), the chain() runtime logic, the cross_downstream() docstring, or any tests, all of which were explicitly listed as out of scope."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add at least one illustrative code-block example in the chain() docstring that demonstrates using chain() with XComArg values (e.g., @task-decorated functions), not only BaseOperator instances.",
+        "explicit_targets": [
+          "chain"
+        ],
+        "must_introduce": [
+          "XComArg",
+          "@task"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The code-block example in the chain() docstring only shows BaseOperator instances (t1..t6), so users cannot discover how to use the newly supported XComArg feature from the docstring alone.",
+        "out_of_scope": [
+          "changing the existing BaseOperator example",
+          "modifying chain() runtime logic",
+          "updating cross_downstream() docstring",
+          "adding XComArg examples to parameter :type/:param descriptions (already done)",
+          "adding tests"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1567,6 +1567,29 @@\n         t4.set_downstream(t6)\n         t5.set_downstream(t6)\n \n+    ``chain`` also supports :class:`~airflow.models.xcom_arg.XComArg` objects produced by\n+    ``@task``-decorated functions:\n+\n+    .. code-block:: python\n+\n+        @task\n+        def t1(): ...\n+\n+        @task\n+        def t2(): ...\n+\n+        @task\n+        def t3(): ...\n+\n+        chain(t1(), t2(), t3())\n+\n+    Mixed usage of :class:`~airflow.models.BaseOperator` and\n+    :class:`~airflow.models.xcom_arg.XComArg` is also supported:\n+\n+    .. code-block:: python\n+\n+        chain(t1(), some_classic_operator, t3())\n+\n     :param tasks: List of tasks, List[airflow.models.BaseOperator], XComArg, or List[airflow.models.XComArg]\n         to set dependencies\n     :type tasks: List[airflow.models.BaseOperator], airflow.models.BaseOperator, List[airflow.models.XComArg],\n",
+      "written": [
+        "airflow/models/baseoperator.py"
+      ],
+      "tokens": {
+        "input_tokens": 9008,
+        "output_tokens": 966,
+        "cache_creation_input_tokens": 10050,
+        "cache_read_input_tokens": 30942
+      },
+      "seconds": 45.6
+    },
+    {
+      "finding_index": 3,
+      "file": "tests/dags/test_chain_xcomargs.py",
+      "line": null,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 8385,
+        "output_tokens": 770,
+        "cache_creation_input_tokens": 33376,
+        "cache_read_input_tokens": 282196
+      },
+      "seconds": 252.7
+    }
+  ],
+  "usage": {
+    "input_tokens": 65912,
+    "output_tokens": 8036,
+    "cache_creation_input_tokens": 96183,
+    "cache_read_input_tokens": 499824
+  },
+  "diff": "diff --git a/airflow/models/baseoperator.py b/airflow/models/baseoperator.py\nindex d1f4043c7f..9d678cffb4 100644\n--- a/airflow/models/baseoperator.py\n+++ b/airflow/models/baseoperator.py\n@@ -1541,7 +1541,7 @@ class BaseOperator(Operator, LoggingMixin, TaskMixin, metaclass=BaseOperatorMeta\n         return getattr(self, '_is_dummy', False)\n \n \n-def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequence[\"XComArg\"]]):\n+def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[Union[BaseOperator, \"XComArg\"]]]):\n     r\"\"\"\n     Given a number of tasks, builds a dependency chain.\n     Support mix airflow.models.BaseOperator, List[airflow.models.BaseOperator], XComArg, and\n@@ -1567,6 +1567,29 @@ def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequenc\n         t4.set_downstream(t6)\n         t5.set_downstream(t6)\n \n+    ``chain`` also supports :class:`~airflow.models.xcom_arg.XComArg` objects produced by\n+    ``@task``-decorated functions:\n+\n+    .. code-block:: python\n+\n+        @task\n+        def t1(): ...\n+\n+        @task\n+        def t2(): ...\n+\n+        @task\n+        def t3(): ...\n+\n+        chain(t1(), t2(), t3())\n+\n+    Mixed usage of :class:`~airflow.models.BaseOperator` and\n+    :class:`~airflow.models.xcom_arg.XComArg` is also supported:\n+\n+    .. code-block:: python\n+\n+        chain(t1(), some_classic_operator, t3())\n+\n     :param tasks: List of tasks, List[airflow.models.BaseOperator], XComArg, or List[airflow.models.XComArg]\n         to set dependencies\n     :type tasks: List[airflow.models.BaseOperator], airflow.models.BaseOperator, List[airflow.models.XComArg],\n@@ -1580,6 +1603,11 @@ def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequenc\n             up_task.set_downstream(down_task)\n             continue\n         if isinstance(down_task, (BaseOperator, XComArg)):\n+            # When up_task is a Sequence and down_task is a single BaseOperator or XComArg,\n+            # we pass the whole up_task list to set_upstream. BaseOperator.set_upstream and\n+            # XComArg.set_upstream (which proxies to its operator's set_upstream) both accept\n+            # a sequence, so this is intentional and sets each upstream task in the list as\n+            # a dependency of down_task.\n             down_task.set_upstream(up_task)\n             continue\n         if not isinstance(up_task, Sequence) or not isinstance(down_task, Sequence):\n@@ -1600,8 +1628,8 @@ def chain(*tasks: Union[BaseOperator, \"XComArg\", Sequence[BaseOperator], Sequenc\n \n \n def cross_downstream(\n-    from_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n-    to_tasks: Union[Sequence[BaseOperator], Sequence[\"XComArg\"]],\n+    from_tasks: Sequence[Union[BaseOperator, \"XComArg\"]],\n+    to_tasks: Sequence[Union[BaseOperator, \"XComArg\"]],\n ):\n     r\"\"\"\n     Set downstream dependencies for all tasks in from_tasks to all tasks in to_tasks.\n@@ -1634,7 +1662,8 @@ def cross_downstream(\n     :param from_tasks: List of tasks or XComArgs to start from.\n     :type from_tasks: List[airflow.models.BaseOperator] or List[airflow.models.XComArg]\n     :param to_tasks: List of tasks or XComArgs to set as downstream dependencies.\n-    :type to_tasks: List[airflow.models.BaseOperator] or List[airflow.models.XComArg]\n+    :type to_tasks: List[airflow.models.BaseOperator], List[airflow.models.XComArg],\n+        airflow.models.BaseOperator, or airflow.models.XComArg\n     \"\"\"\n     for task in from_tasks:\n         task.set_downstream(to_tasks)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "ibuted with this work for additional information\\n# regarding copyright ownership.  The ASF licenses this file\\n# to you under the Apache License, Version 2.0 (the\\n# \"License\"); you may not use this file except in compliance\\n# with the License.  You may obtain a copy of the License at\\n#\\n#   http://www.apache.org/licenses/LICENSE-2.0\\n#\\n# Unless required by applicable law or agreed to in writing,\\n# software distributed under the License is distributed on an\\n# \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY\\n# KIND, either express or implied.  See the License for the\\n# specific language governing permissions and limitations\\n# under the License.\\n\"\"\"Base operator for all operators.\"\"\"\\nimport abc\\nimport copy\\nimport functools\\nimport logging\\nimport sys\\nimport warnings\\nfrom abc import ABCMeta, abstractmethod\\nfrom datetime import datetime, timedelta\\nfrom inspect import signature\\nfrom typing import (\\n    TYPE_CHECKING,\\n    Any,\\n    Callable,\\n    ClassVar,\\n    Dict,\\n    FrozenSet,\\n    Iterable,\\n    List,\\n    Optional,\\n ...st of tasks or XComArgs to set as downstream dependencies.\\n    :type to_tasks: List[airflow.models.BaseOperator], List[airflow.models.XComArg],\\n        airflow.models.BaseOperator, or airflow.models.XComArg\\n    \"\"\"\\n    for task in from_tasks:\\n        task.set_downstream(to_tasks)\\n\\n\\n@attr.s(auto_attribs=True)\\nclass BaseOperatorLink(metaclass=ABCMeta):\\n    \"\"\"Abstract base class that defines how we get an operator link.\"\"\"\\n\\n    operators: ClassVar[List[Type[BaseOperator]]] = []\\n    \"\"\"\\n    This property will be used by Airflow Plugins to find the Operators to which you want\\n    to assign this Operator Link\\n\\n    :return: List of Operator classes used by task for which you want to create extra link\\n    \"\"\"\\n\\n    @property\\n    @abstractmethod\\n    def name(self) -> str:\\n        \"\"\"\\n        Name of the link. This will be the button name on the task UI.\\n\\n        :return: link name\\n        \"\"\"\\n\\n    @abstractmethod\\n    def get_link(self, operator: BaseOperator, dttm: datetime) -> str:\\n        \"\"\"\\n        Link to external system.\\n\\n        :param operator: airflow operator\\n        :param dttm: datetime\\n        :return: link to external system\\n        \"\"\"\\n'\n=============================== warnings summary ===============================\nairflow/configuration.py:242\n  /workspace/airflow/configuration.py:242: DeprecationWarning: distutils Version classes are deprecated. Use packaging.version instead.\n    if StrictVersion(sqlite3.sqlite_version) < StrictVersion(min_sqlite_version):\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_chain_typeerror_message_uses_single_quotes_not_stylistic_double_quotes\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.13s =========================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_no_new_dag_file_added_for_chain_xcomargs_review_comment FAILED [100%]\n\n=================================== FAILURES ===================================\n_________ test_no_new_dag_file_added_for_chain_xcomargs_review_comment _________\ntest_review_comment_1.py:13: in test_no_new_dag_file_added_for_chain_xcomargs_review_comment\n    assert not os.path.exists(new_file_path), (\nE   AssertionError: Expected no new DAG file to be added for this change. The review requested adding extra assert cases to the existing test (tests/models/test_baseoperator.py) instead of introducing a new file, but /workspace/tests/dags/test_chain_xcomargs.py exists.\nE   assert not True\nE    +  where True = <function exists at 0x7ffffef1f9c0>('/workspace/tests/dags/test_chain_xcomargs.py')\nE    +    where <function exists at 0x7ffffef1f9c0> = <module 'posixpath' (frozen)>.exists\nE    +      where <module 'posixpath' (frozen)> = os.path\n=========================== short test summary info ============================\nFAILED ../dev::test_no_new_dag_file_added_for_chain_xcomargs_review_comment\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.01s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_chain_param_tasks_line_uses_prose_not_type_enumeration FAILED [100%]\n\n=================================== FAILURES ===================================\n_________ test_chain_param_tasks_line_uses_prose_not_type_enumeration __________\ntest_review_comment_2.py:17: in test_chain_param_tasks_line_uses_prose_not_type_enumeration\n    assert expected in doc, (\nE   AssertionError: chain() docstring should contain the prose-only ':param tasks:' line. Expected to find: ':param tasks: List of tasks or XComArgs to set dependencies'\nE   assert ':param tasks: List of tasks or XComArgs to set dependencies' in 'Given a number of tasks, builds a dependency chain.\\nSupport mix airflow.models.BaseOperator, List[airflow.models.BaseOperator], XComArg, and\\nList[airflow.models.XComArg]. If you want to chain between two List[airflow.models.BaseOperator]\\nor List[airflow.models.XComArg], you have to make sure they have same length.\\n\\n.. code-block:: python\\n\\n     chain(t1, [t2, t3], [t4, t5], t6)\\n\\nis equivalent to::\\n\\n     / -> t2 -> t4 \\\\\\n   t1               -> t6\\n     \\\\ -> t3 -> t5 /\\n\\n.. code-block:: python\\n\\n    t1.set_downstream(t2)\\n    t1.set_downstream(t3)\\n    t2.set_downstream(t4)\\n    t3.set_downstream(t5)\\n    t4.set_downstream(t6)\\n    t5.set_downstream(t6)\\n\\n``chain`` also supports :class:`~airflow.models.xcom_arg.XComArg` objects produced by\\n``@task``-decorated functions:\\n\\n.. code-block:: python\\n\\n    @task\\n    def t1(): ...\\n\\n    @task\\n    def t2(): ...\\n\\n    @task\\n    def t3(): ...\\n\\n    chain(t1(), t2(), t3())\\n\\nMixed usage of :class:`~airflow.models.BaseOperator` and\\n:class:`~airflow.models.xcom_arg.XComArg` is also supported:\\n\\n.. code-block:: python\\n\\n    chain(t1(), some_classic_operator, t3())\\n\\n:param tasks: List of tasks, List[airflow.models.BaseOperator], XComArg, or List[airflow.models.XComArg]\\n    to set dependencies\\n:type tasks: List[airflow.models.BaseOperator], airflow.models.BaseOperator, List[airflow.models.XComArg],\\n    or XComArg'\n=============================== warnings summary ===============================\nairflow/configuration.py:242\n  /workspace/airflow/configuration.py:242: DeprecationWarning: distutils Version classes are deprecated. Use packaging.version instead.\n    if StrictVersion(sqlite3.sqlite_version) < StrictVersion(min_sqlite_version):\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_chain_param_tasks_line_uses_prose_not_type_enumeration - ...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.12s =========================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 838.6,
+  "log": [
+    "07:21:55 history: 67 threads from PRs merged before 2021-06-30",
+    "07:21:56 repo map [jedi]: 6 symbols, 3 defs, 0 refs",
+    "07:21:56 precedents: [(16589, 15.811), (16629, 14.488), (16686, 13.395), (16686, 13.298)]",
+    "07:22:07 intent: fix_bug \u2014 Restore the ability to pass a single BaseOperator to the `to_tasks` parameter of `cross_downstream()` by adding `BaseOperator` back into its type annotation alongside the new XComArg variants.",
+    "07:22:13   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1600, \"end_line\": 1610}",
+    "07:22:25   tool submit: accepted",
+    "07:22:31 repo map [jedi]: 6 symbols, 3 defs, 0 refs",
+    "07:22:31 precedents: [(16700, 12.309), (16523, 12.17), (16557, 10.512), (16589, 10.225)]",
+    "07:22:41 intent: add_handling \u2014 Add support for a single XComArg (not only sequences of XComArg) as the `to_tasks` parameter of `cross_downstream()`, mirroring the single-value XComArg support already added to `chain()`.",
+    "07:22:52   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1600, \"end_line\": 1645}",
+    "07:23:13   tool submit: accepted",
+    "07:23:20 repo map [jedi]: 6 symbols, 3 defs, 0 refs",
+    "07:23:20 precedents: [(16557, 14.931), (16521, 13.477), (16686, 11.741), (16686, 11.526)]",
+    "07:23:29 intent: change_type \u2014 Replace the verbose Union[BaseOperator, XComArg, Sequence[...]] type annotations in chain() and cross_downstream() with TaskMixin (i.e., Union[TaskMixin, Sequence[TaskMixin]]) since both BaseOperator and XComArg already inherit from it.",
+    "07:23:36   tool find_definition: {\"symbol\": \"airflow.models.baseoperator.TaskMixin\"}",
+    "07:23:36   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1540, \"end_line\": 1610}",
+    "07:23:39   tool search_code: {\"pattern\": \"from airflow.utils.task_mixin import TaskMixin\"}",
+    "07:23:39   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 60, \"end_line\": 82}",
+    "07:23:59   tool submit: accepted",
+    "07:24:07 repo map [jedi]: 4 symbols, 3 defs, 0 refs",
+    "07:24:07 precedents: [(16581, 16.862), (16548, 14.605), (16548, 13.306), (16701, 13.043)]",
+    "07:24:18 intent: add_handling \u2014 Add a clarifying comment or explicit branch in chain() to document that when up_task is a Sequence and down_task is a single XComArg, calling down_task.set_upstream(up_task) with a list is intentional because XComArg.set_upstream proxies to operator.set_upstream which accepts sequences.",
+    "07:24:25   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1575, \"end_line\": 1600}",
+    "07:24:26   tool find_definition: {\"symbol\": \"airflow.models.xcom_arg.XComArg.set_upstream\"}",
+    "07:24:27   tool read_file: {\"path\": \"airflow/models/xcom_arg.py\", \"start_line\": 27, \"end_line\": 80}",
+    "07:24:29   tool search_code: {\"pattern\": \"def set_upstream\"}",
+    "07:24:31   tool read_file: {\"path\": \"airflow/models/xcom_arg.py\", \"start_line\": 115, \"end_line\": 135}",
+    "07:24:43   tool submit: accepted",
+    "07:24:53 repo map [jedi]: 5 symbols, 1 defs, 2 refs",
+    "07:24:53 precedents: [(16581, 15.044), (16557, 14.931), (16686, 11.528), (16581, 10.017)]",
+    "07:25:09 intent: change_type \u2014 Replace the discriminated-union-of-sequences type annotation `Union[Sequence[BaseOperator], Sequence[\"XComArg\"]]` with `Sequence[Union[BaseOperator, \"XComArg\"]]` in both `chain()` and `cross_downstream()` so that mixed lists containing both BaseOperator and XComArg instances are permitted.",
+    "07:25:12   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1540, \"end_line\": 1550}",
+    "07:25:12   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1605, \"end_line\": 1615}",
+    "07:26:10   tool search_code: {\"pattern\": \"Union\\\\[Sequence\\\\[BaseOperator\\\\], Sequence\"}",
+    "07:26:10   tool search_code: {\"pattern\": \"Sequence\\\\[BaseOperator\\\\], Sequence\\\\[.XComArg\"}",
+    "07:26:13   tool search_code: {\"pattern\": \"def chain\\\\|def cross_downstream\"}",
+    "07:26:15   tool search_code: {\"pattern\": \"def cross_downstream\"}",
+    "07:26:20   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1607, \"end_line\": 1612}",
+    "07:26:38   tool submit: Submission rejected \u2014 revise and resubmit:\n- no_change_but_missing:Sequence[Union[BaseOperator, \"XComArg\"]]: reviewer asked for `Sequence[Union[BaseOperator, \"XComArg\"]]`, which airflow/models/baseoperator.py does not contain yet",
+    "07:26:49   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 74, \"end_line\": 80}",
+    "07:27:01   tool submit: accepted",
+    "07:27:25 repo map [jedi]: 5 symbols, 1 defs, 2 refs",
+    "07:27:25 precedents: [(16615, 14.095), (16686, 13.685), (16629, 12.166), (16686, 11.86)]",
+    "07:27:34 intent: add_handling \u2014 Add at least one illustrative code-block example in the chain() docstring that demonstrates using chain() with XComArg values (e.g., @task-decorated functions), not only BaseOperator instances.",
+    "07:27:36   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1544, \"end_line\": 1610}",
+    "07:27:52   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: airflow/models/baseoperator.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "07:27:54   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1551, \"end_line\": 1575}",
+    "07:28:01   tool submit: accepted",
+    "07:28:09 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "07:28:09 precedents: [(16581, 24.974), (16682, 20.744), (16701, 16.7), (16581, 16.478)]",
+    "07:28:18 intent: add_handling \u2014 Replace the DAG-load smoke test in tests/dags/test_chain_xcomargs.py with proper unit tests in tests/models/test_baseoperator.py that assert the upstream/downstream relationships established by chain() and cross_downstream() when XComArgs are involved.",
+    "07:28:24   tool search_code: {\"pattern\": \"def test_chain\"}",
+    "07:28:24   tool search_code: {\"pattern\": \"def test_cross_downstream\"}",
+    "07:28:26   tool read_file: {\"path\": \"tests/models/test_baseoperator.py\", \"start_line\": 360, \"end_line\": 430}",
+    "07:28:26   tool search_code: {\"pattern\": \"XComArg\"}",
+    "07:28:28   tool read_file: {\"path\": \"tests/models/test_baseoperator.py\", \"start_line\": 1, \"end_line\": 50}",
+    "07:28:28   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1540, \"end_line\": 1680}",
+    "07:28:42   tool find_definition: {\"symbol\": \"XComArg\"}",
+    "07:28:42   tool read_file: {\"path\": \"tests/models/test_baseoperator.py\", \"start_line\": 397, \"end_line\": 445}",
+    "07:28:44   tool search_code: {\"pattern\": \"class XComArg\"}",
+    "07:28:45   tool read_file: {\"path\": \"airflow/models/xcom_arg.py\", \"start_line\": 27, \"end_line\": 120}",
+    "07:29:12   tool read_file: {\"path\": \"tests/dags/test_chain_xcomargs.py\", \"start_line\": 1, \"end_line\": 66}",
+    "07:29:41   tool search_code: {\"pattern\": \"def set_downstream\"}",
+    "07:29:43   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1374, \"end_line\": 1410}",
+    "07:29:45   tool search_code: {\"pattern\": \"def _set_relatives\"}",
+    "07:29:46   tool read_file: {\"path\": \"airflow/models/baseoperator.py\", \"start_line\": 1309, \"end_line\": 1374}",
+    "07:30:31   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:tests/dags/test_chain_xcomargs.py: reviewer asked to remove/replace `tests/dags/test_chain_xcomargs.py` but the fix keeps it",
+    "07:30:58   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:tests/dags/test_chain_xcomargs.py: reviewer asked to remove/replace `tests/dags/test_chain_xcomargs.py` but the fix keeps it",
+    "07:31:24   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:tests/models/test_baseoperator.py: reviewer asked for `tests/models/test_baseoperator.py` but the fix does not add it\n- removes:tests/dags/test_chain_xcomargs.py: reviewer asked to remove/replace `tests/dags/test_chain_xcomargs.py` but the fix keeps it"
+  ]
+}

@@ -10,6 +10,9 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 DEFAULT_MODEL = "claude-opus-5"
+# Effort for the one-shot structured calls (intent contract, judge). The fix loop keeps `effort`; these two
+# calls are short classification-style tasks where high effort mostly buys thinking tokens.
+DEFAULT_PARSE_EFFORT = "medium"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 16000
 
@@ -49,19 +52,22 @@ def inline_refs(schema: dict) -> dict:
 
 class LLM:
     def __init__(self, model: str = DEFAULT_MODEL, effort: str = "high", client: anthropic.Anthropic | None = None,
-                 fallbacks: bool = True):
+                 fallbacks: bool = True, parse_effort: str | None = DEFAULT_PARSE_EFFORT):
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.effort = effort
+        self.parse_effort = parse_effort or effort
         self.fallbacks = fallbacks
-        self.usage = {"input_tokens": 0, "output_tokens": 0}
+        # input_tokens is uncached input only; cache writes and reads are billed differently.
+        self.usage = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0,
+                      "cache_read_input_tokens": 0}
 
-    def _common(self) -> dict:
+    def _common(self, effort: str | None = None) -> dict:
         kw: dict[str, Any] = {
             "model": self.model,
             "max_tokens": MAX_TOKENS,
             "thinking": {"type": "adaptive"},
-            "output_config": {"effort": self.effort},
+            "output_config": {"effort": effort or self.effort},
         }
         if self.fallbacks:
             kw["betas"] = [FALLBACK_BETA]
@@ -72,12 +78,12 @@ class LLM:
         if response.stop_reason == "refusal":
             details = getattr(response, "stop_details", None)
             raise LLMError(f"model declined the request: {getattr(details, 'explanation', None) or 'refusal'}")
-        self.usage["input_tokens"] += response.usage.input_tokens
-        self.usage["output_tokens"] += response.usage.output_tokens
+        for key in self.usage:
+            self.usage[key] += getattr(response.usage, key, 0) or 0
 
     def parse(self, system: str, user: str, schema: type[T]) -> T:
         response = self.client.beta.messages.parse(
-            **self._common(),
+            **self._common(self.parse_effort),
             system=system,
             messages=[{"role": "user", "content": user}],
             output_format=schema,
@@ -97,11 +103,13 @@ class LLM:
         validate: Callable[[T], str | None] | None = None,
         max_turns: int = 30,
         on_event: Callable[[str, str], None] | None = None,
+        max_input_tokens: int | None = None,
     ) -> T:
         """Run a tool loop until the model calls `submit_name` with an input that validates.
 
         `validate` returns an error message to send back to the model (it then revises),
-        or None to accept.
+        or None to accept. `max_input_tokens` caps the input this one loop may consume (cached or not),
+        so a loop that keeps failing a check stops early instead of resending a growing history.
         """
         submit = Tool(
             name=submit_name,
@@ -113,10 +121,19 @@ class LLM:
         specs = [t.spec() for t in tools] + [submit.spec()]
         messages: list[dict] = [{"role": "user", "content": user}]
         nudges = 0
+        spent_input = 0
 
         for _ in range(max_turns):
-            response = self.client.beta.messages.create(**self._common(), system=system, tools=specs, messages=messages)
+            if max_input_tokens is not None and spent_input >= max_input_tokens:
+                raise LLMError(f"no accepted {submit_name} within {max_input_tokens} input tokens")
+            # Automatic prompt caching: each turn resends the whole history, so cache its prefix.
+            response = self.client.beta.messages.create(
+                **self._common(), system=system, tools=specs, messages=messages,
+                cache_control={"type": "ephemeral"})
             self._track(response)
+            u = response.usage
+            spent_input += sum(getattr(u, k, 0) or 0 for k in
+                               ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             messages.append({"role": "assistant", "content": response.content})
 
             calls = [b for b in response.content if b.type == "tool_use"]
@@ -174,3 +191,20 @@ class LLM:
         if problem:
             return f"Submission rejected — revise and resubmit:\n{problem}", True
         return "accepted", False
+
+
+BACKENDS = ("api", "claude-code")
+
+
+def make_llm(backend: str = "api", model: str = DEFAULT_MODEL, effort: str = "high",
+             parse_effort: str | None = DEFAULT_PARSE_EFFORT):
+    """`api` calls the Messages API (needs ANTHROPIC_API_KEY); `claude-code` runs `claude -p` on a subscription.
+
+    `effort` applies to the fix loop, `parse_effort` to the one-shot intent and judge calls (None: same as effort)."""
+    if backend == "claude-code":
+        from .claude_code import ClaudeCodeLLM
+
+        return ClaudeCodeLLM(model=model, effort=effort, parse_effort=parse_effort)
+    if backend != "api":
+        raise ValueError(f"unknown backend {backend!r}; choose from {BACKENDS}")
+    return LLM(model=model, effort=effort, parse_effort=parse_effort)

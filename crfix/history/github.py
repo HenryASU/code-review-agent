@@ -45,6 +45,25 @@ class GitHubHarvester:
             params = None  # the next link already carries the query
         return out[:limit]
 
+    def merged_prs_before(self, cutoff: str, limit: int) -> list[dict]:
+        """Up to `limit` PRs merged before `cutoff` (ISO time), newest first, via the search API.
+
+        Used to build a review history for a past PR without leaking that PR's own resolution or anything
+        merged after it."""
+        q = f"repo:{self.repo} is:pr is:merged merged:<{cutoff[:19]}Z"
+        out: list[dict] = []
+        page = 1
+        while len(out) < limit:
+            resp = self.http.get("/search/issues", params={"q": q, "sort": "created", "order": "desc",
+                                                           "per_page": min(100, limit), "page": page})
+            resp.raise_for_status()
+            items = resp.json().get("items", [])
+            out.extend(items)
+            if len(items) < min(100, limit):
+                break
+            page += 1
+        return out[:limit]
+
     def merged_prs(self, limit: int) -> list[dict]:
         prs = self._get_all(f"/repos/{self.repo}/pulls", {"state": "closed", "sort": "updated", "direction": "desc"}, limit * 2)
         return [p for p in prs if p.get("merged_at")][:limit]
@@ -90,13 +109,21 @@ class GitHubHarvester:
                     return f["patch"][:MAX_PATCH_CHARS]
         return None
 
-    def harvest(self, limit: int = 50, progress=None) -> list[Precedent]:
+    def harvest(self, limit: int = 50, progress=None, merged_before: str | None = None) -> list[Precedent]:
+        """Review threads from up to `limit` merged PRs that have any; with `merged_before`, only PRs merged
+        before that time. Many PRs have no inline review, so up to 4x `limit` candidates are looked at."""
         out: list[Precedent] = []
-        for pr in self.merged_prs(limit):
+        candidates = (self.merged_prs_before(merged_before, limit * 4) if merged_before
+                      else self.merged_prs(limit))
+        with_threads = 0
+        for pr in candidates:
             got = self.harvest_pr(pr["number"])
             out.extend(got)
+            with_threads += bool(got)
             if progress:
                 progress(pr["number"], len(got))
+            if with_threads >= limit:
+                break
         return out
 
 

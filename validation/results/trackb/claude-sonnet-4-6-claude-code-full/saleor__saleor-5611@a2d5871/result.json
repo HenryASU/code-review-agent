@@ -1,0 +1,406 @@
+{
+  "instance_id": "saleor__saleor-5611@a2d5871",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 113
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "saleor/warehouse/migrations/0001_initial.py",
+      "line": 26,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 6481,
+        "output_tokens": 628,
+        "cache_creation_input_tokens": 37732,
+        "cache_read_input_tokens": 298824
+      },
+      "seconds": 427.5
+    },
+    {
+      "finding_index": 3,
+      "file": "saleor/warehouse/migrations/0003_warehouse_slug.py",
+      "line": 66,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:reverse_unique_slug_for_warehouses",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:migrations.RunPython.noop",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `reverse_unique_slug_for_warehouses` (as required) which nulls out the slug field for all warehouses via `Warehouse.objects.update(slug=None)`, and replaces `migrations.RunPython.noop` with this new function (as required). This directly addresses the root cause: slugs left in the database after reversal. The change is minimal and does not touch the forward migration logic, AlterField/AddField operations, the uniqueness constraint, or the generate_unique_slug signature."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the `migrations.RunPython.noop` reverse with a real reverse function that sets the slug field to NULL for all warehouses.",
+        "explicit_targets": [
+          "migrations.RunPython.noop"
+        ],
+        "must_introduce": [
+          "reverse_unique_slug_for_warehouses"
+        ],
+        "must_remove": [
+          "migrations.RunPython.noop"
+        ],
+        "reported_symptom": "Reversing the migration leaves populated slug values in the database, which can cause unique constraint conflicts if the migration is re-applied.",
+        "out_of_scope": [
+          "changing the forward migration logic",
+          "modifying AlterField or AddField operations",
+          "altering the slug uniqueness constraint",
+          "changing generate_unique_slug signature"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/warehouse/migrations/0003_warehouse_slug.py\n+++ b/saleor/warehouse/migrations/0003_warehouse_slug.py\n@@ -38,6 +38,11 @@\n         slug_values.append(slug)\n \n \n+def reverse_unique_slug_for_warehouses(apps, schema_editor):\n+    Warehouse = apps.get_model(\"warehouse\", \"Warehouse\")\n+    Warehouse.objects.update(slug=None)\n+\n+\n def generate_unique_slug(instance, slug_values, default_slug_value):\n     slug = slugify(instance.name) if instance.name else default_slug_value\n     unique_slug = slug\n@@ -64,7 +69,7 @@\n             preserve_default=False,\n         ),\n         migrations.RunPython(\n-            create_unique_slug_for_warehouses, migrations.RunPython.noop\n+            create_unique_slug_for_warehouses, reverse_unique_slug_for_warehouses\n         ),\n         migrations.AlterField(\n             model_name=\"warehouse\",\n",
+      "written": [
+        "saleor/warehouse/migrations/0003_warehouse_slug.py"
+      ],
+      "tokens": {
+        "input_tokens": 7366,
+        "output_tokens": 639,
+        "cache_creation_input_tokens": 7179,
+        "cache_read_input_tokens": 9299
+      },
+      "seconds": 32.2
+    },
+    {
+      "finding_index": 2,
+      "file": "saleor/warehouse/migrations/0003_warehouse_slug.py",
+      "line": 44,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly fixes the off-by-one in `generate_unique_slug`. The original loop did `extension += 1; unique_slug = f\"{slug}-{extension}\"`, meaning the counter went 1\u21922 before the first string was built, skipping '-1'. The fix restructures the loop to: (1) early-return if the base slug is not taken, (2) start `extension = 1`, (3) build `unique_slug = f\"{slug}-{extension}\"` first, (4) return if not taken, (5) only then increment. This produces the correct sequence 'warehouse', 'warehouse-1', 'warehouse-2', \u2026 The author correctly identifies that merely lowering the initial value to 0 would be a shallow fix masking the structural defect, so the restructuring is the right approach. The changes are limited entirely to the `generate_unique_slug` function body with no alterations to slug_values logic, default_slug_value handling, function naming, or anything else flagged as out-of-scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the off-by-one in `generate_unique_slug` so the slug sequence starts at '-1' instead of skipping to '-2'.",
+        "explicit_targets": [
+          "generate_unique_slug",
+          "extension"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The loop initializes `extension = 1` then immediately increments to 2 before first use, so the sequence produced is 'warehouse', 'warehouse-2', 'warehouse-3', \u2026 \u2014 skipping 'warehouse-1'.",
+        "out_of_scope": [
+          "changing the default_slug_value or how it is passed",
+          "modifying the slug_values query logic",
+          "renaming generate_unique_slug",
+          "changing how the while loop condition is evaluated",
+          "altering the empty-name handling added in this PR"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/warehouse/migrations/0003_warehouse_slug.py\n+++ b/saleor/warehouse/migrations/0003_warehouse_slug.py\n@@ -45,14 +45,14 @@\n \n def generate_unique_slug(instance, slug_values, default_slug_value):\n     slug = slugify(instance.name) if instance.name else default_slug_value\n-    unique_slug = slug\n+    if slug not in slug_values:\n+        return slug\n     extension = 1\n-\n-    while unique_slug in slug_values:\n+    while True:\n+        unique_slug = f\"{slug}-{extension}\"\n+        if unique_slug not in slug_values:\n+            return unique_slug\n         extension += 1\n-        unique_slug = f\"{slug}-{extension}\"\n-\n-    return unique_slug\n \n \n class Migration(migrations.Migration):\n",
+      "written": [
+        "saleor/warehouse/migrations/0003_warehouse_slug.py"
+      ],
+      "tokens": {
+        "input_tokens": 6764,
+        "output_tokens": 1176,
+        "cache_creation_input_tokens": 18883,
+        "cache_read_input_tokens": 124190
+      },
+      "seconds": 231.8
+    },
+    {
+      "finding_index": 1,
+      "file": "saleor/warehouse/migrations/0003_warehouse_slug.py",
+      "line": 28,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:elif previous_char is None",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer explicitly requested removing the `elif previous_char is None:` branch and replacing it with logic that reloads `slug_values` from the DB for the 'warehouse' prefix for every empty-named warehouse, regardless of when it appears in the ordering.\n\nThe diff does exactly this: it replaces `elif previous_char is None:` with `elif previous_char != default_slug_value:` and updates the assignment from `previous_char = \"\"` to `previous_char = default_slug_value`. This mirrors the named-warehouse guard pattern (`if first_char != previous_char`) and ensures the DB load fires on every transition into the empty-name \"prefix\", not just when `previous_char` happens to still be `None` (i.e., before any named warehouse was processed).\n\nThe root cause \u2014 that `previous_char is None` evaluates to `True` at most once per migration run, leaving `slug_values` stale for all subsequent empty-named warehouses \u2014 is eliminated: `previous_char != default_slug_value` correctly triggers a reload on each fresh encounter with the empty-name case.\n\nThe diff is minimal, touching only the two lines that required changing with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the elif branch so that slug_values is refreshed from the DB for the 'warehouse' prefix for every empty-named warehouse encountered, not only when previous_char is still None (i.e. before any named warehouse has been processed).",
+        "explicit_targets": [
+          "previous_char",
+          "slug_values",
+          "default_slug_value",
+          "elif previous_char is None"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "elif previous_char is None"
+        ],
+        "reported_symptom": "When empty-named warehouses appear after named ones in the ordering, previous_char is no longer None, so the elif branch never fires, slug_values is never loaded from the DB for the 'warehouse' prefix, and a partially-failed-and-restarted migration that already assigned some 'warehouse-*' slugs risks a unique constraint violation.",
+        "out_of_scope": [
+          "changing the ordering of the queryset",
+          "refactoring generate_unique_slug",
+          "handling other default slug prefixes",
+          "adding a database-level unique constraint check",
+          "changing how named warehouses load slug_values"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/warehouse/migrations/0003_warehouse_slug.py\n+++ b/saleor/warehouse/migrations/0003_warehouse_slug.py\n@@ -24,8 +24,8 @@\n                         \"slug\", flat=True\n                     )\n                 )\n-        elif previous_char is None:\n-            previous_char = \"\"\n+        elif previous_char != default_slug_value:\n+            previous_char = default_slug_value\n             slug_values = list(\n                 Warehouse.objects.filter(\n                     slug__istartswith=default_slug_value\n",
+      "written": [
+        "saleor/warehouse/migrations/0003_warehouse_slug.py"
+      ],
+      "tokens": {
+        "input_tokens": 6395,
+        "output_tokens": 1501,
+        "cache_creation_input_tokens": 5794,
+        "cache_read_input_tokens": 6835
+      },
+      "seconds": 69.6
+    },
+    {
+      "finding_index": 4,
+      "file": "saleor/warehouse/migrations/0007_auto_20200406_0341.py",
+      "line": 13,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:filter",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:first",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:product_variant.stocks.get",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: replaces `product_variant.stocks.get(warehouse=warehouse)` with `product_variant.stocks.filter(warehouse=warehouse).first()` and adds a `if not stock: return` None-check to safely skip order lines where no stock record exists for the matched warehouse. This removes the root cause (use of `.get()` which raises `Stock.DoesNotExist`) rather than masking it with a try/except. No other logic is touched \u2014 the shipping-zone guard on lines 24\u201326, the `Allocation.objects.create` call, and the loop structure are all left unchanged, keeping the diff within the requested scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the `.get()` call in `create_allocation` with `.filter().first()` and add a None-check to skip order lines where no matching stock record exists in the warehouse.",
+        "explicit_targets": [
+          "create_allocation",
+          "product_variant.stocks.get"
+        ],
+        "must_introduce": [
+          "filter",
+          "first"
+        ],
+        "must_remove": [
+          "product_variant.stocks.get"
+        ],
+        "reported_symptom": "Order lines that reference variants with no stock record for the matched warehouse raise an unhandled `Stock.DoesNotExist` exception that aborts the migration.",
+        "out_of_scope": [
+          "changing the guard on lines 24\u201326 for missing shipping zones",
+          "adding a try/except around the .get() call",
+          "modifying Allocation.objects.create",
+          "refactoring create_allocations loop logic beyond the None-check"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/warehouse/migrations/0007_auto_20200406_0341.py\n+++ b/saleor/warehouse/migrations/0007_auto_20200406_0341.py\n@@ -7,7 +7,9 @@\n def create_allocation(\n     product_variant, warehouse, order_line, quantity_allocated, Allocation\n ):\n-    stock = product_variant.stocks.get(warehouse=warehouse)\n+    stock = product_variant.stocks.filter(warehouse=warehouse).first()\n+    if not stock:\n+        return\n     Allocation.objects.create(\n         order_line=order_line, stock=stock, quantity_allocated=quantity_allocated\n     )\n",
+      "written": [
+        "saleor/warehouse/migrations/0007_auto_20200406_0341.py"
+      ],
+      "tokens": {
+        "input_tokens": 8898,
+        "output_tokens": 708,
+        "cache_creation_input_tokens": 7788,
+        "cache_read_input_tokens": 10133
+      },
+      "seconds": 36.2
+    }
+  ],
+  "usage": {
+    "input_tokens": 35904,
+    "output_tokens": 4652,
+    "cache_creation_input_tokens": 77376,
+    "cache_read_input_tokens": 449281
+  },
+  "diff": "diff --git a/saleor/warehouse/migrations/0003_warehouse_slug.py b/saleor/warehouse/migrations/0003_warehouse_slug.py\nindex ad9a63c836..7fa1051b9f 100644\n--- a/saleor/warehouse/migrations/0003_warehouse_slug.py\n+++ b/saleor/warehouse/migrations/0003_warehouse_slug.py\n@@ -24,8 +24,8 @@ def create_unique_slug_for_warehouses(apps, schema_editor):\n                         \"slug\", flat=True\n                     )\n                 )\n-        elif previous_char is None:\n-            previous_char = \"\"\n+        elif previous_char != default_slug_value:\n+            previous_char = default_slug_value\n             slug_values = list(\n                 Warehouse.objects.filter(\n                     slug__istartswith=default_slug_value\n@@ -38,16 +38,21 @@ def create_unique_slug_for_warehouses(apps, schema_editor):\n         slug_values.append(slug)\n \n \n+def reverse_unique_slug_for_warehouses(apps, schema_editor):\n+    Warehouse = apps.get_model(\"warehouse\", \"Warehouse\")\n+    Warehouse.objects.update(slug=None)\n+\n+\n def generate_unique_slug(instance, slug_values, default_slug_value):\n     slug = slugify(instance.name) if instance.name else default_slug_value\n-    unique_slug = slug\n+    if slug not in slug_values:\n+        return slug\n     extension = 1\n-\n-    while unique_slug in slug_values:\n-        extension += 1\n+    while True:\n         unique_slug = f\"{slug}-{extension}\"\n-\n-    return unique_slug\n+        if unique_slug not in slug_values:\n+            return unique_slug\n+        extension += 1\n \n \n class Migration(migrations.Migration):\n@@ -64,7 +69,7 @@ class Migration(migrations.Migration):\n             preserve_default=False,\n         ),\n         migrations.RunPython(\n-            create_unique_slug_for_warehouses, migrations.RunPython.noop\n+            create_unique_slug_for_warehouses, reverse_unique_slug_for_warehouses\n         ),\n         migrations.AlterField(\n             model_name=\"warehouse\",\ndiff --git a/saleor/warehouse/migrations/0007_auto_20200406_0341.py b/saleor/warehouse/migrations/0007_auto_20200406_0341.py\nindex e414e51318..3aceaff2b6 100644\n--- a/saleor/warehouse/migrations/0007_auto_20200406_0341.py\n+++ b/saleor/warehouse/migrations/0007_auto_20200406_0341.py\n@@ -7,7 +7,9 @@ from django.db import migrations, models\n def create_allocation(\n     product_variant, warehouse, order_line, quantity_allocated, Allocation\n ):\n-    stock = product_variant.stocks.get(warehouse=warehouse)\n+    stock = product_variant.stocks.filter(warehouse=warehouse).first()\n+    if not stock:\n+        return\n     Allocation.objects.create(\n         order_line=order_line, stock=stock, quantity_allocated=quantity_allocated\n     )\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "onstant_and_not_function_arg _____\ntest_review_comment_0.py:10: in test_default_slug_value_is_module_level_constant_and_not_function_arg\n    assert (\nE   AssertionError: Expected module-level constant DEFAULT_SLUG_VALUE to be defined.\nE   assert 'DEFAULT_SLUG_VALUE' in '# Generated by Django 2.2.9 on 2020-01-29 06:52\\n\\nfrom django.db import migrations, models\\nfrom django.db.models.functions import Lower\\nfrom django.utils.text import slugify\\n\\n\\ndef create_unique_slug_for_warehouses(apps, schema_editor):\\n    Warehouse = apps.get_model(\"warehouse\", \"Warehouse\")\\n\\n    default_slug_value = \"warehouse\"\\n    warehouses = (\\n        Warehouse.objects.filter(slug__isnull=True).order_by(Lower(\"name\")).iterator()\\n    )\\n    previous_char = None\\n    slug_values = []\\n    for warehouse in warehouses:\\n        if warehouse.name:\\n            first_char = warehouse.name[0].lower()\\n            if first_char != previous_char:\\n                previous_char = first_char\\n                slug_values = list(\\n                    Warehouse.objects.filter(slug__istartswith=first_char).values_list(\\n                        \"slug\", flat=True\\n                    )\\n                )\\n        elif previous_char != default_slug_value:\\n            previous_char = default_slug_value\\n            slug_values = list(\\n                Warehouse.objects.filter(\\n                    slug__istartswith=default_slug_value\\n                ).values_list(\"slug\", flat=Tru...ug_for_warehouses(apps, schema_editor):\\n    Warehouse = apps.get_model(\"warehouse\", \"Warehouse\")\\n    Warehouse.objects.update(slug=None)\\n\\n\\ndef generate_unique_slug(instance, slug_values, default_slug_value):\\n    slug = slugify(instance.name) if instance.name else default_slug_value\\n    if slug not in slug_values:\\n        return slug\\n    extension = 1\\n    while True:\\n        unique_slug = f\"{slug}-{extension}\"\\n        if unique_slug not in slug_values:\\n            return unique_slug\\n        extension += 1\\n\\n\\nclass Migration(migrations.Migration):\\n\\n    dependencies = [\\n        (\"warehouse\", \"0002_auto_20200123_0036\"),\\n    ]\\n\\n    operations = [\\n        migrations.AddField(\\n            model_name=\"warehouse\",\\n            name=\"slug\",\\n            field=models.SlugField(null=True, max_length=255, unique=True),\\n            preserve_default=False,\\n        ),\\n        migrations.RunPython(\\n            create_unique_slug_for_warehouses, reverse_unique_slug_for_warehouses\\n        ),\\n        migrations.AlterField(\\n            model_name=\"warehouse\",\\n            name=\"slug\",\\n            field=models.SlugField(max_length=255, unique=True),\\n        ),\\n    ]\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_default_slug_value_is_module_level_constant_and_not_function_arg\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 926.5,
+  "log": [
+    "10:20:42 history: 113 threads from PRs merged before 2020-05-08",
+    "10:20:49 repo map [jedi]: 7 symbols, 1 defs, 12 refs",
+    "10:20:49 precedents: [(5487, 37.44), (5513, 27.345), (5533, 22.103), (5530, 21.348)]",
+    "10:20:59 intent: fix_bug \u2014 Revert the retroactive edit to 0001_initial.py that adds `name=\"Default warehouse\"` and instead introduce a new forward-only data migration to backfill the empty warehouse name on existing databases.",
+    "10:21:04   tool read_file: {\"path\": \"saleor/warehouse/migrations/0001_initial.py\", \"start_line\": 1, \"end_line\": 50}",
+    "10:21:05   tool search_code: {\"pattern\": \"saleor/warehouse/migrations/00\"}",
+    "10:21:06   tool search_code: {\"pattern\": \"warehouse/migrations/\"}",
+    "10:21:07   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 1, \"end_line\": 60}",
+    "10:21:09   tool read_file: {\"path\": \"saleor/warehouse/migrations/0007_auto_20200406_0341.py\", \"start_line\": 1, \"end_line\": 60}",
+    "10:21:33   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: 0008_set_warehouse_name.py: file not found",
+    "10:21:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:forward-only data migration: reviewer asked for `forward-only data migration` but the fix does not add it",
+    "10:22:08   tool search_code: {\"pattern\": \"0008\"}",
+    "10:22:46   tool read_file: {\"path\": \"saleor/warehouse/migrations/0007_auto_20200406_0341.py\", \"start_line\": 39, \"end_line\": 100}",
+    "10:22:56   tool search_code: {\"pattern\": \"warehouse.*migrations.*0008\\\\|warehouse.*0008\"}",
+    "10:22:56   tool search_code: {\"pattern\": \"from django.db import migrations.*warehouse\"}",
+    "10:23:15   tool read_file: {\"path\": \"saleor/warehouse/migrations/0007_auto_20200406_0341.py\", \"start_line\": 1, \"end_line\": 45}",
+    "10:23:34   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:forward-only data migration: reviewer asked for `forward-only data migration` but the fix does not add it\n- removes:name=\"Default warehouse\": reviewer asked to remove/replace `name=\"Default warehouse\"` but the fix keeps it",
+    "10:24:10   tool search_review_history: {\"query\": \"add new data migration backfill empty field RunPython noop\"}",
+    "10:24:10   tool search_code: {\"pattern\": \"RunPython.noop\"}",
+    "10:26:16   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:forward-only data migration: reviewer asked for `forward-only data migration` but the fix does not add it",
+    "10:26:49   tool search_code: {\"pattern\": \"warehouse.*0008\\\\|0008.*warehouse\"}",
+    "10:26:50   tool find_definition: {\"symbol\": \"saleor.warehouse.migrations\"}",
+    "10:26:51   tool read_file: {\"path\": \"saleor/warehouse/migrations/__init__.py\", \"start_line\": 1, \"end_line\": 5}",
+    "10:27:25   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:forward-only data migration: reviewer asked for `forward-only data migration` but the fix does not add it",
+    "10:27:53 repo map [jedi]: 27 symbols, 9 defs, 6 refs",
+    "10:27:53 precedents: [(5590, 80.992), (5522, 41.798), (5528, 32.044), (5487, 26.726)]",
+    "10:28:00 intent: fix_bug \u2014 Replace the `migrations.RunPython.noop` reverse with a real reverse function that sets the slug field to NULL for all warehouses.",
+    "10:28:03   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 1, \"end_line\": 80}",
+    "10:28:16   tool submit: accepted",
+    "10:28:21 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "10:28:21 precedents: [(5590, 55.96), (5489, 16.248)]",
+    "10:28:30 intent: fix_bug \u2014 Fix the off-by-one in `generate_unique_slug` so the slug sequence starts at '-1' instead of skipping to '-2'.",
+    "10:28:33   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 46, \"end_line\": 55}",
+    "10:28:42   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:28:56   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:29:24   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 46, \"end_line\": 55}",
+    "10:29:34   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:29:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:30:15   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:30:31   tool search_review_history: {\"query\": \"off-by-one extension slug sequence skipping\"}",
+    "10:30:57   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:31:32   tool submit: Submission rejected \u2014 revise and resubmit:\n- not_just_a_limit_bump: the fix only changes numeric constants \u2014 this treats the symptom, not the requested change",
+    "10:31:43   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 1, \"end_line\": 15}",
+    "10:32:02   tool submit: accepted",
+    "10:32:14 repo map [jedi]: 1 symbols, 0 defs, 4 refs",
+    "10:32:14 precedents: [(5590, 118.178)]",
+    "10:32:27 intent: fix_bug \u2014 Fix the elif branch so that slug_values is refreshed from the DB for the 'warehouse' prefix for every empty-named warehouse encountered, not only when previous_char is still None (i.e. before any named warehouse has been processed).",
+    "10:32:49   tool read_file: {\"path\": \"saleor/warehouse/migrations/0003_warehouse_slug.py\", \"start_line\": 1, \"end_line\": 55}",
+    "10:33:09   tool submit: accepted",
+    "10:33:30 repo map [jedi]: 9 symbols, 3 defs, 12 refs",
+    "10:33:30 precedents: [(5551, 52.376), (5590, 36.258), (5525, 34.418), (5530, 30.218)]",
+    "10:33:39 intent: fix_bug \u2014 Replace the `.get()` call in `create_allocation` with `.filter().first()` and add a None-check to skip order lines where no matching stock record exists in the warehouse.",
+    "10:33:42   tool read_file: {\"path\": \"saleor/warehouse/migrations/0007_auto_20200406_0341.py\", \"start_line\": 1, \"end_line\": 50}",
+    "10:33:52   tool submit: accepted"
+  ]
+}

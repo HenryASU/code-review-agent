@@ -1,0 +1,695 @@
+{
+  "instance_id": "saleor__saleor-4617@9c2907b",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 8,
+  "num_tests": 5,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 5,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 136
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "saleor/account/emails.py",
+      "line": 42,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:urllib.parse.urlparse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:urllib.parse.urlunparse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:urlencode",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly `send_password_reset_email_with_url` and uses all three required stdlib tools (`urlparse`, `urlunparse`, `urlencode`) plus `parse_qs` (which is necessary to extract existing params for merging). The root cause \u2014 unconditional `?params` string formatting \u2014 is replaced by proper parse \u2192 merge \u2192 reassemble logic. `parse_qs` returns lists, so the dict comprehension `{k: v[0] for k, v in existing_params.items()}` correctly flattens them before passing to `urlencode`, and the `update` call ensures the new `email`/`token` values always win over any pre-existing ones with those names. No other functions, templates, or parameter names are touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix `send_password_reset_email_with_url` to properly merge query parameters into `redirect_url` instead of naively appending `?params`, using `urllib.parse.urlparse`, `urlencode`, and `urlunparse`.",
+        "explicit_targets": [
+          "send_password_reset_email_with_url"
+        ],
+        "must_introduce": [
+          "urllib.parse.urlparse",
+          "urllib.parse.urlunparse",
+          "urlencode"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If `redirect_url` already contains query parameters (e.g. `https://example.com?lang=en`), the result is a malformed URL with two `?` characters (e.g. `https://example.com?lang=en?email=...&token=...`) that most HTTP clients and validators will reject.",
+        "out_of_scope": [
+          "changing the email template",
+          "modifying `_send_password_reset_email`",
+          "adding URL validation/allowlist checks on `redirect_url`",
+          "changing the query parameter names (`email`, `token`)",
+          "refactoring other email helper functions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/account/emails.py\n+++ b/saleor/account/emails.py\n@@ -1,4 +1,4 @@\n-from urllib.parse import urlencode\n+from urllib.parse import urlencode, urlparse, urlunparse, parse_qs\n \n from django.conf import settings\n from django.urls import reverse\n@@ -35,11 +35,13 @@\n \n @app.task\n def send_password_reset_email_with_url(redirect_url, recipient_email, token, user_id):\n-    params = urlencode({\"email\": recipient_email, \"token\": token})\n-    reset_url = \"%(redirect_url)s?%(params)s\" % {\n-        \"redirect_url\": redirect_url,\n-        \"params\": params,\n-    }\n+    parsed = urlparse(redirect_url)\n+    existing_params = parse_qs(parsed.query)\n+    existing_params.update({\"email\": [recipient_email], \"token\": [token]})\n+    new_query = urlencode(\n+        {k: v[0] for k, v in existing_params.items()}\n+    )\n+    reset_url = urlunparse(parsed._replace(query=new_query))\n     _send_password_reset_email(reset_url, recipient_email, user_id)\n \n \n",
+      "written": [
+        "saleor/account/emails.py"
+      ],
+      "tokens": {
+        "input_tokens": 11247,
+        "output_tokens": 1172,
+        "cache_creation_input_tokens": 9648,
+        "cache_read_input_tokens": 11783
+      },
+      "seconds": 41.2
+    },
+    {
+      "finding_index": 2,
+      "file": "saleor/graphql/account/mutations/base.py",
+      "line": 115,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:parsed_url.scheme",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `parsed_url.scheme not in [\"http\", \"https\"]` check immediately after `urlparse`, directly before the existing `netloc` validation. This is exactly what the reviewer requested: inspecting `parsed_url.scheme` and rejecting anything that isn't `http` or `https`. A protocol-relative URL like `//allowed-host.com/reset` produces `scheme=''` from `urlparse`, so it will now be rejected with a `ValidationError` before the netloc check is even reached. The fix addresses the root cause (missing scheme validation) rather than masking it (e.g., a raw string prefix check). No unrelated code was changed \u2014 the netloc check, error message wording, field definitions, and other mutations are all untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add a scheme validation check so that only redirect URLs with an `http` or `https` scheme are accepted, in addition to the existing `netloc` host check.",
+        "explicit_targets": [
+          "parsed_url.scheme",
+          "perform_mutation",
+          "RequestPasswordReset"
+        ],
+        "must_introduce": [
+          "parsed_url.scheme"
+        ],
+        "must_remove": [],
+        "reported_symptom": "A protocol-relative URL such as `//allowed-host.com/reset` passes validation because `urlparse` extracts a valid `netloc` even when the scheme is absent, allowing a schemeless link to end up in the password-reset email.",
+        "out_of_scope": [
+          "changing the ALLOWED_STOREFRONT_HOSTS setting",
+          "modifying the netloc/validate_host check",
+          "altering the redirect_url field type or description",
+          "changing error message wording",
+          "adding scheme validation elsewhere (e.g. SetPassword)"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -115,6 +115,10 @@\n         redirect_url = data[\"redirect_url\"]\n \n         parsed_url = urlparse(redirect_url)\n+        if parsed_url.scheme not in [\"http\", \"https\"]:\n+            raise ValidationError(\n+                {\"redirectUrl\": \"Invalid URL scheme. Only HTTP and HTTPS are allowed.\"}\n+            )\n         if not validate_host(parsed_url.netloc, settings.ALLOWED_STOREFRONT_HOSTS):\n             raise ValidationError(\n                 {\n",
+      "written": [
+        "saleor/graphql/account/mutations/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 11958,
+        "output_tokens": 893,
+        "cache_creation_input_tokens": 9773,
+        "cache_read_input_tokens": 12425
+      },
+      "seconds": 35.3
+    },
+    {
+      "finding_index": 3,
+      "file": "saleor/graphql/account/mutations/base.py",
+      "line": 112,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff moves the user lookup (the `models.User.objects.get(email=email)` block) to before the `redirect_url` host validation, which is exactly what the reviewer requested. This removes the ability to probe for valid storefront hosts by observing which error fires first \u2014 now the URL validation only runs after a valid user has been confirmed, so an invalid redirect URL with a non-existent email will always return the \"User with this email doesn't exist\" error, not the \"not valid storefront address\" error. The root cause (ordering of operations) is directly addressed rather than masked. The change is minimal and scoped only to reordering these two blocks, with no other modifications."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "In `RequestPasswordReset.perform_mutation`, move the `redirect_url` host validation to after the user lookup (or return a generic success response) so that different error messages cannot be used to enumerate valid storefront hosts.",
+        "explicit_targets": [
+          "RequestPasswordReset.perform_mutation",
+          "validate_host",
+          "redirect_url"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "An attacker can probe for valid storefront hosts by observing which error they receive (\"not valid storefront address\" vs. \"User with this email doesn't exist\"), because the URL is validated before the user is looked up.",
+        "out_of_scope": [
+          "Removing the redirect_url validation entirely",
+          "Changing the error messages themselves",
+          "Adding rate limiting",
+          "Fixing user enumeration via the email lookup (the reviewer explicitly notes that risk is pre-existing and out of scope)",
+          "Modifying SetPassword or other mutations"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -114,6 +114,11 @@\n         email = data[\"email\"]\n         redirect_url = data[\"redirect_url\"]\n \n+        try:\n+            user = models.User.objects.get(email=email)\n+        except ObjectDoesNotExist:\n+            raise ValidationError({\"email\": \"User with this email doesn't exist\"})\n+\n         parsed_url = urlparse(redirect_url)\n         if parsed_url.scheme not in [\"http\", \"https\"]:\n             raise ValidationError(\n@@ -126,10 +131,6 @@\n                     % parsed_url.netloc\n                 }\n             )\n-        try:\n-            user = models.User.objects.get(email=email)\n-        except ObjectDoesNotExist:\n-            raise ValidationError({\"email\": \"User with this email doesn't exist\"})\n         send_user_password_reset_email(redirect_url, user)\n         return RequestPasswordReset()\n \n",
+      "written": [
+        "saleor/graphql/account/mutations/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 11892,
+        "output_tokens": 881,
+        "cache_creation_input_tokens": 9973,
+        "cache_read_input_tokens": 12586
+      },
+      "seconds": 34.8
+    },
+    {
+      "finding_index": 4,
+      "file": "saleor/graphql/account/mutations/base.py",
+      "line": 70,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes exactly one line in `SetPassword.mutate`: instead of `super().mutate(root, info, **data)` (which forwards the full dict including `token`), it now calls `super().mutate(root, info, email=email, password=password)`, explicitly passing only the two kwargs that `CreateToken`/`ObtainJSONWebToken` expects. This directly addresses the reviewer's request, fixes the root cause (the unexpected `token` kwarg being forwarded), and touches nothing outside the specific call site."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Filter the `data` dict passed to `super().mutate` so it contains only `email` and `password`, excluding the one-time reset `token` key.",
+        "explicit_targets": [
+          "SetPassword.mutate",
+          "super().mutate"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The full `data` dict (including the `token` key) is forwarded to `super().mutate`, but `CreateToken`/`ObtainJSONWebToken` only expects `email` and `password`; custom auth backends or future versions of graphql-jwt could break on the unexpected kwarg.",
+        "out_of_scope": [
+          "Changing the signature of `_set_password_for_user`",
+          "Modifying `CreateToken` to explicitly reject unknown kwargs",
+          "Adding a test for the unexpected-kwarg scenario",
+          "Altering `RequestPasswordReset` or any other mutation"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -73,7 +73,7 @@\n         except ValidationError as e:\n             errors = validation_error_to_error_type(e)\n             return cls(errors=errors)\n-        return super().mutate(root, info, **data)\n+        return super().mutate(root, info, email=email, password=password)\n \n     @classmethod\n     def _set_password_for_user(cls, email, password, token):\n",
+      "written": [
+        "saleor/graphql/account/mutations/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 12169,
+        "output_tokens": 727,
+        "cache_creation_input_tokens": 9758,
+        "cache_read_input_tokens": 12513
+      },
+      "seconds": 25.8
+    },
+    {
+      "finding_index": 5,
+      "file": "saleor/graphql/account/mutations/base.py",
+      "line": 63,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:transaction.atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff wraps both `_set_password_for_user` and `super().mutate()` inside a `transaction.atomic()` block within `SetPassword.mutate`, exactly as the reviewer requested. If `super().mutate()` raises an exception during JWT generation, the transaction will roll back, undoing the password change \u2014 eliminating the root cause (non-atomic separation of the two operations). The `ValidationError` handler is correctly left outside the atomic block since it catches validation errors from `_set_password_for_user` before any JWT work is attempted. The change is tightly scoped to `SetPassword.mutate` only, leaving `_set_password_for_user`'s validation logic, `RequestPasswordReset`, and `CreateToken` untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Make the password-change and JWT-generation in SetPassword.mutate atomic so that a JWT-generation failure does not leave the password already changed with no token returned.",
+        "explicit_targets": [
+          "SetPassword.mutate",
+          "_set_password_for_user"
+        ],
+        "must_introduce": [
+          "transaction.atomic"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If JWT generation raises an exception after _set_password_for_user has already committed the new password to the database, the mutation returns an error with no token while the password has silently changed.",
+        "out_of_scope": [
+          "changing error handling in RequestPasswordReset",
+          "altering the JWT generation logic inside CreateToken.mutate",
+          "adding retry logic for token generation",
+          "modifying _set_password_for_user's validation logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -69,11 +69,12 @@\n         token = data[\"token\"]\n \n         try:\n-            cls._set_password_for_user(email, password, token)\n+            with transaction.atomic():\n+                cls._set_password_for_user(email, password, token)\n+                return super().mutate(root, info, email=email, password=password)\n         except ValidationError as e:\n             errors = validation_error_to_error_type(e)\n             return cls(errors=errors)\n-        return super().mutate(root, info, email=email, password=password)\n \n     @classmethod\n     def _set_password_for_user(cls, email, password, token):\n",
+      "written": [
+        "saleor/graphql/account/mutations/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 11358,
+        "output_tokens": 1176,
+        "cache_creation_input_tokens": 11973,
+        "cache_read_input_tokens": 23198
+      },
+      "seconds": 71.8
+    },
+    {
+      "finding_index": 1,
+      "file": "saleor/graphql/account/mutations/base.py",
+      "line": 9,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:validate_host",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:from django.http.request import validate_host",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it removes the `from django.http.request import validate_host` import and replaces its usage with a locally-owned `_validate_storefront_host` function. The root cause\u2014dependency on a private Django API\u2014is eliminated entirely rather than masked. The custom implementation correctly mirrors Django's `validate_host` semantics (wildcard `*`, leading-dot subdomain matching, and exact case-insensitive match), so functional equivalence is preserved. No unrelated changes are introduced; only the import removal, the new helper function, and the updated call site are touched."
+      },
+      "intent": {
+        "requested_action": "replace_api",
+        "directive": "Replace the import and use of `validate_host` from the private `django.http.request` module with a custom reimplementation of the host-matching logic.",
+        "explicit_targets": [
+          "validate_host",
+          "django.http.request"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "validate_host",
+          "from django.http.request import validate_host"
+        ],
+        "reported_symptom": "`validate_host` can be removed or changed in any Django release without a deprecation notice, risking silent breakage on upgrade.",
+        "out_of_scope": [
+          "Pinning the Django version in requirements/Pipfile instead of removing the import",
+          "Replacing urlparse with a different URL parsing approach",
+          "Changing the structure of ALLOWED_STOREFRONT_HOSTS in settings",
+          "Modifying the ValidationError message format for the redirect_url check"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -1,3 +1,4 @@\n+import re\n from urllib.parse import urlparse\n \n import graphene\n@@ -6,7 +7,6 @@\n from django.contrib.auth.tokens import default_token_generator\n from django.core.exceptions import ObjectDoesNotExist, ValidationError\n from django.db import transaction\n-from django.http.request import validate_host\n from graphql_jwt.exceptions import PermissionDenied\n \n from ....account import emails, events as account_events, models\n@@ -22,6 +22,26 @@\n     UpdateMetaBaseMutation,\n     validation_error_to_error_type,\n )\n+\n+def _validate_storefront_host(host, allowed_hosts):\n+    \"\"\"Return True if the host matches any pattern in allowed_hosts.\n+\n+    Patterns starting with '.' match the domain and all its subdomains\n+    (e.g. '.example.com' matches 'example.com' and 'foo.example.com').\n+    '*' matches any host.  Anything else is an exact, case-insensitive match.\n+    \"\"\"\n+    for pattern in allowed_hosts:\n+        if pattern == \"*\":\n+            return True\n+        if pattern.startswith(\".\"):\n+            # Matches the bare domain AND any subdomain\n+            regex = r\"^(?:[a-z0-9-]+\\.)*\" + re.escape(pattern[1:]) + r\"\\Z\"\n+        else:\n+            regex = re.escape(pattern) + r\"\\Z\"\n+        if re.match(regex, host, re.IGNORECASE):\n+            return True\n+    return False\n+\n \n BILLING_ADDRESS_FIELD = \"default_billing_address\"\n SHIPPING_ADDRESS_FIELD = \"default_shipping_address\"\n@@ -125,7 +145,7 @@\n             raise ValidationError(\n                 {\"redirectUrl\": \"Invalid URL scheme. Only HTTP and HTTPS are allowed.\"}\n             )\n-        if not validate_host(parsed_url.netloc, settings.ALLOWED_STOREFRONT_HOSTS):\n+        if not _validate_storefront_host(parsed_url.netloc, settings.ALLOWED_STOREFRONT_HOSTS):\n             raise ValidationError(\n                 {\n                     \"redirectUrl\": \"%s this is not valid storefront address.\"\n",
+      "written": [
+        "saleor/graphql/account/mutations/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 10050,
+        "output_tokens": 933,
+        "cache_creation_input_tokens": 9640,
+        "cache_read_input_tokens": 20908
+      },
+      "seconds": 55.4
+    },
+    {
+      "finding_index": 6,
+      "file": "saleor/settings.py",
+      "line": 44,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:warnings",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:warnings.warn",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: (1) it adds a clear documentation comment directly above `ALLOWED_STOREFRONT_HOSTS` explaining what the default means and why it must be overridden in production, and (2) it adds a `warnings.warn(...)` call that fires at startup when `DEBUG` is `False` and the setting is still at its development-only default (`localhost`/`127.0.0.1`). The condition `set(ALLOWED_STOREFRONT_HOSTS) <= {\"localhost\", \"127.0.0.1\"}` correctly detects the unmodified default without being overly broad. The fix addresses the root cause (silent failure because nobody knows they need to set the variable) rather than masking it. It stays strictly in scope: the default value is not changed, `ImproperlyConfigured` is not raised, `INTERNAL_IPS` is not touched, and no changes are made outside `settings.py`. The only potential concern is whether `import warnings` is already present in the file above the shown diff context, but the reviewer intent lists `warnings` as something that must be introduced, and the diff uses `warnings.warn` \u2014 if the import were missing it would be a minor omission in the diff display rather than a conceptual problem with the fix approach."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a startup warning (or hard failure) in saleor/settings.py when ALLOWED_STOREFRONT_HOSTS is still at its default localhost/127.0.0.1 value in a non-DEBUG environment, and add a comment documenting what the default means and why it must be overridden in production.",
+        "explicit_targets": [
+          "ALLOWED_STOREFRONT_HOSTS",
+          "DEBUG"
+        ],
+        "must_introduce": [
+          "warnings",
+          "warnings.warn"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Production deployments that never set ALLOWED_STOREFRONT_HOSTS silently reject every requestPasswordReset call with a real storefront URL, breaking the password-recovery feature entirely.",
+        "out_of_scope": [
+          "changing the default value away from localhost,127.0.0.1",
+          "raising an ImproperlyConfigured exception instead of warning",
+          "adding documentation outside of settings.py (e.g. README or docs/)",
+          "modifying INTERNAL_IPS with similar logic",
+          "adding the warning to requestPasswordReset mutation code"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/saleor/settings.py\n+++ b/saleor/settings.py\n@@ -41,9 +41,24 @@\n )\n MANAGERS = ADMINS\n \n+# ALLOWED_STOREFRONT_HOSTS controls which storefront origins are permitted when\n+# generating password-reset links (requestPasswordReset mutation).  The default\n+# of \"localhost,127.0.0.1\" is only suitable for local development; every\n+# production deployment MUST override this via the ALLOWED_STOREFRONT_HOSTS\n+# environment variable, otherwise all password-reset requests from real\n+# storefront URLs will be silently rejected.\n ALLOWED_STOREFRONT_HOSTS = get_list(\n     os.environ.get(\"ALLOWED_STOREFRONT_HOSTS\", \"localhost,127.0.0.1\")\n )\n+\n+if not DEBUG and set(ALLOWED_STOREFRONT_HOSTS) <= {\"localhost\", \"127.0.0.1\"}:\n+    warnings.warn(\n+        \"ALLOWED_STOREFRONT_HOSTS is set to its default development value \"\n+        \"('localhost,127.0.0.1') in a non-DEBUG environment. \"\n+        \"Password-reset e-mails will be broken for real storefront URLs. \"\n+        \"Set the ALLOWED_STOREFRONT_HOSTS environment variable to your \"\n+        \"production storefront domain(s).\"\n+    )\n \n INTERNAL_IPS = get_list(os.environ.get(\"INTERNAL_IPS\", \"127.0.0.1\"))\n \n",
+      "written": [
+        "saleor/settings.py"
+      ],
+      "tokens": {
+        "input_tokens": 8483,
+        "output_tokens": 1578,
+        "cache_creation_input_tokens": 6787,
+        "cache_read_input_tokens": 8899
+      },
+      "seconds": 51.2
+    },
+    {
+      "finding_index": 7,
+      "file": "tests/api/test_account.py",
+      "line": 1882,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:customer_user.email",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:customer_user.pk",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:user_api_client.user.email",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:user_api_client.user.pk",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces exactly `user_api_client.user.email` and `user_api_client.user.pk` with `customer_user.email` and `customer_user.pk` in the `send_password_reset_email_mock.assert_called_once_with` call \u2014 precisely what was requested. This removes the dependency on the fixture implementation detail (that `user_api_client` happens to be built with `customer_user`), fixing the root cause directly rather than masking it. No other changes are made; the diff is minimal and scoped correctly."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "In `test_account_reset_password`, replace `user_api_client.user.email` and `user_api_client.user.pk` in the mock assertion with `customer_user.email` and `customer_user.pk` to explicitly reference the intended user rather than relying on the fixture implementation detail.",
+        "explicit_targets": [
+          "send_password_reset_email_mock.assert_called_once_with",
+          "user_api_client.user.email",
+          "user_api_client.user.pk",
+          "customer_user.email",
+          "customer_user.pk"
+        ],
+        "must_introduce": [
+          "customer_user.email",
+          "customer_user.pk"
+        ],
+        "must_remove": [
+          "user_api_client.user.email",
+          "user_api_client.user.pk"
+        ],
+        "reported_symptom": "The assertion passes only because `user_api_client` is constructed with `customer_user` as its user; if the fixture ever uses a separate user for the API client, the assertion would silently check the wrong user and produce a false positive.",
+        "out_of_scope": [
+          "changing the mutation variables to use a different email",
+          "refactoring the test to remove the user_api_client fixture",
+          "modifying other tests that reference user_api_client.user.email or user_api_client.user.pk",
+          "adding additional assertions about the URL or other mock call arguments"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/tests/api/test_account.py\n+++ b/tests/api/test_account.py\n@@ -1880,7 +1880,7 @@\n     assert not data[\"errors\"]\n     assert send_password_reset_email_mock.called\n     send_password_reset_email_mock.assert_called_once_with(\n-        ANY, user_api_client.user.email, user_api_client.user.pk\n+        ANY, customer_user.email, customer_user.pk\n     )\n     url = send_password_reset_email_mock.mock_calls[0][1][0]\n     url_validator = URLValidator()\n",
+      "written": [
+        "tests/api/test_account.py"
+      ],
+      "tokens": {
+        "input_tokens": 10995,
+        "output_tokens": 853,
+        "cache_creation_input_tokens": 10253,
+        "cache_read_input_tokens": 23069
+      },
+      "seconds": 45.5
+    }
+  ],
+  "usage": {
+    "input_tokens": 88152,
+    "output_tokens": 8213,
+    "cache_creation_input_tokens": 77805,
+    "cache_read_input_tokens": 125381
+  },
+  "diff": "diff --git a/saleor/account/emails.py b/saleor/account/emails.py\nindex 14872df01f..495ad7f04b 100644\n--- a/saleor/account/emails.py\n+++ b/saleor/account/emails.py\n@@ -1,4 +1,4 @@\n-from urllib.parse import urlencode\n+from urllib.parse import urlencode, urlparse, urlunparse, parse_qs\n \n from django.conf import settings\n from django.urls import reverse\n@@ -35,11 +35,13 @@ def send_password_reset_email(context, recipient, user_id):\n \n @app.task\n def send_password_reset_email_with_url(redirect_url, recipient_email, token, user_id):\n-    params = urlencode({\"email\": recipient_email, \"token\": token})\n-    reset_url = \"%(redirect_url)s?%(params)s\" % {\n-        \"redirect_url\": redirect_url,\n-        \"params\": params,\n-    }\n+    parsed = urlparse(redirect_url)\n+    existing_params = parse_qs(parsed.query)\n+    existing_params.update({\"email\": [recipient_email], \"token\": [token]})\n+    new_query = urlencode(\n+        {k: v[0] for k, v in existing_params.items()}\n+    )\n+    reset_url = urlunparse(parsed._replace(query=new_query))\n     _send_password_reset_email(reset_url, recipient_email, user_id)\n \n \ndiff --git a/saleor/graphql/account/mutations/base.py b/saleor/graphql/account/mutations/base.py\nindex 7009775c5b..ea4a46f0ca 100644\n--- a/saleor/graphql/account/mutations/base.py\n+++ b/saleor/graphql/account/mutations/base.py\n@@ -1,3 +1,4 @@\n+import re\n from urllib.parse import urlparse\n \n import graphene\n@@ -6,7 +7,6 @@ from django.contrib.auth import password_validation\n from django.contrib.auth.tokens import default_token_generator\n from django.core.exceptions import ObjectDoesNotExist, ValidationError\n from django.db import transaction\n-from django.http.request import validate_host\n from graphql_jwt.exceptions import PermissionDenied\n \n from ....account import emails, events as account_events, models\n@@ -23,6 +23,26 @@ from ...core.mutations import (\n     validation_error_to_error_type,\n )\n \n+def _validate_storefront_host(host, allowed_hosts):\n+    \"\"\"Return True if the host matches any pattern in allowed_hosts.\n+\n+    Patterns starting with '.' match the domain and all its subdomains\n+    (e.g. '.example.com' matches 'example.com' and 'foo.example.com').\n+    '*' matches any host.  Anything else is an exact, case-insensitive match.\n+    \"\"\"\n+    for pattern in allowed_hosts:\n+        if pattern == \"*\":\n+            return True\n+        if pattern.startswith(\".\"):\n+            # Matches the bare domain AND any subdomain\n+            regex = r\"^(?:[a-z0-9-]+\\.)*\" + re.escape(pattern[1:]) + r\"\\Z\"\n+        else:\n+            regex = re.escape(pattern) + r\"\\Z\"\n+        if re.match(regex, host, re.IGNORECASE):\n+            return True\n+    return False\n+\n+\n BILLING_ADDRESS_FIELD = \"default_billing_address\"\n SHIPPING_ADDRESS_FIELD = \"default_shipping_address\"\n INVALID_TOKEN = \"Invalid or expired token.\"\n@@ -69,11 +89,12 @@ class SetPassword(CreateToken):\n         token = data[\"token\"]\n \n         try:\n-            cls._set_password_for_user(email, password, token)\n+            with transaction.atomic():\n+                cls._set_password_for_user(email, password, token)\n+                return super().mutate(root, info, email=email, password=password)\n         except ValidationError as e:\n             errors = validation_error_to_error_type(e)\n             return cls(errors=errors)\n-        return super().mutate(root, info, **data)\n \n     @classmethod\n     def _set_password_for_user(cls, email, password, token):\n@@ -114,18 +135,23 @@ class RequestPasswordReset(BaseMutation):\n         email = data[\"email\"]\n         redirect_url = data[\"redirect_url\"]\n \n+        try:\n+            user = models.User.objects.get(email=email)\n+        except ObjectDoesNotExist:\n+            raise ValidationError({\"email\": \"User with this email doesn't exist\"})\n+\n         parsed_url = urlparse(redirect_url)\n-        if not validate_host(parsed_url.netloc, settings.ALLOWED_STOREFRONT_HOSTS):\n+        if parsed_url.scheme not in [\"http\", \"https\"]:\n+            raise ValidationError(\n+                {\"redirectUrl\": \"Invalid URL scheme. Only HTTP and HTTPS are allowed.\"}\n+            )\n+        if not _validate_storefront_host(parsed_url.netloc, settings.ALLOWED_STOREFRONT_HOSTS):\n             raise ValidationError(\n                 {\n                     \"redirectUrl\": \"%s this is not valid storefront address.\"\n                     % parsed_url.netloc\n                 }\n             )\n-        try:\n-            user = models.User.objects.get(email=email)\n-        except ObjectDoesNotExist:\n-            raise ValidationError({\"email\": \"User with this email doesn't exist\"})\n         send_user_password_reset_email(redirect_url, user)\n         return RequestPasswordReset()\n \ndiff --git a/saleor/settings.py b/saleor/settings.py\nindex 2bfd4c7fb9..b08cdb7536 100644\n--- a/saleor/settings.py\n+++ b/saleor/settings.py\n@@ -41,10 +41,25 @@ ADMINS = (\n )\n MANAGERS = ADMINS\n \n+# ALLOWED_STOREFRONT_HOSTS controls which storefront origins are permitted when\n+# generating password-reset links (requestPasswordReset mutation).  The default\n+# of \"localhost,127.0.0.1\" is only suitable for local development; every\n+# production deployment MUST override this via the ALLOWED_STOREFRONT_HOSTS\n+# environment variable, otherwise all password-reset requests from real\n+# storefront URLs will be silently rejected.\n ALLOWED_STOREFRONT_HOSTS = get_list(\n     os.environ.get(\"ALLOWED_STOREFRONT_HOSTS\", \"localhost,127.0.0.1\")\n )\n \n+if not DEBUG and set(ALLOWED_STOREFRONT_HOSTS) <= {\"localhost\", \"127.0.0.1\"}:\n+    warnings.warn(\n+        \"ALLOWED_STOREFRONT_HOSTS is set to its default development value \"\n+        \"('localhost,127.0.0.1') in a non-DEBUG environment. \"\n+        \"Password-reset e-mails will be broken for real storefront URLs. \"\n+        \"Set the ALLOWED_STOREFRONT_HOSTS environment variable to your \"\n+        \"production storefront domain(s).\"\n+    )\n+\n INTERNAL_IPS = get_list(os.environ.get(\"INTERNAL_IPS\", \"127.0.0.1\"))\n \n # Some cloud providers (Heroku) export REDIS_URL variable instead of CACHE_URL\ndiff --git a/tests/api/test_account.py b/tests/api/test_account.py\nindex 7d2678ac71..49b928b754 100644\n--- a/tests/api/test_account.py\n+++ b/tests/api/test_account.py\n@@ -1880,7 +1880,7 @@ def test_account_reset_password(\n     assert not data[\"errors\"]\n     assert send_password_reset_email_mock.called\n     send_password_reset_email_mock.assert_called_once_with(\n-        ANY, user_api_client.user.email, user_api_client.user.pk\n+        ANY, customer_user.email, customer_user.pk\n     )\n     url = send_password_reset_email_mock.mock_calls[0][1][0]\n     url_validator = URLValidator()\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": " (\nE   AssertionError: Expected `send_user_password_reset_email` to be imported from `saleor/account/emails.py` (account.emails), so it can be reused outside GraphQL mutations.\nE   assert 'from ....account.emails import send_user_password_reset_email' in 'import re\\nfrom urllib.parse import urlparse\\n\\nimport graphene\\nfrom django.conf import settings\\nfrom django.contrib.auth import password_validation\\nfrom django.contrib.auth.tokens import default_token_generator\\nfrom django.core.exceptions import ObjectDoesNotExist, ValidationError\\nfrom django.db import transaction\\nfrom graphql_jwt.exceptions import PermissionDenied\\n\\nfrom ....account import emails, events as account_events, models\\nfrom ....dashboard.emails import send_set_password_customer_email\\nfrom ...account.i18n import I18nMixin\\nfrom ...account.types import Address, AddressInput, User\\nfrom ...core.mutations import (\\n    BaseMutation,\\n    ClearMetaBaseMutation,\\n    CreateToken,\\n    ModelDeleteMutation,\\n    ModelMutation,\\n    UpdateMetaBaseMutation,\\n    validation_error_to_error_type,\\n)\\n\\ndef _validate_storefront_host(host, allowed_hosts):\\n    \"\"\"Return True if the host matches any pattern in allowed_hosts.\\n\\n    Patterns starting with \\'.\\' match the domain and all its subdomains\\n    (e.g. \\'.example.com\\' matches \\'example.com\\' and \\'foo.example.com\\').\\n    \\'*\\' matches any host.  Anything else is an exact, case-insensitive match.\\n    \"\"\"\\n    for...n        default_shipping_address = cleaned_input.get(SHIPPING_ADDRESS_FIELD)\\n        if default_shipping_address:\\n            default_shipping_address.save()\\n            instance.default_shipping_address = default_shipping_address\\n        default_billing_address = cleaned_input.get(BILLING_ADDRESS_FIELD)\\n        if default_billing_address:\\n            default_billing_address.save()\\n            instance.default_billing_address = default_billing_address\\n\\n        is_creation = instance.pk is None\\n        super().save(info, instance, cleaned_input)\\n\\n        # The instance is a new object in db, create an event\\n        if is_creation:\\n            account_events.customer_account_created_event(user=instance)\\n\\n        if cleaned_input.get(\"send_password_email\"):\\n            send_set_password_customer_email.delay(instance.pk)\\n\\n\\nclass UserUpdateMeta(UpdateMetaBaseMutation):\\n    class Meta:\\n        description = \"Updates metadata for user.\"\\n        model = models.User\\n        public = True\\n\\n\\nclass UserClearStoredMeta(ClearMetaBaseMutation):\\n    class Meta:\\n        description = \"Clear stored metadata value.\"\\n        model = models.User\\n        public = True\\n'\n=========================== short test summary info ============================\nFAILED ../dev/::test_send_user_password_reset_email_moved_to_account_emails_and_not_defined_locally\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "Error: Expected RequestPasswordReset.perform_mutation to call the shared `validate_storefront_url(redirect_url)` helper (extracted validation), but it was not found in saleor/graphql/account/mutations/base.py.\nE   assert 'validate_storefront_url(redirect_url)' in 'import re\\nfrom urllib.parse import urlparse\\n\\nimport graphene\\nfrom django.conf import settings\\nfrom django.contrib.auth import password_validation\\nfrom django.contrib.auth.tokens import default_token_generator\\nfrom django.core.exceptions import ObjectDoesNotExist, ValidationError\\nfrom django.db import transaction\\nfrom graphql_jwt.exceptions import PermissionDenied\\n\\nfrom ....account import emails, events as account_events, models\\nfrom ....dashboard.emails import send_set_password_customer_email\\nfrom ...account.i18n import I18nMixin\\nfrom ...account.types import Address, AddressInput, User\\nfrom ...core.mutations import (\\n    BaseMutation,\\n    ClearMetaBaseMutation,\\n    CreateToken,\\n    ModelDeleteMutation,\\n    ModelMutation,\\n    UpdateMetaBaseMutation,\\n    validation_error_to_error_type,\\n)\\n\\ndef _validate_storefront_host(host, allowed_hosts):\\n    \"\"\"Return True if the host matches any pattern in allowed_hosts.\\n\\n    Patterns starting with \\'.\\' match the domain and all its subdomains\\n    (e.g. \\'.example.com\\' matches \\'example.com\\' and \\'foo.example.com\\').\\n    \\'*\\' matches any host.  Anything else is an exact, case-insensitive match.\\n    \"\"\"\\n    for...n        default_shipping_address = cleaned_input.get(SHIPPING_ADDRESS_FIELD)\\n        if default_shipping_address:\\n            default_shipping_address.save()\\n            instance.default_shipping_address = default_shipping_address\\n        default_billing_address = cleaned_input.get(BILLING_ADDRESS_FIELD)\\n        if default_billing_address:\\n            default_billing_address.save()\\n            instance.default_billing_address = default_billing_address\\n\\n        is_creation = instance.pk is None\\n        super().save(info, instance, cleaned_input)\\n\\n        # The instance is a new object in db, create an event\\n        if is_creation:\\n            account_events.customer_account_created_event(user=instance)\\n\\n        if cleaned_input.get(\"send_password_email\"):\\n            send_set_password_customer_email.delay(instance.pk)\\n\\n\\nclass UserUpdateMeta(UpdateMetaBaseMutation):\\n    class Meta:\\n        description = \"Updates metadata for user.\"\\n        model = models.User\\n        public = True\\n\\n\\nclass UserClearStoredMeta(ClearMetaBaseMutation):\\n    class Meta:\\n        description = \"Clear stored metadata value.\"\\n        model = models.User\\n        public = True\\n'\n=========================== short test summary info ============================\nFAILED ../dev/::test_request_password_reset_uses_shared_storefront_url_validation_function\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_validate_storefront_url_handles_urlparse_valueerror_with_validationerror FAILED [100%]\n\n=================================== FAILURES ===================================\n_ test_validate_storefront_url_handles_urlparse_valueerror_with_validationerror _\ntest_review_comment_2.py:5: in test_validate_storefront_url_handles_urlparse_valueerror_with_validationerror\n    source = open(\"/workspace/saleor/core/utils/url.py\").read()\nE   FileNotFoundError: [Errno 2] No such file or directory: '/workspace/saleor/core/utils/url.py'\n=========================== short test summary info ============================\nFAILED ../dev/::test_validate_storefront_url_handles_urlparse_valueerror_with_validationerror\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 3,
+      "test_passed": false,
+      "test_output": "orefront_url(redirect_url)\" in source, (\nE   AssertionError: RequestPasswordReset.perform_mutation should validate redirect_url using the shared validate_storefront_url(redirect_url) helper.\nE   assert 'validate_storefront_url(redirect_url)' in 'import re\\nfrom urllib.parse import urlparse\\n\\nimport graphene\\nfrom django.conf import settings\\nfrom django.contrib.auth import password_validation\\nfrom django.contrib.auth.tokens import default_token_generator\\nfrom django.core.exceptions import ObjectDoesNotExist, ValidationError\\nfrom django.db import transaction\\nfrom graphql_jwt.exceptions import PermissionDenied\\n\\nfrom ....account import emails, events as account_events, models\\nfrom ....dashboard.emails import send_set_password_customer_email\\nfrom ...account.i18n import I18nMixin\\nfrom ...account.types import Address, AddressInput, User\\nfrom ...core.mutations import (\\n    BaseMutation,\\n    ClearMetaBaseMutation,\\n    CreateToken,\\n    ModelDeleteMutation,\\n    ModelMutation,\\n    UpdateMetaBaseMutation,\\n    validation_error_to_error_type,\\n)\\n\\ndef _validate_storefront_host(host, allowed_hosts):\\n    \"\"\"Return True if the host matches any pattern in allowed_hosts.\\n\\n    Patterns starting with \\'.\\' match the domain and all its subdomains\\n    (e.g. \\'.example.com\\' matches \\'example.com\\' and \\'foo.example.com\\').\\n    \\'*\\' matches any host.  Anything else is an exact, case-insensitive match.\\n    \"\"\"\\n    for...n        default_shipping_address = cleaned_input.get(SHIPPING_ADDRESS_FIELD)\\n        if default_shipping_address:\\n            default_shipping_address.save()\\n            instance.default_shipping_address = default_shipping_address\\n        default_billing_address = cleaned_input.get(BILLING_ADDRESS_FIELD)\\n        if default_billing_address:\\n            default_billing_address.save()\\n            instance.default_billing_address = default_billing_address\\n\\n        is_creation = instance.pk is None\\n        super().save(info, instance, cleaned_input)\\n\\n        # The instance is a new object in db, create an event\\n        if is_creation:\\n            account_events.customer_account_created_event(user=instance)\\n\\n        if cleaned_input.get(\"send_password_email\"):\\n            send_set_password_customer_email.delay(instance.pk)\\n\\n\\nclass UserUpdateMeta(UpdateMetaBaseMutation):\\n    class Meta:\\n        description = \"Updates metadata for user.\"\\n        model = models.User\\n        public = True\\n\\n\\nclass UserClearStoredMeta(ClearMetaBaseMutation):\\n    class Meta:\\n        description = \"Clear stored metadata value.\"\\n        model = models.User\\n        public = True\\n'\n=========================== short test summary info ============================\nFAILED ../dev/::test_request_password_reset_redirect_url_validation_uses_shared_validator_and_new_description\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 4,
+      "test_passed": false,
+      "test_output": "e), (\nE   AssertionError: Expected `send_password_reset_email` task signature to use parameter name `recipient_email` for consistency (i.e. `def send_password_reset_email(context, recipient_email, user_id):`). The current implementation does not match this.\nE   assert None\nE    +  where None = <built-in method search of re.Pattern object at 0x555555af8650>('from urllib.parse import urlencode, urlparse, urlunparse, parse_qs\\n\\nfrom django.conf import settings\\nfrom django.urls import reverse\\nfrom templated_email import send_templated_mail\\n\\nfrom ..account import events as account_events\\nfrom ..celeryconf import app\\nfrom ..core.emails import get_email_base_context\\nfrom ..core.utils import build_absolute_uri\\n\\n\\ndef _send_password_reset_email(reset_url, recipient_email, user_id):\\n    context = get_email_base_context()\\n    context[\"reset_url\"] = reset_url\\n    send_templated_mail(\\n        template_name=\"account/password_reset\",\\n        from_email=settings.DEFAULT_FROM_EMAIL,\\n        recipient_list=[recipient_email],\\n        context=context,\\n    )\\n    account_events.customer_password_reset_link_sent_event(user_id=user_id)\\n\\n\\n@app.task\\ndef send_password_reset_email(context, recipient, user_id):\\n    reset_url = build_absolute_uri(\\n        reverse(\\n            \"account:reset-password-confirm\",\\n            kwargs={\"uidb64\": context[\"uid\"], \"token\": context[\"token\"]},\\n        )\\n    )\\n    _send_password_reset_email(reset_url, recipient, user_id)\\n\\n\\n@app.task\\ndef send_password_reset_email_with_url(redirect_url, recipient_email, token, user_id):\\n    parsed = urlparse(redirect_url)\\n    existing_params = parse_qs(parsed.query)\\n    existing_params.update({\"email\": [recipient_email], \"token\": [token]})\\n    new_query = urlencode(\\n        {k: v[0] for k, v in existing_params.items()}\\n    )\\n    reset_url = urlunparse(parsed._replace(query=new_query))\\n    _send_password_reset_email(reset_url, recipient_email, user_id)\\n\\n\\n@app.task\\ndef send_account_delete_confirmation_email(token, recipient_email):\\n    delete_url = build_absolute_uri(\\n        reverse(\"account:delete-confirm\", kwargs={\"token\": token})\\n    )\\n    ctx = get_email_base_context()\\n    ctx[\"delete_url\"] = delete_url\\n    send_templated_mail(\\n        template_name=\"account/account_delete\",\\n        from_email=settings.DEFAULT_FROM_EMAIL,\\n        recipient_list=[recipient_email],\\n        context=ctx,\\n    )\\n')\nE    +    where <built-in method search of re.Pattern object at 0x555555af8650> = re.compile('@app\\\\.task\\\\s*\\\\n\\\\s*def\\\\s+send_password_reset_email\\\\s*\\\\(\\\\s*context\\\\s*,\\\\s*recipient_email\\\\s*,\\\\s*user_id\\\\s*\\\\)\\\\s*:', re.MULTILINE).search\n=========================== short test summary info ============================\nFAILED ../dev/::test_send_password_reset_email_uses_recipient_email_param_name\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 535.5,
+  "log": [
+    "10:03:38 history: 136 threads from PRs merged before 2019-08-08",
+    "10:03:39 repo map [jedi]: 3 symbols, 3 defs, 7 refs",
+    "10:03:39 precedents: [(4497, 22.25), (4497, 19.565), (4510, 17.537), (4510, 17.172)]",
+    "10:03:48 intent: fix_bug \u2014 Fix `send_password_reset_email_with_url` to properly merge query parameters into `redirect_url` instead of naively appending `?params`, using `urllib.parse.urlparse`, `urlencode`, and `urlunparse`.",
+    "10:03:53   tool read_file: {\"path\": \"saleor/account/emails.py\", \"start_line\": 1, \"end_line\": 55}",
+    "10:04:07   tool submit: accepted",
+    "10:04:21 repo map [jedi]: 2 symbols, 1 defs, 2 refs",
+    "10:04:21 precedents: [(4510, 35.314), (4510, 35.063), (4510, 33.497), (4510, 33.317)]",
+    "10:04:31 intent: fix_bug \u2014 Add a scheme validation check so that only redirect URLs with an `http` or `https` scheme are accepted, in addition to the existing `netloc` host check.",
+    "10:04:33   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 112, \"end_line\": 135}",
+    "10:04:46   tool submit: accepted",
+    "10:04:56 repo map [jedi]: 6 symbols, 2 defs, 5 refs",
+    "10:04:56 precedents: [(4510, 54.07), (4510, 48.414), (4510, 48.336), (4510, 48.294)]",
+    "10:05:05 intent: fix_bug \u2014 In `RequestPasswordReset.perform_mutation`, move the `redirect_url` host validation to after the user lookup (or return a generic success response) so that different error messages cannot be used to enumerate valid storefront hosts.",
+    "10:05:08   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 110, \"end_line\": 135}",
+    "10:05:21   tool submit: accepted",
+    "10:05:29 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "10:05:29 precedents: [(4510, 51.098), (4510, 49.85), (4510, 48.413), (4510, 46.913)]",
+    "10:05:38 intent: fix_bug \u2014 Filter the `data` dict passed to `super().mutate` so it contains only `email` and `password`, excluding the one-time reset `token` key.",
+    "10:05:40   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 65, \"end_line\": 80}",
+    "10:05:49   tool submit: accepted",
+    "10:05:56 repo map [jedi]: 1 symbols, 1 defs, 5 refs",
+    "10:05:56 precedents: [(4562, 30.5), (4510, 30.493), (4562, 30.342), (4562, 30.333)]",
+    "10:06:06 intent: fix_bug \u2014 Make the password-change and JWT-generation in SetPassword.mutate atomic so that a JWT-generation failure does not leave the password already changed with no token returned.",
+    "10:06:12   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 60, \"end_line\": 100}",
+    "10:06:12   tool find_definition: {\"symbol\": \"CreateToken.mutate\"}",
+    "10:06:39   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 65, \"end_line\": 77}",
+    "10:06:55   tool submit: accepted",
+    "10:07:07 repo map [jedi]: 4 symbols, 0 defs, 1 refs",
+    "10:07:07 precedents: [(4562, 19.033), (4497, 16.963), (4497, 16.068), (4569, 15.227)]",
+    "10:07:16 intent: replace_api \u2014 Replace the import and use of `validate_host` from the private `django.http.request` module with a custom reimplementation of the host-matching logic.",
+    "10:07:34   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 1, \"end_line\": 50}",
+    "10:07:34   tool search_code: {\"pattern\": \"validate_host\"}",
+    "10:07:36   tool read_file: {\"path\": \"saleor/graphql/account/mutations/base.py\", \"start_line\": 115, \"end_line\": 145}",
+    "10:07:52   tool submit: accepted",
+    "10:08:02 repo map [jedi]: 5 symbols, 1 defs, 2 refs",
+    "10:08:02 precedents: [(4490, 42.384), (4497, 21.487), (4497, 19.43), (4497, 19.367)]",
+    "10:08:15 intent: add_handling \u2014 Add a startup warning (or hard failure) in saleor/settings.py when ALLOWED_STOREFRONT_HOSTS is still at its default localhost/127.0.0.1 value in a non-DEBUG environment, and add a comment documenting what the default means and why it must be overridden in production.",
+    "10:08:19   tool read_file: {\"path\": \"saleor/settings.py\", \"start_line\": 1, \"end_line\": 60}",
+    "10:08:34   tool submit: accepted",
+    "10:09:05 repo map [jedi]: 7 symbols, 2 defs, 12 refs",
+    "10:09:05 precedents: [(4494, 84.504), (4494, 84.067), (4510, 65.957), (4510, 45.989)]",
+    "10:09:14 intent: fix_bug \u2014 In `test_account_reset_password`, replace `user_api_client.user.email` and `user_api_client.user.pk` in the mock assertion with `customer_user.email` and `customer_user.pk` to explicitly reference the intended user rather than relying on the fixture implementation detail.",
+    "10:09:17   tool read_file: {\"path\": \"tests/api/test_account.py\", \"start_line\": 1872, \"end_line\": 1888}",
+    "10:09:27   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: tests/api/test_account.py: `old` text found 3 times; it must match exactly once (include surrounding lines)",
+    "10:09:33   tool submit: accepted"
+  ]
+}

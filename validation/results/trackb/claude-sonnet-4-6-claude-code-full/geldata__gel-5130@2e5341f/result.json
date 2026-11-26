@@ -1,0 +1,465 @@
+{
+  "instance_id": "geldata__gel-5130@2e5341f",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 65
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "edb/edgeql/compiler/stmt.py",
+      "line": 625,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:disallow_dml",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the requested change: it wraps the compilation of UPDATE's WHERE clause (`clauses.compile_where_clause(expr.where, ...)`) in a child context with `disallow_dml = True`, exactly as the reviewer requested and consistent with the SELECT filter pattern. The root cause was that `ictx` lacked `disallow_dml = True` when compiling the WHERE clause, allowing nested DML to slip through the guard \u2014 the fix removes that underlying gap rather than masking it. The change is scoped exclusively to the WHERE clause compilation (lines around 625); it does not touch the UPDATE shape/body context (`bodyctx`), LIMIT/OFFSET, ORDER BY, or the top-level function guard, all of which are explicitly out of scope per the reviewer intent."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Wrap the compilation of UPDATE's WHERE clause in a child context with `disallow_dml = True`, mirroring how SELECT's filter is protected.",
+        "explicit_targets": [
+          "stmt.where",
+          "clauses.compile_where_clause",
+          "ictx",
+          "disallow_dml"
+        ],
+        "must_introduce": [
+          "disallow_dml"
+        ],
+        "must_remove": [],
+        "reported_symptom": "DML nested inside an UPDATE's FILTER clause (e.g. `update Foo filter (insert Bar{val := 1}).val = 1 set { ... }`) is not caught because the WHERE clause is compiled with plain `ictx` which does not have `disallow_dml = True`.",
+        "out_of_scope": [
+          "applying disallow_dml to UPDATE's SET body/shape",
+          "applying disallow_dml to UPDATE's LIMIT/OFFSET",
+          "adding a disallow_dml guard to compile_UpdateQuery itself (a top-level guard rather than per-clause)",
+          "changing how ORDER BY is handled for UPDATE"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -622,7 +622,10 @@\n \n         ictx.partial_path_prefix = subject\n \n-        stmt.where = clauses.compile_where_clause(expr.where, ctx=ictx)\n+        with ictx.new(context.ContextSwitchMode.NEW) as ictx_no_dml:\n+            ictx_no_dml.disallow_dml = True\n+            stmt.where = clauses.compile_where_clause(\n+                expr.where, ctx=ictx_no_dml)\n \n         with ictx.new() as bodyctx:\n             bodyctx.class_view_overrides = ictx.class_view_overrides.copy()\n",
+      "written": [
+        "edb/edgeql/compiler/stmt.py"
+      ],
+      "tokens": {
+        "input_tokens": 7054,
+        "output_tokens": 1268,
+        "cache_creation_input_tokens": 8284,
+        "cache_read_input_tokens": 32450
+      },
+      "seconds": 62.7
+    },
+    {
+      "finding_index": 3,
+      "file": "edb/edgeql/compiler/stmt.py",
+      "line": 431,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:top-level WITH block",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff updates all three hint strings (INSERT, UPDATE, DELETE) from 'the top-level WITH block' to 'the enclosing WITH block', which is exactly what the review comment requested. The root cause \u2014 the misleading phrase pointing users to the top-level WITH block \u2014 is removed and replaced with the more accurate 'enclosing WITH block'. No unrelated changes are made; only the three hint strings are touched."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Replace the hint text 'the top-level WITH block' with 'the enclosing WITH block' (or similar) in all three disallow_dml error hints (INSERT, UPDATE, DELETE).",
+        "explicit_targets": [
+          "hint",
+          "compile_InsertQuery",
+          "compile_UpdateQuery",
+          "compile_DeleteQuery"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "top-level WITH block"
+        ],
+        "reported_symptom": "The hint 'To resolve this try to factor out the mutation expression into the top-level WITH block.' is misleading when the DML is buried inside a nested subquery within a filter, because the correct fix is to use the innermost relevant query scope's WITH block, not the top-level one.",
+        "out_of_scope": [
+          "changing the error message text itself (only the hint needs updating)",
+          "changing which conditions trigger disallow_dml",
+          "modifying the ContextSwitchMode or disallow_dml propagation logic",
+          "adding context-aware hint text that dynamically reflects nesting depth"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -430,7 +430,7 @@\n             'INSERT statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\n@@ -579,7 +579,7 @@\n             'UPDATE statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\n@@ -688,7 +688,7 @@\n             'DELETE statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\n",
+      "written": [
+        "edb/edgeql/compiler/stmt.py"
+      ],
+      "tokens": {
+        "input_tokens": 7478,
+        "output_tokens": 749,
+        "cache_creation_input_tokens": 6520,
+        "cache_read_input_tokens": 8448
+      },
+      "seconds": 35.0
+    },
+    {
+      "finding_index": 2,
+      "file": "edb/edgeql/compiler/stmt.py",
+      "line": 397,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:disallow_dml",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly introduces a new scoped child context `bctx_no_dml` with `disallow_dml = True` specifically for the WHERE and ORDER BY clause compilation inside `compile_InternalGroupQuery`. This directly addresses the reviewer's request to mirror the invariant enforcement from `compile_SelectQuery`. The fix targets the root cause (absence of `disallow_dml` on the context used for WHERE/ORDER BY) rather than masking it. The approach of creating a child context rather than mutating `bctx` directly is correct\u2014it avoids affecting the result clause compilation above and follows the established pattern. No out-of-scope changes are present: the result clause, `compile_GroupQuery`, `compile_SelectQuery`, and the devmode gate are all untouched."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Set `disallow_dml = True` on the context used to compile the WHERE and ORDER BY clauses inside `compile_InternalGroupQuery`, mirroring the enforcement already added in `compile_SelectQuery`.",
+        "explicit_targets": [
+          "compile_InternalGroupQuery",
+          "bctx",
+          "disallow_dml"
+        ],
+        "must_introduce": [
+          "disallow_dml"
+        ],
+        "must_remove": [],
+        "reported_symptom": "WHERE and ORDER BY clauses in `compile_InternalGroupQuery` are compiled via `bctx` without `disallow_dml = True`, inconsistent with the invariant enforced in `compile_SelectQuery`.",
+        "out_of_scope": [
+          "adding disallow_dml to the result clause compilation in compile_InternalGroupQuery",
+          "adding disallow_dml to compile_GroupQuery",
+          "removing the devmode gate on InternalGroupQuery",
+          "changing compile_SelectQuery"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -394,10 +394,14 @@\n                 result_alias=expr.result_alias,\n                 ctx=bctx)\n \n-            stmt.where = clauses.compile_where_clause(expr.where, ctx=bctx)\n-\n-            stmt.orderby = clauses.compile_orderby_clause(\n-                expr.orderby, ctx=bctx)\n+            with bctx.new(context.ContextSwitchMode.NEW) as bctx_no_dml:\n+                bctx_no_dml.disallow_dml = True\n+\n+                stmt.where = clauses.compile_where_clause(\n+                    expr.where, ctx=bctx_no_dml)\n+\n+                stmt.orderby = clauses.compile_orderby_clause(\n+                    expr.orderby, ctx=bctx_no_dml)\n \n         result = fini_stmt(stmt, expr, ctx=sctx, parent_ctx=ctx)\n \n",
+      "written": [
+        "edb/edgeql/compiler/stmt.py"
+      ],
+      "tokens": {
+        "input_tokens": 9717,
+        "output_tokens": 1014,
+        "cache_creation_input_tokens": 10608,
+        "cache_read_input_tokens": 43670
+      },
+      "seconds": 50.6
+    },
+    {
+      "finding_index": 1,
+      "file": "edb/edgeql/compiler/stmt.py",
+      "line": 145,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it moves the `stmt.offset` and `stmt.limit` compilations inside the existing `sctx_no_dml` block (by indenting them) and changes their `ctx=sctx` argument to `ctx=sctx_no_dml`. This directly fixes the root cause \u2014 DML in LIMIT/OFFSET was previously compiled with the original `sctx` that lacked `disallow_dml = True`; now both clauses share the same protective context already used for WHERE and ORDER BY. No separate new context block was introduced (as the reviewer's out-of-scope list excluded), and no unrelated changes were made."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Compile the LIMIT and OFFSET clauses inside the same `disallow_dml = True` context (`sctx_no_dml`) that is already used for WHERE and ORDER BY, instead of the original `sctx`.",
+        "explicit_targets": [
+          "stmt.offset",
+          "stmt.limit",
+          "sctx_no_dml",
+          "compile_limit_offset_clause"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "DML embedded in a LIMIT or OFFSET expression (e.g. `select Foo limit (insert Bar{}).val`) is not caught because those clauses are compiled with the original `sctx` context, which does not have `disallow_dml = True`.",
+        "out_of_scope": [
+          "Adding a separate context switch block for LIMIT/OFFSET instead of reusing the existing sctx_no_dml block",
+          "Changing the error messages for INSERT/UPDATE/DELETE under disallow_dml",
+          "Extending disallow_dml protection to other SELECT sub-clauses beyond LIMIT/OFFSET/WHERE/ORDER BY",
+          "Modifying compile_limit_offset_clause itself"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -142,11 +142,11 @@\n             stmt.orderby = clauses.compile_orderby_clause(\n                 expr.orderby, ctx=sctx_no_dml)\n \n-        stmt.offset = clauses.compile_limit_offset_clause(\n-            expr.offset, ctx=sctx)\n-\n-        stmt.limit = clauses.compile_limit_offset_clause(\n-            expr.limit, ctx=sctx)\n+            stmt.offset = clauses.compile_limit_offset_clause(\n+                expr.offset, ctx=sctx_no_dml)\n+\n+            stmt.limit = clauses.compile_limit_offset_clause(\n+                expr.limit, ctx=sctx_no_dml)\n \n         result = fini_stmt(stmt, expr, ctx=sctx, parent_ctx=ctx)\n \n",
+      "written": [
+        "edb/edgeql/compiler/stmt.py"
+      ],
+      "tokens": {
+        "input_tokens": 9880,
+        "output_tokens": 887,
+        "cache_creation_input_tokens": 8532,
+        "cache_read_input_tokens": 11043
+      },
+      "seconds": 38.3
+    },
+    {
+      "finding_index": 4,
+      "file": "edb/edgeql/compiler/stmt.py",
+      "line": 135,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a three-line comment directly above the `sctx.new(context.ContextSwitchMode.NEW)` call site. The comment explicitly explains that `NEW` is chosen over `SUBQUERY` because it shares the same path scope and anchors, while `SUBQUERY` would create isolated copies \u2014 exactly what the reviewer requested. No behavioral changes are made, no other call sites are touched, and no unrelated modifications are introduced. The fix is purely additive documentation at the precise location identified in the review comment."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a code comment at the `sctx.new(context.ContextSwitchMode.NEW)` call site explaining that `NEW` mode is used intentionally because it shares the same path scope and anchors, whereas `SUBQUERY` would create isolated copies.",
+        "explicit_targets": [
+          "context.ContextSwitchMode.NEW",
+          "sctx.new"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The code comment does not explain why NEW mode is chosen over SUBQUERY here.",
+        "out_of_scope": [
+          "switching from ContextSwitchMode.NEW to ContextSwitchMode.SUBQUERY",
+          "using sctx.disallow_dml directly with save/restore instead of a context manager",
+          "moving the where/orderby compilation outside the with block",
+          "adding similar comments to other ContextSwitchMode.NEW usages elsewhere in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -133,6 +133,9 @@\n             forward_rptr=forward_rptr,\n             ctx=sctx)\n \n+        # Use NEW (not SUBQUERY) so the child context shares the same\n+        # path scope and anchors as sctx; SUBQUERY would create isolated\n+        # copies and break references established during result compilation.\n         with sctx.new(context.ContextSwitchMode.NEW) as sctx_no_dml:\n             sctx_no_dml.disallow_dml = True\n \n",
+      "written": [
+        "edb/edgeql/compiler/stmt.py"
+      ],
+      "tokens": {
+        "input_tokens": 11811,
+        "output_tokens": 728,
+        "cache_creation_input_tokens": 9681,
+        "cache_read_input_tokens": 12247
+      },
+      "seconds": 29.1
+    },
+    {
+      "finding_index": 5,
+      "file": "tests/test_edgeql_select.py",
+      "line": 8014,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the three test cases requested by the reviewer: (1) a WITH-alias SELECT with DML in the filter (`with X := User select X filter count((insert User { name := 't7' })) = 1`), (2) a short-circuit boolean expression with DML (`select User filter (insert User { name := 't1' }).name = 't1' and false`), and (3) DML inside a nested subquery within a filter (`select User filter exists (select Issue filter (insert User { name := 't1' }).name = 't1')`). The root cause was missing test coverage for these patterns, and the fix directly addresses that by adding the missing cases. No existing test cases are modified, no implementation files are changed, and no out-of-scope additions (like LIMIT/OFFSET DML tests or renaming the method) are present."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add test cases to `test_edgeql_select_where_order_dml` covering: a WITH-alias SELECT with DML in the filter, a short-circuit boolean expression with DML, and DML inside a nested subquery within a filter.",
+        "explicit_targets": [
+          "test_edgeql_select_where_order_dml"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The test only covers flat INSERT/UPDATE/DELETE directly in a filter or order-by expression, missing more complex patterns.",
+        "out_of_scope": [
+          "Changing the implementation in context.py or stmt.py",
+          "Renaming or splitting the test method",
+          "Adding tests for DML in clauses other than filter/order-by (e.g. LIMIT, OFFSET)",
+          "Changing existing test cases"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/tests/test_edgeql_select.py\n+++ b/tests/test_edgeql_select.py\n@@ -8059,3 +8059,33 @@\n                 select { foo := 1 } order by\n                         (DELETE User filter .name = 't1')\n             ''')\n+\n+        # WITH-alias SELECT with DML in filter\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                with X := User\n+                select X filter\n+                    count((insert User { name := 't7' })) = 1\n+            ''')\n+\n+        # Short-circuit boolean expression with DML\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                select User filter\n+                    (insert User { name := 't1' }).name = 't1' and false\n+            ''')\n+\n+        # DML inside a nested subquery within a filter\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                select User filter exists (\n+                    select Issue filter\n+                        (insert User { name := 't1' }).name = 't1'\n+                )\n+            ''')\n",
+      "written": [
+        "tests/test_edgeql_select.py"
+      ],
+      "tokens": {
+        "input_tokens": 7594,
+        "output_tokens": 1246,
+        "cache_creation_input_tokens": 9025,
+        "cache_read_input_tokens": 35425
+      },
+      "seconds": 59.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 53534,
+    "output_tokens": 5892,
+    "cache_creation_input_tokens": 52650,
+    "cache_read_input_tokens": 143283
+  },
+  "diff": "diff --git a/edb/edgeql/compiler/stmt.py b/edb/edgeql/compiler/stmt.py\nindex bcfc8b739..ef81cd971 100644\n--- a/edb/edgeql/compiler/stmt.py\n+++ b/edb/edgeql/compiler/stmt.py\n@@ -133,6 +133,9 @@ def compile_SelectQuery(\n             forward_rptr=forward_rptr,\n             ctx=sctx)\n \n+        # Use NEW (not SUBQUERY) so the child context shares the same\n+        # path scope and anchors as sctx; SUBQUERY would create isolated\n+        # copies and break references established during result compilation.\n         with sctx.new(context.ContextSwitchMode.NEW) as sctx_no_dml:\n             sctx_no_dml.disallow_dml = True\n \n@@ -142,11 +145,11 @@ def compile_SelectQuery(\n             stmt.orderby = clauses.compile_orderby_clause(\n                 expr.orderby, ctx=sctx_no_dml)\n \n-        stmt.offset = clauses.compile_limit_offset_clause(\n-            expr.offset, ctx=sctx)\n+            stmt.offset = clauses.compile_limit_offset_clause(\n+                expr.offset, ctx=sctx_no_dml)\n \n-        stmt.limit = clauses.compile_limit_offset_clause(\n-            expr.limit, ctx=sctx)\n+            stmt.limit = clauses.compile_limit_offset_clause(\n+                expr.limit, ctx=sctx_no_dml)\n \n         result = fini_stmt(stmt, expr, ctx=sctx, parent_ctx=ctx)\n \n@@ -394,10 +397,14 @@ def compile_InternalGroupQuery(\n                 result_alias=expr.result_alias,\n                 ctx=bctx)\n \n-            stmt.where = clauses.compile_where_clause(expr.where, ctx=bctx)\n+            with bctx.new(context.ContextSwitchMode.NEW) as bctx_no_dml:\n+                bctx_no_dml.disallow_dml = True\n \n-            stmt.orderby = clauses.compile_orderby_clause(\n-                expr.orderby, ctx=bctx)\n+                stmt.where = clauses.compile_where_clause(\n+                    expr.where, ctx=bctx_no_dml)\n+\n+                stmt.orderby = clauses.compile_orderby_clause(\n+                    expr.orderby, ctx=bctx_no_dml)\n \n         result = fini_stmt(stmt, expr, ctx=sctx, parent_ctx=ctx)\n \n@@ -430,7 +437,7 @@ def compile_InsertQuery(\n             'INSERT statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\n@@ -579,7 +586,7 @@ def compile_UpdateQuery(\n             'UPDATE statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\n@@ -622,7 +629,10 @@ def compile_UpdateQuery(\n \n         ictx.partial_path_prefix = subject\n \n-        stmt.where = clauses.compile_where_clause(expr.where, ctx=ictx)\n+        with ictx.new(context.ContextSwitchMode.NEW) as ictx_no_dml:\n+            ictx_no_dml.disallow_dml = True\n+            stmt.where = clauses.compile_where_clause(\n+                expr.where, ctx=ictx_no_dml)\n \n         with ictx.new() as bodyctx:\n             bodyctx.class_view_overrides = ictx.class_view_overrides.copy()\n@@ -685,7 +695,7 @@ def compile_DeleteQuery(\n             'DELETE statements cannot be used here',\n             hint=(\n                 f'To resolve this try to factor out the mutation '\n-                f'expression into the top-level WITH block.'\n+                f'expression into the enclosing WITH block.'\n             ),\n             context=expr.context,\n         )\ndiff --git a/tests/test_edgeql_select.py b/tests/test_edgeql_select.py\nindex 9e0ba7e4c..b1560aa05 100644\n--- a/tests/test_edgeql_select.py\n+++ b/tests/test_edgeql_select.py\n@@ -8059,3 +8059,33 @@ class TestEdgeQLSelect(tb.QueryTestCase):\n                 select { foo := 1 } order by\n                         (DELETE User filter .name = 't1')\n             ''')\n+\n+        # WITH-alias SELECT with DML in filter\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                with X := User\n+                select X filter\n+                    count((insert User { name := 't7' })) = 1\n+            ''')\n+\n+        # Short-circuit boolean expression with DML\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                select User filter\n+                    (insert User { name := 't1' }).name = 't1' and false\n+            ''')\n+\n+        # DML inside a nested subquery within a filter\n+        async with self.assertRaisesRegexTx(\n+                edgedb.QueryError,\n+                \"INSERT statements cannot be used here\"):\n+            await self.con.query('''\n+                select User filter exists (\n+                    select Issue filter\n+                        (insert User { name := 't1' }).name = 't1'\n+                )\n+            ''')\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": " at 0x5555559b9980>('#\\n# This source file is part of the EdgeDB open source project.\\n#\\n# Copyright 2008-present MagicStack Inc. and the EdgeDB authors.\\n#\\n# Licensed under the Apache License, Version 2.0 (the \"License\");\\n# you may not use this file except in compliance with the License.\\n# You may obtain a copy of the License at\\n#\\n#     http://www.apache.org/licenses/LICENSE-2.0\\n#\\n# Unless required by applicable law or agreed to in writing, software\\n# distributed under the License is distributed on an \"AS IS\" BASIS,\\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\\n# See the License for the specific language governing permissions and\\n# limitations under the License.\\n#\\n\\n\\n\"\"\"EdgeQL statement compilation routines.\"\"\"\\n\\n\\nfrom __future__ import annotations\\nfrom typing import *\\n\\nfrom collections import defaultdict\\nimport textwrap\\n\\nfrom edb import errors\\nfrom edb.common import ast\\nfrom edb.common import context as pctx\\nfrom edb.common.typeutils import not_none\\n\\nfrom edb.ir import ast as irast\\nfrom edb.ir import typeutils\\nfrom edb.ir import utils as irutils\\n\\nfrom edb.schema import ddl as s_ddl\\nfrom edb.schema import functions as s_func\\nfrom edb.sc...en.late_compile_view_shapes(expr, ctx=ctx)\\n\\n    if (shape is not None or view_scls is not None) and len(expr.path_id) == 1:\\n        ctx.class_view_overrides[expr.path_id.target.id] = expr_stype\\n\\n    return expr\\n\\n\\ndef maybe_add_view(ir: irast.Set, *, ctx: context.ContextLevel) -> irast.Set:\\n    \"\"\"Possibly wrap ir in a new view, if needed for tid/tname injection\\n\\n    This should be called by every ast leaf compilation that can originate\\n    an object type.\\n    \"\"\"\\n\\n    # We call compile_query_subject in order to create a new view for\\n    # injecting properties if needed. This will only happen if\\n    # expr_exposed, so stmt code paths that don\\'t want a new view\\n    # created (because there is a shape already specified or because\\n    # it wants to create its own new view in its compile_query_subject call)\\n    # should make sure expr_exposed is false.\\n    #\\n    # The checks here are microoptimizations.\\n    if (\\n        ctx.expr_exposed >= context.Exposure.BINDING\\n        and ir.path_id.is_objtype_path()\\n    ):\\n        return compile_query_subject(\\n            ir, allow_select_shape_inject=True, compile_views=False, ctx=ctx)\\n    else:\\n        return ir\\n')\nE    +    where <built-in method search of _sre.SRE_Pattern object at 0x5555559b9980> = re.compile('with\\\\s+sctx\\\\.new\\\\(\\\\s*context\\\\.ContextSwitchMode\\\\.NEW\\\\s*\\\\)\\\\s+as\\\\s+\\\\w+\\\\s*:\\\\s*\\\\n\\\\s*\\\\w+\\\\.disallow_dml\\\\s*=\\\\s*True', re.MULTILINE).search\n=========================== short test summary info ============================\nFAILED ../dev/::test_selectquery_where_orderby_not_wrapped_in_disallow_dml_context\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "   assert (\nE   AssertionError: ContextLevel.disallow_dml should be annotated as Optional[str] (so it can carry a contextual message); expected to find 'disallow_dml: Optional[str]' in /workspace/edb/edgeql/compiler/context.py\nE   assert 'disallow_dml: Optional[str]' in '#\\n# This source file is part of the EdgeDB open source project.\\n#\\n# Copyright 2008-present MagicStack Inc. and the EdgeDB authors.\\n#\\n# Licensed under the Apache License, Version 2.0 (the \"License\");\\n# you may not use this file except in compliance with the License.\\n# You may obtain a copy of the License at\\n#\\n#     http://www.apache.org/licenses/LICENSE-2.0\\n#\\n# Unless required by applicable law or agreed to in writing, software\\n# distributed under the License is distributed on an \"AS IS\" BASIS,\\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\\n# See the License for the specific language governing permissions and\\n# limitations under the License.\\n#\\n\\n\\n\"\"\"EdgeQL to IR compiler context.\"\"\"\\n\\nfrom __future__ import annotations\\nfrom typing import *\\n\\nimport collections\\nimport dataclasses\\nimport enum\\nimport uuid\\nimport weakref\\n\\nfrom edb.common import compiler\\nfrom edb.common import ordered\\nfrom edb.common import parsing\\n\\nfrom edb.edgeql import ast as qlast\\nfrom edb.edgeql import qltypes\\n\\nfrom edb.ir import ast as irast\\nfrom edb.ir import typeutils as irtyputils\\n\\nfrom edb.schema import expraliases as s_aliases\\nfrom edb.schema...tach_branch()\\n\\n    def subquery(self) -> compiler.CompilerContextManager[ContextLevel]:\\n        return self.new(ContextSwitchMode.SUBQUERY)\\n\\n    def newscope(\\n        self,\\n        *,\\n        fenced: bool,\\n    ) -> compiler.CompilerContextManager[ContextLevel]:\\n        if fenced:\\n            mode = ContextSwitchMode.NEWFENCE\\n        else:\\n            mode = ContextSwitchMode.NEWSCOPE\\n\\n        return self.new(mode)\\n\\n    def detached(self) -> compiler.CompilerContextManager[ContextLevel]:\\n        return self.new(ContextSwitchMode.DETACHED)\\n\\n    def create_anchor(self, ir: irast.Set, name: str=\\'v\\') -> qlast.Path:\\n        alias = self.aliases.get(name)\\n        self.anchors[alias] = ir\\n        return qlast.Path(\\n            steps=[qlast.ObjectRef(name=alias)],\\n        )\\n\\n    def maybe_create_anchor(\\n        self, ir: Union[irast.Set, qlast.Expr], name: str=\\'v\\',\\n    ) -> qlast.Expr:\\n        if isinstance(ir, irast.Set):\\n            return self.create_anchor(ir, name)\\n        else:\\n            return ir\\n\\n\\nclass CompilerContext(compiler.CompilerContext[ContextLevel]):\\n    ContextLevelClass = ContextLevel\\n    default_mode = ContextSwitchMode.NEW\\n'\n=========================== short test summary info ============================\nFAILED ../dev/::test_contextlevel_disallow_dml_is_optional_str_and_defaults_to_none\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 2,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 457.2,
+  "log": [
+    "13:59:24 history: 65 threads from PRs merged before 2023-03-06",
+    "13:59:36 repo map [jedi]: 8 symbols, 8 defs, 12 refs",
+    "13:59:36 precedents: [(5088, 47.504), (4959, 26.595), (4959, 25.897), (4959, 24.663)]",
+    "13:59:48 intent: add_handling \u2014 Wrap the compilation of UPDATE's WHERE clause in a child context with `disallow_dml = True`, mirroring how SELECT's filter is protected.",
+    "13:59:51   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 585, \"end_line\": 640}",
+    "13:59:53   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 130, \"end_line\": 155}",
+    "13:59:57   tool search_code: {\"pattern\": \"ictx.new\\\\(\\\\)\"}",
+    "14:00:02   tool search_code: {\"pattern\": \"ContextSwitchMode\"}",
+    "14:00:16   tool submit: accepted",
+    "14:00:30 repo map [jedi]: 6 symbols, 6 defs, 12 refs",
+    "14:00:30 precedents: [(5027, 20.619), (4994, 19.85), (5088, 19.758), (4959, 18.659)]",
+    "14:00:39 intent: style \u2014 Replace the hint text 'the top-level WITH block' with 'the enclosing WITH block' (or similar) in all three disallow_dml error hints (INSERT, UPDATE, DELETE).",
+    "14:00:43   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 425, \"end_line\": 445}",
+    "14:00:44   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 574, \"end_line\": 594}",
+    "14:00:44   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 680, \"end_line\": 700}",
+    "14:00:56   tool submit: accepted",
+    "14:01:05 repo map [jedi]: 8 symbols, 8 defs, 12 refs",
+    "14:01:05 precedents: [(5088, 26.143), (5088, 20.486), (5088, 20.121), (5088, 19.358)]",
+    "14:01:13 intent: add_handling \u2014 Set `disallow_dml = True` on the context used to compile the WHERE and ORDER BY clauses inside `compile_InternalGroupQuery`, mirroring the enforcement already added in `compile_SelectQuery`.",
+    "14:01:17   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 370, \"end_line\": 410}",
+    "14:01:26   tool search_code: {\"pattern\": \"ContextSwitchMode.NEW\"}",
+    "14:01:36   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: edb/edgeql/compiler/stmt.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "14:01:38   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 391, \"end_line\": 405}",
+    "14:01:43   tool submit: accepted",
+    "14:01:58 repo map [jedi]: 8 symbols, 8 defs, 12 refs",
+    "14:01:58 precedents: [(5088, 35.936), (5088, 31.948), (5088, 29.141), (5088, 28.987)]",
+    "14:02:09 intent: add_handling \u2014 Compile the LIMIT and OFFSET clauses inside the same `disallow_dml = True` context (`sctx_no_dml`) that is already used for WHERE and ORDER BY, instead of the original `sctx`.",
+    "14:02:11   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 130, \"end_line\": 160}",
+    "14:02:24   tool submit: accepted",
+    "14:02:30 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "14:02:30 precedents: [(5088, 27.955), (5088, 27.901), (5088, 27.141), (5088, 25.226)]",
+    "14:02:39 intent: add_handling \u2014 Add a code comment at the `sctx.new(context.ContextSwitchMode.NEW)` call site explaining that `NEW` mode is used intentionally because it shares the same path scope and anchors, whereas `SUBQUERY` would create isolated copies.",
+    "14:02:45   tool read_file: {\"path\": \"edb/edgeql/compiler/stmt.py\", \"start_line\": 130, \"end_line\": 150}",
+    "14:02:54   tool submit: accepted",
+    "14:03:02 repo map [jedi]: 4 symbols, 3 defs, 12 refs",
+    "14:03:02 precedents: [(4914, 57.274), (4959, 32.929), (4946, 25.787), (4959, 22.125)]",
+    "14:03:13 intent: add_handling \u2014 Add test cases to `test_edgeql_select_where_order_dml` covering: a WITH-alias SELECT with DML in the filter, a short-circuit boolean expression with DML, and DML inside a nested subquery within a filter.",
+    "14:03:20   tool read_file: {\"path\": \"tests/test_edgeql_select.py\", \"start_line\": 8002, \"end_line\": 8061}",
+    "14:03:21   tool search_code: {\"pattern\": \"class TestEdgeQLSelect\"}",
+    "14:03:23   tool search_code: {\"pattern\": \"SCHEMA = .*User|type User\"}",
+    "14:03:23   tool read_file: {\"path\": \"tests/test_edgeql_select.py\", \"start_line\": 28, \"end_line\": 80}",
+    "14:03:25   tool search_code: {\"pattern\": \"type User|type Issue|type BugReport\"}",
+    "14:03:27   tool read_file: {\"path\": \"tests/schemas/issues.esdl\", \"start_line\": 1, \"end_line\": 60}",
+    "14:03:49   tool submit: accepted"
+  ]
+}

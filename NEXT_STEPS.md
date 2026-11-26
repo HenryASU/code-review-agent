@@ -4,7 +4,7 @@ Status and plan as of 2026-11-03 (updated after the first validation session, th
 
 ## Where this stands in one paragraph
 
-The `crfix` prototype is complete and passes 67 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo. Steps 0 and 3 are done. Step 1 is half done: the registry side is confirmed, but the actual pull is still open. Results are in [`validation/README.md`](validation/README.md).
+The `crfix` prototype is complete and passes 76 offline tests, but **every test runs against fixtures or a fake client — nothing that calls a live model has ever run.** Separately, we confirmed that the benchmark the team wants to use (c-CRAB) measures review quality rather than fix quality, which changes how the work should be positioned. The immediate job is a small validation pass that closes the live-model gap and produces two reportable numbers. The plan for that is `crfix_validation_runbook_rev2.pdf` in this repo. Steps 0 and 3 are done. Step 1 is half done: the registry side is confirmed, but the actual pull is still open. Results are in [`validation/README.md`](validation/README.md).
 
 ## What exists, and what is actually verified
 
@@ -20,7 +20,7 @@ The `crfix` prototype is complete and passes 67 offline tests, but **every test 
 | Judge stage | Retry wiring only | The judgment itself |
 | `crfix/evaluate.py` — scorer + ablations | Yes, on synthetic diffs | Against real instances |
 
-Everything that does not call a model is tested. Nothing that calls a model has run.
+Everything that does not call a model is tested. As of 2026-11-04, the Intent, Fix agent and Judge stages have also run live, on three real c-CRAB instances (Steps 4–6). The SCIP backend, the PR harvester and `--test-cmd` against a real suite are still unexercised.
 
 ## What we learned about c-CRAB
 
@@ -72,10 +72,51 @@ Step 8 fills a grid rather than comparing two tracks head to head, because chang
 - **Tests.** 37 → 67, plus a CLI test module (there was none).
 - **Still blocked here:** SCIP on real output (installing external tools was refused), Docker pulls, and everything that needs a model.
 
+**2026-11-04, cloud session with an API key** ([details](validation/README.md)):
+- **Steps 4–6 ran** on `claude-opus-5`, using `ansible-59946`, `python-telegram-bot-3514` and `numpy-12123`.
+  - Step 4: 3/3 intents.
+  - Step 5: 3/3 fixes accepted, each matching upstream's head → merged change in substance.
+  - Step 6: 10/10 Judge verdicts as expected.
+  - Spend: about 69k input and 17k output tokens.
+- **Needs human sign-off** (runbook checkpoints 4–6) before Step 8. The two flagged caveats are in the details.
+- **Found:** `checks._word` does not match `1.16` inside `v1.16`, so numpy's one in-loop rejection was probably a false positive.
+
+**2026-11-04/05, Track B run** ([report](validation/report/crfix_test_results.pdf), [summary](validation/results/trackb/summary.md)):
+- **Step 1 is done here.** The cloud environment can now reach the GHCR blob CDN.
+- **The stock-resolver cell is already published.** c-CRAB ships Claude Code reviews and the stock resolver's scores (`claude-sonnet-4-6`) for all 184 instances. Track B therefore ran crfix only, pinned to `claude-sonnet-4-6`, through `validation/run_trackb.py`.
+- **Scoring is trustworthy.** Re-scoring the published stock diffs reproduced the published scores on 10 of 10 instances.
+- **Results:** 16 of 20 instances completed. crfix passed 8/24 hidden tests and the stock resolver 10/24. They tied on 14 instances, stock won 2, crfix won none. Spend: $51.65.
+- **Main finding:** crfix gave up on 11 of 86 comments after 30 turns, and those comments used 66% of the spend. The usual cause is the literal `introduces` check, which rejects correct fixes that are worded differently (64 of 137 failed checks).
+- **Fixed:** a Jedi crash in `JediIndex.symbols_in_range`.
+- **Next:** loosen the `introduces` and `removes` checks, cap turns and tokens per comment, add prompt caching, then re-run the same 20 instances.
+- **Unfinished, out of budget:** ColossalAI-4080, pandas-35974, pandas-55938, sqlglot-5284.
+
+**2026-11-17, crfix v2 and final runs** (results in `validation/results/trackb/`, summaries `summary_v2.md`, `summary_final.md`, `summary_final_heldout20.md`):
+- **crfix v2:** relaxed `introduces`/`removes` checks (count earlier fixes, match names inside quoted expressions, `v1.16` contains `1.16`), fix-loop caps (`max_fix_turns`, `max_fix_input_tokens`), and prompt caching. 42 offline tests pass.
+- **v2 on the 20 development cases (12-turn cap):** crfix 9/32 vs stock 11/32, $0.87 per case (v1: $3.23). "Must add" rejections fell from 64 to 5. But 22 of 111 comments hit the 12-turn cap.
+- **Final config (20-turn cap):**
+  - 13 of 20 held-out cases (`heldout20.json`): crfix 8/38 vs stock 10/38.
+  - 7 of 20 development cases: 7/9 vs 7/9.
+  - Same score on 18 of these 20 cases; stock better on 2.
+- **API credit ran out.** Five results hit by the credit error were moved to `excluded_credit_exhausted/`. The ablation (`--no-repo-map`) was not run.
+- **The 155 dropped (hard) cases have no published Docker images** (all return 401), so they cannot be scored without building images.
+- **Known gap:** some Claude Code reviews name files without their path (`ssh.py`). crfix skipped those comments: 8 comments, all in ansible-62373, a case where both fixers score 0.
+- **Next:** write the final report from these numbers (the progress report is in `validation/report/progress_report/`).
+
+**2026-11-18, local Mac, branch `subscription-backend`** (handoff: [`HANDOFF.md`](HANDOFF.md)):
+- **Subscription backend.** `crfix/claude_code.py` runs every stage through `claude -p` on a Claude subscription; the fix loop's tools are served to Claude Code over an in-process MCP server. `--backend claude-code` is the default. Usage caps are waited out, not recorded as failures.
+- **Step 1 done locally.** Images pull and run on Apple Silicon (amd64 under emulation). Stock replay reproduces the published score.
+- **crfix now gets the inputs it was designed for.** Earlier Track B runs had an empty review history (effectively the `no_history` ablation) and no PR context. Now: review threads from up to 30 PRs merged before the reviewed PR was opened (no leakage), the PR title/description/diff, the commented diff hunk, and bare file names resolved.
+- **c-CRAB scoring: 234 vs 458 tests.** The released per-instance results count 458 tests; the paper counts the 234 whose comment passed validation. Stock on the 234 is 75/234 = 32.1%, exactly the paper's Table 5. Results now carry both scores; headline the 234.
+- **The 155 dropped cases are mostly unfair tests, not hard fixes.** c-CRAB's test generator sees the whole merged file, so tests can demand unrequested changes or exact text. LLM triage (`validation/triage_tests.py`, partial, 263/772 tests): aligned 26% of tests from the dropped cases vs 72% of the validated 234. Do not present the 155 as "difficult cases".
+- **Martian's Code Review Bench** has CodeRabbit reviews but for 50 PRs with no overlap with c-CRAB and no tests; it can be cited for CodeRabbit's review quality, not used for Track A.
+- **Next:** full 184-instance run on a Max account per `HANDOFF.md`; finish the triage; Track A still needs a CodeRabbit account.
+
 ## Immediate next actions
 
 1. **Finish Step 1: actually pull one image.** Do it locally, or in a cloud environment whose network policy allows `pkg-containers.githubusercontent.com`. Start with `python-telegram-bot__python-telegram-bot-3514` (0.44 GB). The commands are in `validation/README.md`.
-2. **Decide who provides an Anthropic API credential.** This blocks Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
+2. **Human sign-off on Steps 4–6** (`validation/results/step{4,5,6}_*.md`), then decide whether to fix the `_word` boundary issue before Step 8. An API key was available for Steps 4–6; confirm the same credential and spend limit cover Step 8.
+   Previously: **Decide who provides an Anthropic API credential.** This blocked Steps 4–6 and 8. `crfix/llm.py` constructs `anthropic.Anthropic()`, which needs `ANTHROPIC_API_KEY` or an `ant auth login` profile — a Claude subscription will not drive it. The stock c-CRAB resolver is different: it mounts `~/.claude/.credentials.json` into the container, so Step 2 does run on a subscription.
 3. Run Step 2 (stock harness smoke test) on a machine with Docker and the Claude subscription login.
 4. Decide the four open questions below with the team.
 5. Run SCIP for real, locally: `npm i -g @sourcegraph/scip-python`, then put the `scip` CLI from github.com/sourcegraph/scip/releases on PATH. Index one subset repo and compare `crfix context --scip` with the Jedi output in `results/step4prep_grounding.jsonl`.

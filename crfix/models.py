@@ -15,6 +15,15 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class PullRequestContext(BaseModel):
+    """The pull request a comment was left on: what the author was trying to do and what they changed."""
+
+    title: str = ""
+    description: str = ""
+    changed_files: list[str] = Field(default_factory=list)
+    file_patch: str | None = Field(default=None, description="The PR's diff for the commented file.")
+
+
 class ReviewComment(BaseModel):
     """A single inline review comment, as a reviewer left it."""
 
@@ -24,6 +33,7 @@ class ReviewComment(BaseModel):
     body: str
     diff_hunk: str | None = None
     author: str | None = None
+    pr: PullRequestContext | None = None
 
 
 RequestedAction = Literal[

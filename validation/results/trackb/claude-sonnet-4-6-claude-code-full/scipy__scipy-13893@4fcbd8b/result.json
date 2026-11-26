@@ -1,0 +1,427 @@
+{
+  "instance_id": "scipy__scipy-13893@4fcbd8b",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 109
+  },
+  "findings": [
+    {
+      "finding_index": 4,
+      "file": "scipy/optimize/_highs/cython/src/HConst.pxd",
+      "line": 45,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly line 45 in HConst.pxd, replacing the line that had trailing whitespace characters with a truly empty line. This directly addresses the requested style fix. The root cause (trailing spaces left on the separator line) is eliminated rather than masked. No other lines or constructs are touched, so the change is tightly scoped."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Remove the trailing whitespace from the otherwise blank line (line 45) that separates the HighsBasisStatus and SolverOption enum declarations.",
+        "explicit_targets": [
+          "HConst.pxd"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Trailing whitespace on the blank separator line between the HighsBasisStatus and SolverOption enum blocks causes noise in code-style checks.",
+        "out_of_scope": [
+          "Reformatting comments in the HighsBasisStatus enum",
+          "Renaming the HighsBasisStatus enum members",
+          "Changing indentation of the SolverOption block",
+          "Adding or removing blank lines elsewhere in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/scipy/optimize/_highs/cython/src/HConst.pxd\n+++ b/scipy/optimize/_highs/cython/src/HConst.pxd\n@@ -42,7 +42,7 @@\n         HighsBasisStatusNONBASIC \"HighsBasisStatus::NONBASIC\" # nonbasic with no specific bound information - useful for users and postsolve\n         HighsBasisStatusSUPER \"HighsBasisStatus::SUPER\" # Super-basic variable: non-basic and either free and\n                                                         # nonzero or not at a bound. No SCIP equivalent\n-                                        \n+\n     cdef enum SolverOption:\n         SOLVER_OPTION_SIMPLEX \"SolverOption::SOLVER_OPTION_SIMPLEX\" = -1\n         SOLVER_OPTION_CHOOSE \"SolverOption::SOLVER_OPTION_CHOOSE\"\n",
+      "written": [
+        "scipy/optimize/_highs/cython/src/HConst.pxd"
+      ],
+      "tokens": {
+        "input_tokens": 9144,
+        "output_tokens": 639,
+        "cache_creation_input_tokens": 7902,
+        "cache_read_input_tokens": 27531
+      },
+      "seconds": 34.2
+    },
+    {
+      "finding_index": 0,
+      "file": "scipy/optimize/_highs/cython/src/_highs_wrapper.pyx",
+      "line": 688,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:basis.valid_",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the `if basis.valid_:` guard before the `col_status` loop that was requested. It directly addresses the root cause: without this check, an invalid basis (returned by IPM without crossover) would have its meaningless `col_status` entries read and silently populate `marg_bnds` with incorrect values. By wrapping the loop in `if basis.valid_:`, the loop is skipped when the basis is invalid, leaving `marg_bnds` at its zero-initialized state rather than filling it with garbage. The change is minimal and touches only the exact lines identified in the review comment, with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Guard the col_status loop with `if basis.valid_:` so that col_dual values are only read when the basis is valid, preventing silent incorrect marginals when IPM runs without crossover.",
+        "explicit_targets": [
+          "basis.valid_",
+          "basis.col_status"
+        ],
+        "must_introduce": [
+          "basis.valid_"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When using the IPM solver without crossover, getBasis() may return an invalid basis, causing col_status entries to be meaningless and silently producing incorrect marginals for variable bounds.",
+        "out_of_scope": [
+          "Checking basis.valid_ before calling getBasis()",
+          "Skipping the entire else branch when basis is invalid",
+          "Adding a warning when basis.valid_ is False",
+          "Checking row_status validity",
+          "Handling the invalid basis case by falling back to a different marginal computation"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\n+++ b/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\n@@ -688,11 +688,12 @@\n         basis = highs.getBasis()\n \n         # lagrangians for bounds based on column statuses\n-        for ii in range(numcol):\n-            if HighsBasisStatusLOWER == basis.col_status[ii]:\n-                marg_bnds[0, ii] = solution.col_dual[ii]\n-            elif HighsBasisStatusUPPER == basis.col_status[ii]:\n-                marg_bnds[1, ii] = solution.col_dual[ii]\n+        if basis.valid_:\n+            for ii in range(numcol):\n+                if HighsBasisStatusLOWER == basis.col_status[ii]:\n+                    marg_bnds[0, ii] = solution.col_dual[ii]\n+                elif HighsBasisStatusUPPER == basis.col_status[ii]:\n+                    marg_bnds[1, ii] = solution.col_dual[ii]\n \n         return {\n             'status': <int> model_status,\n",
+      "written": [
+        "scipy/optimize/_highs/cython/src/_highs_wrapper.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 8090,
+        "output_tokens": 805,
+        "cache_creation_input_tokens": 9294,
+        "cache_read_input_tokens": 46440
+      },
+      "seconds": 42.2
+    },
+    {
+      "finding_index": 2,
+      "file": "scipy/optimize/_linprog_highs.py",
+      "line": 382,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff guards the marginals OptimizeResult construction behind a `'lambda' in res` check \u2014 the same sentinel already used to populate `marg_ineqlin`, `marg_eqlin`, etc. When `'lambda'` is absent (no optimal solution), `marginals` is set to plain `None` rather than a hollow `OptimizeResult`. This means any caller that skips the `res.success` check and tries `res.marginals.ineqlin` will get an `AttributeError` on `NoneType` instead of silently receiving `None`, which is exactly the hazard the reviewer called out. The root cause (unconditional construction of the OptimizeResult) is removed, not masked. The change is tightly scoped to the marginals assignment in `sol` with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Guard the unconditional insertion of the `marginals` OptimizeResult so that callers cannot silently proceed with all-None marginals when the solver did not find an optimal solution.",
+        "explicit_targets": [
+          "marginals",
+          "sol"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "res.marginals always exists and res.marginals.ineqlin is None on failure rather than raising AttributeError, which may silently mask downstream errors if calling code uses the None marginals without checking res.success first.",
+        "out_of_scope": [
+          "changing the None values stored in marg_ineqlin / marg_eqlin / marg_upper / marg_lower",
+          "adding a res.success check elsewhere in the codebase",
+          "altering what happens to res.x on failure",
+          "modifying the marginals computation logic"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The comment describes a potential silent-failure hazard but does not prescribe a remedy. Are you asking that `marginals` be omitted from `sol` entirely when the solver did not reach an optimal solution (i.e., make it conditional on `res['status'] == MODEL_STATUS_OPTIMAL`), or are you requesting a different guard \u2014 for example, setting `marginals` to `None` rather than a hollow `OptimizeResult`, or raising/warning when `None` fields are accessed?"
+      },
+      "diff": "--- a/scipy/optimize/_linprog_highs.py\n+++ b/scipy/optimize/_linprog_highs.py\n@@ -380,14 +380,19 @@\n     else:\n         status, message = statuses[res['status']]\n \n+    if 'lambda' in res:\n+        marginals = OptimizeResult({\n+            'ineqlin': marg_ineqlin,\n+            'eqlin': marg_eqlin,\n+            'upper': marg_upper,\n+            'lower': marg_lower,\n+        })\n+    else:\n+        marginals = None\n+\n     sol = {'x': np.array(res['x']) if 'x' in res else None,\n            'slack': slack,\n-           'marginals': OptimizeResult({\n-               'ineqlin': marg_ineqlin,\n-               'eqlin': marg_eqlin,\n-               'upper': marg_upper,\n-               'lower': marg_lower,\n-           }),\n+           'marginals': marginals,\n            'fun': res.get('fun'),\n            'con': con,\n            'status': status,\n",
+      "written": [
+        "scipy/optimize/_linprog_highs.py"
+      ],
+      "tokens": {
+        "input_tokens": 8476,
+        "output_tokens": 1203,
+        "cache_creation_input_tokens": 6578,
+        "cache_read_input_tokens": 8608
+      },
+      "seconds": 53.0
+    },
+    {
+      "finding_index": 1,
+      "file": "scipy/optimize/_linprog_highs.py",
+      "line": 361,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:np.array(res['marg_bnds'][1, :])",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:np.array(res['marg_bnds'][0, :])",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:res['marg_bnds'][1, :]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:res['marg_bnds'][0, :]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff converts `res['marg_bnds']` to a full numpy array first (`marg_bnds = np.array(res['marg_bnds'])`), then slices it to get `marg_upper` and `marg_lower`. The resulting slices are numpy array views, which behave as proper ndarrays \u2014 this directly resolves the memoryview issue described in the review comment. The approach is slightly different from the exact pattern requested (`np.array(res['marg_bnds'][1, :])` / `np.array(res['marg_bnds'][0, :])`), but is functionally equivalent and arguably cleaner since it avoids duplicating the conversion. The root cause (Cython memoryview objects propagating to the user) is eliminated at the source, consistent with how `marg_ineqlin` and `marg_eqlin` are handled. No out-of-scope changes were introduced."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Wrap the marg_upper and marg_lower assignments with np.array() so they return numpy arrays instead of Cython typed memoryview slices, consistent with marg_ineqlin and marg_eqlin.",
+        "explicit_targets": [
+          "marg_upper",
+          "marg_lower",
+          "res['marg_bnds'][1, :]",
+          "res['marg_bnds'][0, :]"
+        ],
+        "must_introduce": [
+          "np.array(res['marg_bnds'][1, :])",
+          "np.array(res['marg_bnds'][0, :])"
+        ],
+        "must_remove": [
+          "res['marg_bnds'][1, :]",
+          "res['marg_bnds'][0, :]"
+        ],
+        "reported_symptom": "Users accessing res.marginals.upper / res.marginals.lower receive a memoryview object instead of an ndarray, which can cause failures in JSON serialization and certain numpy operations.",
+        "out_of_scope": [
+          "changing the indexing order of marg_bnds rows",
+          "refactoring how marg_ineqlin or marg_eqlin are computed",
+          "adding type checks or assertions elsewhere",
+          "modifying the OptimizeResult structure for marginals"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/scipy/optimize/_linprog_highs.py\n+++ b/scipy/optimize/_linprog_highs.py\n@@ -358,8 +358,9 @@\n         lamda = res['lambda']\n         marg_ineqlin = np.array(lamda[:len(b_ub)])\n         marg_eqlin = np.array(lamda[len(b_ub):])\n-        marg_upper = res['marg_bnds'][1, :]\n-        marg_lower = res['marg_bnds'][0, :]\n+        marg_bnds = np.array(res['marg_bnds'])\n+        marg_upper = marg_bnds[1, :]\n+        marg_lower = marg_bnds[0, :]\n     else:\n         marg_ineqlin, marg_eqlin = None, None\n         marg_upper, marg_lower = None, None\n",
+      "written": [
+        "scipy/optimize/_linprog_highs.py"
+      ],
+      "tokens": {
+        "input_tokens": 9198,
+        "output_tokens": 1239,
+        "cache_creation_input_tokens": 8023,
+        "cache_read_input_tokens": 18417
+      },
+      "seconds": 59.4
+    },
+    {
+      "finding_index": 3,
+      "file": "scipy/optimize/tests/test_linprog.py",
+      "line": 1693,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:options=self.options",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `options=self.options` to exactly the four linprog calls inside f_bub, f_beq, f_lb, and f_ub in test_marginals \u2014 precisely what was requested. This directly fixes the root cause (perturbed sub-problems using default options instead of self.options) rather than masking symptoms. No other changes were made."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Pass `options=self.options` to every `linprog` call inside the inner functions `f_bub`, `f_beq`, `f_lb`, and `f_ub` in `test_marginals` so the perturbed sub-problems use the same solver options as the main solve.",
+        "explicit_targets": [
+          "f_bub",
+          "f_beq",
+          "f_lb",
+          "f_ub",
+          "test_marginals"
+        ],
+        "must_introduce": [
+          "options=self.options"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Perturbed sub-problems in the finite-difference gradient estimation are solved with default solver options rather than self.options, potentially causing spurious test failures or masking real sign/scale errors in the marginals.",
+        "out_of_scope": [
+          "adding options=self.options to test_complementary_slackness inner logic",
+          "changing approx_derivative method or step size",
+          "changing the seed or random problem used in test_marginals",
+          "modifying assert_allclose tolerances",
+          "adding options to the main linprog call in test_marginals (it already has options=self.options)"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/scipy/optimize/tests/test_linprog.py\n+++ b/scipy/optimize/tests/test_linprog.py\n@@ -1687,7 +1687,7 @@\n         # sensitivity w.r.t. b_ub\n         def f_bub(x):\n             return linprog(c, A_ub, x, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         dfdbub = approx_derivative(f_bub, b_ub, method='3-point', f0=res.fun)\n         assert_allclose(res.marginals.ineqlin, dfdbub)\n@@ -1695,7 +1695,7 @@\n         # sensitivity w.r.t. b_eq\n         def f_beq(x):\n             return linprog(c, A_ub, b_ub, A_eq, x, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         dfdbeq = approx_derivative(f_beq, b_eq, method='3-point', f0=res.fun)\n         assert_allclose(res.marginals.eqlin, dfdbeq)\n@@ -1704,7 +1704,7 @@\n         def f_lb(x):\n             bounds = np.array([x, ub]).T\n             return linprog(c, A_ub, b_ub, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         with np.errstate(invalid='ignore'):\n             # approx_derivative has trouble where lb is infinite\n@@ -1717,7 +1717,7 @@\n         def f_ub(x):\n             bounds = np.array([lb, x]).T\n             return linprog(c, A_ub, b_ub, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         with np.errstate(invalid='ignore'):\n             dfdub = approx_derivative(f_ub, ub, method='3-point', f0=res.fun)\n",
+      "written": [
+        "scipy/optimize/tests/test_linprog.py"
+      ],
+      "tokens": {
+        "input_tokens": 10397,
+        "output_tokens": 779,
+        "cache_creation_input_tokens": 8790,
+        "cache_read_input_tokens": 10950
+      },
+      "seconds": 37.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 45305,
+    "output_tokens": 4665,
+    "cache_creation_input_tokens": 40587,
+    "cache_read_input_tokens": 111946
+  },
+  "diff": "diff --git a/scipy/optimize/_highs/cython/src/HConst.pxd b/scipy/optimize/_highs/cython/src/HConst.pxd\nindex 316c208a14..2454d1f651 100644\n--- a/scipy/optimize/_highs/cython/src/HConst.pxd\n+++ b/scipy/optimize/_highs/cython/src/HConst.pxd\n@@ -42,7 +42,7 @@ cdef extern from \"HConst.h\" nogil:\n         HighsBasisStatusNONBASIC \"HighsBasisStatus::NONBASIC\" # nonbasic with no specific bound information - useful for users and postsolve\n         HighsBasisStatusSUPER \"HighsBasisStatus::SUPER\" # Super-basic variable: non-basic and either free and\n                                                         # nonzero or not at a bound. No SCIP equivalent\n-                                        \n+\n     cdef enum SolverOption:\n         SOLVER_OPTION_SIMPLEX \"SolverOption::SOLVER_OPTION_SIMPLEX\" = -1\n         SOLVER_OPTION_CHOOSE \"SolverOption::SOLVER_OPTION_CHOOSE\"\ndiff --git a/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx b/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\nindex 579f7e057a..b3c6b8a132 100644\n--- a/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\n+++ b/scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\n@@ -688,11 +688,12 @@ def _highs_wrapper(\n         basis = highs.getBasis()\n \n         # lagrangians for bounds based on column statuses\n-        for ii in range(numcol):\n-            if HighsBasisStatusLOWER == basis.col_status[ii]:\n-                marg_bnds[0, ii] = solution.col_dual[ii]\n-            elif HighsBasisStatusUPPER == basis.col_status[ii]:\n-                marg_bnds[1, ii] = solution.col_dual[ii]\n+        if basis.valid_:\n+            for ii in range(numcol):\n+                if HighsBasisStatusLOWER == basis.col_status[ii]:\n+                    marg_bnds[0, ii] = solution.col_dual[ii]\n+                elif HighsBasisStatusUPPER == basis.col_status[ii]:\n+                    marg_bnds[1, ii] = solution.col_dual[ii]\n \n         return {\n             'status': <int> model_status,\ndiff --git a/scipy/optimize/_linprog_highs.py b/scipy/optimize/_linprog_highs.py\nindex aded503f51..19c0133eac 100644\n--- a/scipy/optimize/_linprog_highs.py\n+++ b/scipy/optimize/_linprog_highs.py\n@@ -358,8 +358,9 @@ def _linprog_highs(lp, solver, time_limit=None, presolve=True,\n         lamda = res['lambda']\n         marg_ineqlin = np.array(lamda[:len(b_ub)])\n         marg_eqlin = np.array(lamda[len(b_ub):])\n-        marg_upper = res['marg_bnds'][1, :]\n-        marg_lower = res['marg_bnds'][0, :]\n+        marg_bnds = np.array(res['marg_bnds'])\n+        marg_upper = marg_bnds[1, :]\n+        marg_lower = marg_bnds[0, :]\n     else:\n         marg_ineqlin, marg_eqlin = None, None\n         marg_upper, marg_lower = None, None\n@@ -380,14 +381,19 @@ def _linprog_highs(lp, solver, time_limit=None, presolve=True,\n     else:\n         status, message = statuses[res['status']]\n \n+    if 'lambda' in res:\n+        marginals = OptimizeResult({\n+            'ineqlin': marg_ineqlin,\n+            'eqlin': marg_eqlin,\n+            'upper': marg_upper,\n+            'lower': marg_lower,\n+        })\n+    else:\n+        marginals = None\n+\n     sol = {'x': np.array(res['x']) if 'x' in res else None,\n            'slack': slack,\n-           'marginals': OptimizeResult({\n-               'ineqlin': marg_ineqlin,\n-               'eqlin': marg_eqlin,\n-               'upper': marg_upper,\n-               'lower': marg_lower,\n-           }),\n+           'marginals': marginals,\n            'fun': res.get('fun'),\n            'con': con,\n            'status': status,\ndiff --git a/scipy/optimize/tests/test_linprog.py b/scipy/optimize/tests/test_linprog.py\nindex 112c76cfd4..946633cbe4 100644\n--- a/scipy/optimize/tests/test_linprog.py\n+++ b/scipy/optimize/tests/test_linprog.py\n@@ -1687,7 +1687,7 @@ class LinprogHiGHSTests(LinprogCommonTests):\n         # sensitivity w.r.t. b_ub\n         def f_bub(x):\n             return linprog(c, A_ub, x, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         dfdbub = approx_derivative(f_bub, b_ub, method='3-point', f0=res.fun)\n         assert_allclose(res.marginals.ineqlin, dfdbub)\n@@ -1695,7 +1695,7 @@ class LinprogHiGHSTests(LinprogCommonTests):\n         # sensitivity w.r.t. b_eq\n         def f_beq(x):\n             return linprog(c, A_ub, b_ub, A_eq, x, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         dfdbeq = approx_derivative(f_beq, b_eq, method='3-point', f0=res.fun)\n         assert_allclose(res.marginals.eqlin, dfdbeq)\n@@ -1704,7 +1704,7 @@ class LinprogHiGHSTests(LinprogCommonTests):\n         def f_lb(x):\n             bounds = np.array([x, ub]).T\n             return linprog(c, A_ub, b_ub, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         with np.errstate(invalid='ignore'):\n             # approx_derivative has trouble where lb is infinite\n@@ -1717,7 +1717,7 @@ class LinprogHiGHSTests(LinprogCommonTests):\n         def f_ub(x):\n             bounds = np.array([lb, x]).T\n             return linprog(c, A_ub, b_ub, A_eq, b_eq, bounds,\n-                           method=self.method).fun\n+                           method=self.method, options=self.options).fun\n \n         with np.errstate(invalid='ignore'):\n             dfdub = approx_derivative(f_ub, ub, method='3-point', f0=res.fun)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_complementary_slackness_uses_atol_not_plus_one FAILED       [100%]\n\n=================================== FAILURES ===================================\n_____________ test_complementary_slackness_uses_atol_not_plus_one ______________\ntest_review_comment_0.py:14: in test_complementary_slackness_uses_atol_not_plus_one\n    assert \"assert_allclose(resid + 1, 1)\" not in source, (\nE   AssertionError: Expected the old workaround `assert_allclose(resid + 1, 1)` to be removed and replaced with an explicit absolute tolerance.\nE   assert 'assert_allc...esid + 1, 1)' not in '\"\"\"\\nUnit t...od\": \"ID\"}\\n'\nE     \nE     'assert_allclose(resid + 1, 1)' is contained here:\nE       \"\"\"\nE       Unit test for Linear Programming\nE       \"\"\"\nE       import sys\nE       ...\nE     \nE     ...Full output truncated (2149 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_complementary_slackness_uses_atol_not_plus_one - Assertio...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "n' as an OptimizeResult (moved from the old top-level 'marginals').\nE   assert None\nE    +  where None = <function search at 0x7ffffedfa160>(\"sol\\\\s*=\\\\s*\\\\{[\\\\s\\\\S]*'ineqlin'\\\\s*:\\\\s*OptimizeResult\\\\s*\\\\(\", '\"\"\"HiGHS Linear Optimization Methods\\n\\nInterface to HiGHS linear optimization software.\\nhttps://www.maths.ed.ac.uk/hall/HiGHS/\\n\\n.. versionadded:: 1.5.0\\n\\nReferences\\n----------\\n.. [1] Q. Huangfu and J.A.J. Hall. \"Parallelizing the dual revised simplex\\n           method.\" Mathematical Programming Computation, 10 (1), 119-142,\\n           2018. DOI: 10.1007/s12532-017-0130-5\\n\\n\"\"\"\\n\\nimport inspect\\nimport numpy as np\\nfrom .optimize import _check_unknown_options, OptimizeWarning, OptimizeResult\\nfrom warnings import warn\\nfrom ._highs._highs_wrapper import _highs_wrapper\\nfrom ._highs._highs_constants import (\\n    CONST_I_INF,\\n    CONST_INF,\\n    MESSAGE_LEVEL_MINIMAL,\\n\\n    MODEL_STATUS_NOTSET,\\n    MODEL_STATUS_LOAD_ERROR,\\n    MODEL_STATUS_MODEL_ERROR,\\n    MODEL_STATUS_PRESOLVE_ERROR,\\n    MODEL_STATUS_SOLVE_ERROR,\\n    MODEL_STATUS_POSTSOLVE_ERROR,\\n    MODEL_STATUS_MODEL_EMPTY,\\n    MODEL_STATUS_PRIMAL_INFEASIBLE,\\n    MODEL_STATUS_PRIMAL_UNBOUNDED,\\n    MODEL_STATUS_OPTIMAL,\\n    MODEL_STATUS_REACHED_DUAL_OBJECTIVE_VALUE_UPPER_BOUND\\n    as MODEL_STATUS_RDOVUB,\\n    MODEL_STATUS_REACHED_TIME_LIMIT,\\n    MODEL_STATUS_REACHED_ITERATION_LIMIT,\\n    MODEL_STATUS_PRI...scaled_status, unscaled_message = statuses[res[\"unscaled_status\"]]\\n        status, message = 4, (\\'An optimal solution to the scaled model was \\'\\n                              f\\'found but was {unscaled_message} in the \\'\\n                              \\'unscaled model. For more information run with \\'\\n                              \\'the option `disp: True`.\\')\\n    else:\\n        status, message = statuses[res[\\'status\\']]\\n\\n    if \\'lambda\\' in res:\\n        marginals = OptimizeResult({\\n            \\'ineqlin\\': marg_ineqlin,\\n            \\'eqlin\\': marg_eqlin,\\n            \\'upper\\': marg_upper,\\n            \\'lower\\': marg_lower,\\n        })\\n    else:\\n        marginals = None\\n\\n    sol = {\\'x\\': np.array(res[\\'x\\']) if \\'x\\' in res else None,\\n           \\'slack\\': slack,\\n           \\'marginals\\': marginals,\\n           \\'fun\\': res.get(\\'fun\\'),\\n           \\'con\\': con,\\n           \\'status\\': status,\\n           \\'success\\': res[\\'status\\'] == MODEL_STATUS_OPTIMAL,\\n           \\'message\\': message,\\n           \\'nit\\': res.get(\\'simplex_nit\\', 0) or res.get(\\'ipm_nit\\', 0),\\n           \\'crossover_nit\\': res.get(\\'crossover_nit\\'),\\n           }\\n\\n    return sol\\n')\nE    +    where <function search at 0x7ffffedfa160> = re.search\n=========================== short test summary info ============================\nFAILED ../dev::test_linprog_highs_returns_fields_moved_from_marginals_to_sections\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 361.2,
+  "log": [
+    "12:11:21 history: 109 threads from PRs merged before 2021-04-19",
+    "12:11:21 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "12:11:21 precedents: [(13770, 12.157), (13765, 10.467), (13706, 9.133), (13863, 8.766)]",
+    "12:11:28 intent: style \u2014 Remove the trailing whitespace from the otherwise blank line (line 45) that separates the HighsBasisStatus and SolverOption enum declarations.",
+    "12:11:33   tool read_file: {\"path\": \"scipy/optimize/_highs/cython/src/HConst.pxd\", \"start_line\": 37, \"end_line\": 50}",
+    "12:11:40   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: scipy/optimize/_highs/cython/src/HConst.pxd: `old` text not found; it must match exactly once (include surrounding lines)",
+    "12:11:44   tool search_code: {\"pattern\": \"nonzero or not at a bound\"}",
+    "12:11:49   tool submit: accepted",
+    "12:11:59 repo map [jedi]: 3 symbols, 0 defs, 7 refs",
+    "12:11:59 precedents: [(13721, 14.61), (13765, 13.971), (13888, 11.945), (13877, 11.204)]",
+    "12:12:07 intent: add_handling \u2014 Guard the col_status loop with `if basis.valid_:` so that col_dual values are only read when the basis is valid, preventing silent incorrect marginals when IPM runs without crossover.",
+    "12:12:10   tool read_file: {\"path\": \"scipy/optimize/_highs/cython/src/_highs_wrapper.pyx\", \"start_line\": 683, \"end_line\": 715}",
+    "12:12:10   tool search_code: {\"pattern\": \"valid_\"}",
+    "12:12:12   tool search_code: {\"pattern\": \"valid_.*HighsBasis\"}",
+    "12:12:14   tool find_definition: {\"symbol\": \"HighsBasis\"}",
+    "12:12:15   tool search_code: {\"pattern\": \"HighsBasis\"}",
+    "12:12:17   tool read_file: {\"path\": \"scipy/optimize/_highs/cython/src/HighsLp.pxd\", \"start_line\": 44, \"end_line\": 55}",
+    "12:12:31   tool submit: accepted",
+    "12:12:37 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "12:12:37 precedents: [(13721, 26.93), (13759, 15.304), (13863, 13.971), (13778, 13.963)]",
+    "12:12:53 intent: add_handling \u2014 Guard the unconditional insertion of the `marginals` OptimizeResult so that callers cannot silently proceed with all-None marginals when the solver did not find an optimal solution.",
+    "12:12:59   tool read_file: {\"path\": \"scipy/optimize/_linprog_highs.py\", \"start_line\": 350, \"end_line\": 410}",
+    "12:13:22   tool submit: accepted",
+    "12:13:34 repo map [jedi]: 2 symbols, 1 defs, 7 refs",
+    "12:13:34 precedents: [(13713, 14.767), (13706, 14.469), (13778, 13.41), (13713, 13.057)]",
+    "12:13:42 intent: fix_bug \u2014 Wrap the marg_upper and marg_lower assignments with np.array() so they return numpy arrays instead of Cython typed memoryview slices, consistent with marg_ineqlin and marg_eqlin.",
+    "12:13:48   tool read_file: {\"path\": \"scipy/optimize/_linprog_highs.py\", \"start_line\": 356, \"end_line\": 366}",
+    "12:13:59   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:res['marg_bnds'][1, :]: reviewer asked to remove/replace `res['marg_bnds'][1, :]` but the fix keeps it\n- removes:res['marg_bnds'][0, :]: reviewer asked to remove/replace `res['marg_bnds'][0, :]` but the fix keeps it",
+    "12:14:17   tool submit: accepted",
+    "12:14:34 repo map [jedi]: 5 symbols, 2 defs, 8 refs",
+    "12:14:34 precedents: [(13706, 27.058), (13712, 14.4), (13786, 11.773), (13863, 10.576)]",
+    "12:14:44 intent: fix_bug \u2014 Pass `options=self.options` to every `linprog` call inside the inner functions `f_bub`, `f_beq`, `f_lb`, and `f_ub` in `test_marginals` so the perturbed sub-problems use the same solver options as the main solve.",
+    "12:14:47   tool read_file: {\"path\": \"scipy/optimize/tests/test_linprog.py\", \"start_line\": 1686, \"end_line\": 1730}",
+    "12:15:01   tool submit: accepted"
+  ]
+}

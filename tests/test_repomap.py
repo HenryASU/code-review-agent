@@ -73,6 +73,18 @@ def test_open_index_prefers_scip(physics):
     assert open_index(physics).backend == "jedi"
 
 
+def test_jedi_symbols_survive_inference_errors(shop, monkeypatch):
+    # Jedi raises on some real code (AttributeError in its flow analysis on sympy); grounding must degrade, not crash.
+    import jedi
+
+    def boom(self, *args, **kwargs):
+        raise AttributeError("'NoneType' object has no attribute 'type'")
+
+    monkeypatch.setattr(jedi.Script, "goto", boom)
+    syms = JediIndex(shop).symbols_in_range("shop/models.py", 16, 16)
+    assert syms  # each name falls back to itself instead of aborting the whole range
+
+
 # -- robustness on real code (found by validation/ground_subset.py) -------------
 
 MULTILINE = '''\

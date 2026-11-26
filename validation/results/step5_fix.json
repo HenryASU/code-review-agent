@@ -1,0 +1,239 @@
+{
+  "model": "claude-opus-5",
+  "usage": {
+    "input_tokens": 32666,
+    "output_tokens": 5113
+  },
+  "rows": [
+    {
+      "instance_id": "ansible__ansible-59946@fbe8544",
+      "comment": {
+        "file": "lib/ansible/utils/display.py",
+        "line": 113,
+        "end_line": null,
+        "body": "shouldn't we keep the previous check also (make it an `and`) to avoid `None` values instead of list or list of empty items?",
+        "diff_hunk": "@@ -110,7 +110,7 @@ def __init__(self, verbosity=0):\n                 cmd = subprocess.Popen([self.b_cowsay, \"-l\"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n                 (out, err) = cmd.communicate()\n                 self.cows_available = set([to_text(c) for c in out.split()])\n-                if C.ANSIBLE_COW_WHITELIST:\n+                if any(C.ANSIBLE_COW_WHITELIST):",
+        "author": null
+      },
+      "judge_attempts": 1,
+      "submissions": 1,
+      "check_rejections": [],
+      "tool_calls": [
+        "read_file: {\"path\": \"lib/ansible/utils/display.py\", \"start_line\": 105, \"end_line\": 120}"
+      ],
+      "plan": {
+        "outcome": "edit",
+        "no_change_reason": null,
+        "restated_request": "Keep the previous truthiness check on C.ANSIBLE_COW_WHITELIST and combine it with the new any() check via `and`, so a None or empty whitelist is handled safely.",
+        "root_cause": "`any(C.ANSIBLE_COW_WHITELIST)` assumes the config value is iterable; if ANSIBLE_COW_WHITELIST is None (unset/misconfigured) any() raises TypeError, which here is silently swallowed by the except clause and disables cowsay entirely. The guard must first verify the whitelist is a non-empty value before iterating it.",
+        "why_not_symptom_fix": "The tempting shallow fix is to rely on the surrounding try/except to absorb the TypeError (or to coerce/default the constant elsewhere). That hides the failure and wrongly turns off cowsay; the correct fix is the short-circuit truthiness guard the reviewer asked for, right at the check.",
+        "evidence": [
+          "lib/ansible/utils/display.py:113 currently calls any() directly on C.ANSIBLE_COW_WHITELIST with no prior truthiness check",
+          "The enclosing bare `except Exception` at line 115 sets self.b_cowsay = False, so a TypeError from None would silently disable cowsay rather than surface"
+        ],
+        "edits": [
+          {
+            "file": "lib/ansible/utils/display.py",
+            "old": "                if any(C.ANSIBLE_COW_WHITELIST):",
+            "new": "                if C.ANSIBLE_COW_WHITELIST and any(C.ANSIBLE_COW_WHITELIST):"
+          }
+        ],
+        "follow_ups": []
+      },
+      "diff": "--- a/lib/ansible/utils/display.py\n+++ b/lib/ansible/utils/display.py\n@@ -110,7 +110,7 @@\n                 cmd = subprocess.Popen([self.b_cowsay, \"-l\"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n                 (out, err) = cmd.communicate()\n                 self.cows_available = set([to_text(c) for c in out.split()])\n-                if any(C.ANSIBLE_COW_WHITELIST):\n+                if C.ANSIBLE_COW_WHITELIST and any(C.ANSIBLE_COW_WHITELIST):\n                     self.cows_available = set(C.ANSIBLE_COW_WHITELIST).intersection(self.cows_available)\n             except Exception:\n                 # could not execute cowsay for some reason\n",
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:C.ANSIBLE_COW_WHITELIST and any(C.ANSIBLE_COW_WHITELIST)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes exactly the requested line to `if C.ANSIBLE_COW_WHITELIST and any(C.ANSIBLE_COW_WHITELIST):`, matching the required introduction verbatim. The short-circuit guard removes the underlying risk of calling any() on None/empty values rather than relying on the surrounding try/except to swallow a TypeError. No other lines or behaviors were touched."
+      },
+      "accepted": true,
+      "log": [
+        "repo map [jedi]: 3 symbols, 2 defs, 0 refs",
+        "precedents: []",
+        "intent: add_handling \u2014 Restore the previous truthiness check on C.ANSIBLE_COW_WHITELIST and combine it with the new any() check using `and`, so a None (or empty/all-empty) whitelist is handled safely.",
+        "  tool read_file: {\"path\": \"lib/ansible/utils/display.py\", \"start_line\": 105, \"end_line\": 120}",
+        "  tool submit: accepted"
+      ],
+      "reference_fix": "diff --git a/lib/ansible/utils/display.py b/lib/ansible/utils/display.py\nindex c9db5446..b0253c83 100644\n--- a/lib/ansible/utils/display.py\n+++ b/lib/ansible/utils/display.py\n@@ -110,7 +110,7 @@ class Display(with_metaclass(Singleton, object)):\n                 cmd = subprocess.Popen([self.b_cowsay, \"-l\"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n                 (out, err) = cmd.communicate()\n                 self.cows_available = set([to_text(c) for c in out.split()])\n-                if any(C.ANSIBLE_COW_WHITELIST):\n+                if C.ANSIBLE_COW_WHITELIST and any(C.ANSIBLE_COW_WHITELIST):\n                     self.cows_available = set(C.ANSIBLE_COW_WHITELIST).intersection(self.cows_available)\n             except Exception:\n                 # could not execute cowsay for some reason",
+      "seconds": 18.5,
+      "tokens": {
+        "input_tokens": 8680,
+        "output_tokens": 926
+      }
+    },
+    {
+      "instance_id": "numpy__numpy-12123@1c2abd3",
+      "comment": {
+        "file": "numpy/lib/type_check.py",
+        "line": 496,
+        "end_line": null,
+        "body": "I think we are headed toward using the version deprecated rather than the version in which we intend to remove it. The latter may change, the first is fixed and helps folks downstream know how to set up version dependent workarounds.",
+        "diff_hunk": "@@ -486,6 +491,10 @@ def asscalar(a):\n     24\n \n     \"\"\"\n+\n+    # 2018-10-10, 1.16\n+    warnings.warn('np.asscalar(a) will be removed in v1.18 of numpy, use '",
+        "author": null
+      },
+      "judge_attempts": 1,
+      "submissions": 2,
+      "check_rejections": [
+        "Submission rejected \u2014 revise and resubmit:\n- introduces:1.16: reviewer asked for `1.16` but the fix does not add it"
+      ],
+      "tool_calls": [
+        "read_file: {\"path\": \"numpy/lib/type_check.py\", \"start_line\": 460, \"end_line\": 500}"
+      ],
+      "plan": {
+        "outcome": "edit",
+        "no_change_reason": null,
+        "restated_request": "State the deprecation version (1.16) in the warning message instead of the planned removal version (v1.18).",
+        "root_cause": "The DeprecationWarning text advertised a removal version that may change, rather than the fixed version in which np.asscalar was deprecated, which is what downstream users need for version-dependent workarounds.",
+        "why_not_symptom_fix": "A tempting shallow fix would be to bump the removal version (e.g. v1.19) or add a docs note; that keeps the mutable removal version in the message and still doesn't give users the fixed deprecation version they need.",
+        "evidence": [
+          "Docstring at numpy/lib/type_check.py:473 already says '.. deprecated:: 1.16'",
+          "Code comment at numpy/lib/type_check.py:495 is '# 2018-10-10, 1.16', the deprecation date/version"
+        ],
+        "edits": [
+          {
+            "file": "numpy/lib/type_check.py",
+            "old": "    warnings.warn('np.asscalar(a) will be removed in v1.18 of numpy, use '\n                  'a.item() instead', DeprecationWarning, stacklevel=1)",
+            "new": "    warnings.warn('np.asscalar(a) is deprecated since NumPy 1.16, use '\n                  'a.item() instead', DeprecationWarning, stacklevel=1)"
+          }
+        ],
+        "follow_ups": []
+      },
+      "diff": "--- a/numpy/lib/type_check.py\n+++ b/numpy/lib/type_check.py\n@@ -493,7 +493,7 @@\n     \"\"\"\n \n     # 2018-10-10, 1.16\n-    warnings.warn('np.asscalar(a) will be removed in v1.18 of numpy, use '\n+    warnings.warn('np.asscalar(a) is deprecated since NumPy 1.16, use '\n                   'a.item() instead', DeprecationWarning, stacklevel=1)\n     return a.item()\n \n",
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:1.16",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:v1.18",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff rewords the DeprecationWarning to state the deprecation version (1.16) and removes the 'v1.18' removal version, exactly as requested. This removes the mutable removal version from the message, giving downstream users the fixed deprecation version. No other changes were made\u2014category, stacklevel, comment, and docstring remain untouched."
+      },
+      "accepted": true,
+      "log": [
+        "repo map [jedi]: 2 symbols, 2 defs, 10 refs",
+        "precedents: []",
+        "intent: other \u2014 Reword the DeprecationWarning message to state the version in which np.asscalar was deprecated (1.16) instead of the version in which it is planned to be removed (v1.18).",
+        "  tool read_file: {\"path\": \"numpy/lib/type_check.py\", \"start_line\": 460, \"end_line\": 500}",
+        "  tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:1.16: reviewer asked for `1.16` but the fix does not add it",
+        "  tool submit: accepted"
+      ],
+      "reference_fix": "diff --git a/numpy/lib/type_check.py b/numpy/lib/type_check.py\nindex 8c79da7..603da85 100644\n--- a/numpy/lib/type_check.py\n+++ b/numpy/lib/type_check.py\n@@ -493,7 +493,7 @@ def asscalar(a):\n     \"\"\"\n \n     # 2018-10-10, 1.16\n-    warnings.warn('np.asscalar(a) will be removed in v1.18 of numpy, use '\n+    warnings.warn('np.asscalar(a) is deprecated since NumPy v1.16, use '\n                   'a.item() instead', DeprecationWarning, stacklevel=1)\n     return a.item()",
+      "seconds": 24.6,
+      "tokens": {
+        "input_tokens": 13816,
+        "output_tokens": 1550
+      }
+    },
+    {
+      "instance_id": "python-telegram-bot__python-telegram-bot-3514@d5c0a5c",
+      "comment": {
+        "file": "telegram/_utils/markup.py",
+        "line": 44,
+        "end_line": null,
+        "body": "At this point we haven't yet established that the rows are sequences as well. `check_keyboard_type([1])` would raise an exception with this addition IISC \u2026",
+        "diff_hunk": "@@ -31,14 +31,19 @@ class ``telegram.ReplyMarkup``.\n \n \n def check_keyboard_type(keyboard: object) -> bool:\n-    \"\"\"Checks if the keyboard provided is of the correct type - A list of lists.\n+    \"\"\"Checks if the keyboard provided is of the correct type - A sequence of sequences.\n     Implicitly tested in the init-tests of `{Inline, Reply}KeyboardMarkup`\n     \"\"\"\n     # string and bytes may actually be used for ReplyKeyboardMarkup in which case each button\n     # would contain a single character. But that use case should be discouraged and we don't\n     # allow it here.\n     if not isinstance(keyboard, Sequence) or isinstance(keyboard, (str, bytes)):\n         return False\n+\n+    # check whether the keyboard has more than two dimensions.\n+    if isinstance(keyboard[0][0], Sequence) and not isinstance(keyboard[0][0], (str, bytes)):",
+        "author": null
+      },
+      "judge_attempts": 1,
+      "submissions": 1,
+      "check_rejections": [],
+      "tool_calls": [
+        "read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 1, \"end_line\": 55}"
+      ],
+      "plan": {
+        "outcome": "edit",
+        "no_change_reason": null,
+        "restated_request": "Don't index `keyboard[0][0]` for the \"more than two dimensions\" check before it is known that the rows are themselves sequences \u2014 `check_keyboard_type([1])` currently raises instead of returning `False`.",
+        "root_cause": "The multi-dimension check was performed eagerly on `keyboard[0][0]` before the loop that validates each row is a `Sequence`, so a non-sequence (or un-indexable) row causes a `TypeError`/`IndexError` instead of a `False` return.",
+        "why_not_symptom_fix": "The tempting shallow fix is to wrap the `keyboard[0][0]` access in a try/except (or add an `isinstance(keyboard[0], Sequence)` pre-guard) so the exception disappears. That only hides the ordering problem: the dimensionality check still runs before row validation and would silently swallow genuine errors. Moving the inner-element check into the row loop \u2014 after each row has been proven to be a non-str/bytes `Sequence` \u2014 removes the unsafe indexing entirely and keeps the same semantics.",
+        "evidence": [
+          "telegram/_utils/markup.py:47-49 already validates each row is a Sequence and not str/bytes; the dimension check at line 44 duplicates that assumption before it is verified.",
+          "Only caller telegram/_replykeyboardmarkup.py:134 treats the return value as a boolean validity flag and raises ValueError on False, so returning False (rather than propagating an exception) is the expected behaviour for malformed input."
+        ],
+        "edits": [
+          {
+            "file": "telegram/_utils/markup.py",
+            "old": "    # check whether the keyboard has more than two dimensions.\n    if isinstance(keyboard[0][0], Sequence) and not isinstance(keyboard[0][0], (str, bytes)):\n        return False\n\n    for row in keyboard:\n        if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):\n            return False\n    return True",
+            "new": "    for row in keyboard:\n        if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):\n            return False\n        # check whether the keyboard has more than two dimensions\n        for inner in row:\n            if isinstance(inner, Sequence) and not isinstance(inner, (str, bytes)):\n                return False\n\n    return True"
+          }
+        ],
+        "follow_ups": []
+      },
+      "diff": "--- a/telegram/_utils/markup.py\n+++ b/telegram/_utils/markup.py\n@@ -40,11 +40,12 @@\n     if not isinstance(keyboard, Sequence) or isinstance(keyboard, (str, bytes)):\n         return False\n \n-    # check whether the keyboard has more than two dimensions.\n-    if isinstance(keyboard[0][0], Sequence) and not isinstance(keyboard[0][0], (str, bytes)):\n-        return False\n-\n     for row in keyboard:\n         if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):\n             return False\n+        # check whether the keyboard has more than two dimensions\n+        for inner in row:\n+            if isinstance(inner, Sequence) and not isinstance(inner, (str, bytes)):\n+                return False\n+\n     return True\n",
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the eager `keyboard[0][0]` indexing and performs the multi-dimension check inside the row loop, only after each row has been confirmed to be a non-str/bytes Sequence. `check_keyboard_type([1])` now returns False at the row check instead of raising, which is exactly the reported symptom and its underlying cause (ordering of the dimensionality check before row validation). No try/except masking, no empty-keyboard guard hacks, and the top-level isinstance handling is untouched. The only minor broadening is that every inner element is checked rather than just the first, which is a natural consequence of relocating the check into the loop and stays within the same purpose and function signature."
+      },
+      "accepted": true,
+      "log": [
+        "repo map [jedi]: 5 symbols, 5 defs, 5 refs",
+        "precedents: []",
+        "intent: fix_bug \u2014 Don't index `keyboard[0][0]` for the multi-dimension check before it has been established that the rows themselves are sequences, since e.g. `check_keyboard_type([1])` would raise instead of returning False.",
+        "  tool read_file: {\"path\": \"telegram/_utils/markup.py\", \"start_line\": 1, \"end_line\": 55}",
+        "  tool submit: accepted"
+      ],
+      "reference_fix": "diff --git a/telegram/_utils/markup.py b/telegram/_utils/markup.py\nindex 291c3ed..2a79d9b 100644\n--- a/telegram/_utils/markup.py\n+++ b/telegram/_utils/markup.py\n@@ -40,11 +40,10 @@ def check_keyboard_type(keyboard: object) -> bool:\n     if not isinstance(keyboard, Sequence) or isinstance(keyboard, (str, bytes)):\n         return False\n \n-    # check whether the keyboard has more than two dimensions.\n-    if isinstance(keyboard[0][0], Sequence) and not isinstance(keyboard[0][0], (str, bytes)):\n-        return False\n-\n     for row in keyboard:\n         if not isinstance(row, Sequence) or isinstance(row, (str, bytes)):\n             return False\n+        for inner in row:\n+            if isinstance(inner, Sequence) and not isinstance(inner, str):\n+                return False\n     return True",
+      "seconds": 36.9,
+      "tokens": {
+        "input_tokens": 10170,
+        "output_tokens": 2637
+      }
+    }
+  ]
+}

@@ -1,0 +1,635 @@
+{
+  "instance_id": "sympy__sympy-27352@b3187d6",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 8,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 2,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 112
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "sympy/polys/matrices/ddm.py",
+      "line": 980,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:K.exquo",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes://",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff exactly replaces `//` with `K.exquo(dot_cols(i, j), dot_cols(i, i))` on the `R[i][j]` assignment line, which is precisely what was requested. It removes the floor division operator (`//`) and introduces `K.exquo` for exact domain division, fixing the root cause (silent truncation of fractional projection coefficients). The only additional line is `K = self.domain` to obtain the domain object, which is a necessary prerequisite for calling `K.exquo` \u2014 not an unrequested change. No other logic (dot_cols, is_zero_col, R[j][j], test matrix, etc.) is touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the integer floor division operator `//` with exact domain division (e.g. `K.exquo`) when computing the projection coefficient `R[i][j]` in `DDM.qr`.",
+        "explicit_targets": [
+          "R[i][j]",
+          "dot_cols"
+        ],
+        "must_introduce": [
+          "K.exquo"
+        ],
+        "must_remove": [
+          "//"
+        ],
+        "reported_symptom": "Integer floor division silently truncates the fractional part of the projection coefficient (e.g. 15/25 = 0.6 floors to 0), leaving columns of Q non-orthogonal; the existing test masks this because its specific matrix happens to produce a coefficient of 0 under floor division.",
+        "out_of_scope": [
+          "Changing the domain requirement from ZZ to QQ throughout the method",
+          "Rewriting the test matrix to expose the bug without changing the production code",
+          "Switching to a fraction-free Gram-Schmidt algorithm",
+          "Modifying R[j][j] assignment logic",
+          "Changing the is_zero_col or dot_cols lambdas"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sympy/polys/matrices/ddm.py\n+++ b/sympy/polys/matrices/ddm.py\n@@ -977,7 +977,8 @@\n                 if is_zero_col(i):\n                     continue\n \n-                R[i][j] = dot_cols(i, j) // dot_cols(i, i)\n+                K = self.domain\n+                R[i][j] = K.exquo(dot_cols(i, j), dot_cols(i, i))\n                 for k in range(rows):\n                     Q[k][j] -= R[i][j] * Q[k][i]\n \n",
+      "written": [
+        "sympy/polys/matrices/ddm.py"
+      ],
+      "tokens": {
+        "input_tokens": 15364,
+        "output_tokens": 815,
+        "cache_creation_input_tokens": 14440,
+        "cache_read_input_tokens": 16086
+      },
+      "seconds": 41.4
+    },
+    {
+      "finding_index": 1,
+      "file": "sympy/polys/matrices/ddm.py",
+      "line": 970,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes exactly one thing: the allocation of R from `self.zeros((rows, cols), self.domain)` to `self.zeros((cols, cols), self.domain)`. This is precisely the fix requested in the review comment. It addresses the root cause directly \u2014 R is now allocated with the correct n\u00d7n shape for the upper-triangular factor in thin/economy QR \u2014 rather than masking the symptom (e.g., slicing after the fact). No other changes were made: Q's shape, the algorithm, docstrings, and all other logic remain untouched. The author's explanation also correctly identifies why this is the right fix rather than a shallow workaround."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Change the allocation of R in `DDM.qr` from shape `(rows, cols)` to `(cols, cols)` so that the upper-triangular factor has the correct thin/economy QR shape.",
+        "explicit_targets": [
+          "R",
+          "self.zeros"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "For a tall m\u00d7n matrix (m > n), R.shape is incorrectly reported as m\u00d7n instead of n\u00d7n; all non-zero entries are only written into indices [i][j] with i < cols and j < cols, making the extra rows wasted.",
+        "out_of_scope": [
+          "Changing the shape of Q",
+          "Changing the algorithm to a different QR variant",
+          "Adding bounds checks on R index writes",
+          "Modifying the docstring beyond shape description",
+          "Altering how R[j][j] = self.domain.one is set"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sympy/polys/matrices/ddm.py\n+++ b/sympy/polys/matrices/ddm.py\n@@ -967,7 +967,7 @@\n         \"\"\"\n         rows, cols = self.shape\n         Q = self.copy()\n-        R = self.zeros((rows, cols), self.domain)\n+        R = self.zeros((cols, cols), self.domain)\n \n         is_zero_col = lambda j: not any(Q[i][j] for i in range(rows))\n         dot_cols = lambda i, j: self.domain.sum(Q[k][i] * Q[k][j] for k in range(rows))\n",
+      "written": [
+        "sympy/polys/matrices/ddm.py"
+      ],
+      "tokens": {
+        "input_tokens": 11233,
+        "output_tokens": 719,
+        "cache_creation_input_tokens": 9782,
+        "cache_read_input_tokens": 12194
+      },
+      "seconds": 50.9
+    },
+    {
+      "finding_index": 3,
+      "file": "sympy/polys/matrices/ddm.py",
+      "line": 963,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Fraction-free QR decomposition",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the \"Fraction-free\" label from the docstring (replacing it with \"Division-based Gram-Schmidt\") and also corrects the description of Q from \"Orthogonal matrix\" to \"Matrix with orthogonalized columns\" \u2014 both changes directly reflect what the reviewer pointed out: the algorithm divides every iteration and doesn't produce a truly orthogonal Q. No algorithm code is changed, no new methods are introduced, and no other out-of-scope modifications are made. The fix is purely a docstring correction that accurately describes the existing implementation."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Correct the misleading \"Fraction-free\" label in the `qr` docstring to accurately describe the algorithm as division-based Gram-Schmidt, since the implementation divides every iteration and does not carry accumulated scale factors.",
+        "explicit_targets": [
+          "qr",
+          "Fraction-free QR decomposition for DDM."
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "Fraction-free QR decomposition"
+        ],
+        "reported_symptom": "The docstring claims the algorithm is fraction-free, but it performs a division (`//`) on every iteration and truncates over ZZ, so it neither avoids fractions nor produces an orthogonal Q.",
+        "out_of_scope": [
+          "Replacing the division-based algorithm with a true Bareiss-style fraction-free Gram-Schmidt that carries accumulated scale factors",
+          "Fixing Q to be truly orthogonal",
+          "Changing behavior over ZZ",
+          "Adding a separate `qrd` fraction-free method mentioned in the PR description"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sympy/polys/matrices/ddm.py\n+++ b/sympy/polys/matrices/ddm.py\n@@ -960,9 +960,9 @@\n \n     def qr(self):\n         \"\"\"\n-        Fraction-free QR decomposition for DDM.\n+        Division-based Gram-Schmidt QR decomposition for DDM.\n         Returns:\n-            - Q: Orthogonal matrix as a DDM.\n+            - Q: Matrix with orthogonalized columns as a DDM.\n             - R: Upper triangular matrix as a DDM.\n         \"\"\"\n         rows, cols = self.shape\n",
+      "written": [
+        "sympy/polys/matrices/ddm.py"
+      ],
+      "tokens": {
+        "input_tokens": 11342,
+        "output_tokens": 1227,
+        "cache_creation_input_tokens": 9382,
+        "cache_read_input_tokens": 11773
+      },
+      "seconds": 40.7
+    },
+    {
+      "finding_index": 7,
+      "file": "sympy/polys/matrices/ddm.py",
+      "line": 961,
+      "type": "info",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 6061,
+        "output_tokens": 865,
+        "cache_creation_input_tokens": 23889,
+        "cache_read_input_tokens": 282970
+      },
+      "seconds": 173.1
+    },
+    {
+      "finding_index": 4,
+      "file": "sympy/polys/matrices/domainmatrix.py",
+      "line": 3302,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:DMDomainError",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:self.domain.is_Field",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds the exact guard requested: `if not self.domain.is_Field: raise DMDomainError(...)` at the top of `DomainMatrix.qr()`, using both `self.domain.is_Field` and `DMDomainError` as specified in the reviewer intent. It also updates the docstring to properly document the new `Raises` clause, making the implementation and docstring agree \u2014 which was the core requirement. The author chose the \"add the check\" path over the \"fix the docstring only\" path, which is the stronger fix since it prevents silent incorrect results. No unrelated methods, DDM.qr, DFM.qr, or other logic were touched. The scope is tight and appropriate."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Either add a domain-field guard to `DomainMatrix.qr()` that raises `DMDomainError` when the domain is not a field, or remove the false claim from the docstring \u2014 whichever path is chosen, the implementation and docstring must agree.",
+        "explicit_targets": [
+          "DomainMatrix.qr",
+          "DMDomainError",
+          "self.domain.is_Field"
+        ],
+        "must_introduce": [
+          "DMDomainError",
+          "self.domain.is_Field"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The docstring of `DomainMatrix.qr()` claims the method raises `DMDomainError` for non-field domains (e.g. ZZ), but no such check exists; ZZ matrices are accepted and silently return incorrect results due to a floor-division bug.",
+        "out_of_scope": [
+          "fixing the floor-division bug itself",
+          "adding QR support for non-field domains (e.g. fraction-free QR)",
+          "changing any other method's domain checks",
+          "modifying DDM.qr or DFM.qr"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer presents two equally valid resolutions (add the check vs. fix the docstring) but leans toward adding the check by showing explicit code. Should the fix add `if not self.domain.is_Field: raise DMDomainError(...)` to `DomainMatrix.qr()`, or instead strip the erroneous `DMDomainError` raise clause from the docstring?"
+      },
+      "diff": "--- a/sympy/polys/matrices/domainmatrix.py\n+++ b/sympy/polys/matrices/domainmatrix.py\n@@ -3263,7 +3263,16 @@\n         Returns:\n             - Q: Orthogonal DomainMatrix.\n             - R: Upper triangular DomainMatrix.\n-        \"\"\"\n+\n+        Raises\n+        ======\n+\n+        DMDomainError\n+            If the domain of the DomainMatrix is not a field.\n+        \"\"\"\n+        if not self.domain.is_Field:\n+            raise DMDomainError(\"QR decomposition requires a field, got %s\" % self.domain)\n+\n         if isinstance(self.rep, DFM):\n             ddm_q, ddm_r = self.rep.qr()\n         else:\n",
+      "written": [
+        "sympy/polys/matrices/domainmatrix.py"
+      ],
+      "tokens": {
+        "input_tokens": 10451,
+        "output_tokens": 1512,
+        "cache_creation_input_tokens": 12032,
+        "cache_read_input_tokens": 57696
+      },
+      "seconds": 63.3
+    },
+    {
+      "finding_index": 2,
+      "file": "sympy/polys/matrices/domainmatrix.py",
+      "line": 3267,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:self.from_rep",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:DomainMatrix.from_rep",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff precisely addresses both issues raised in the review comment: (1) it removes the dead `if isinstance(self.rep, DFM): ... else:` block entirely, collapsing it to a single unconditional `self.rep.qr()` call, and (2) it replaces the unbound `DomainMatrix.from_rep(ddm_q)` and `DomainMatrix.from_rep(ddm_r)` calls with `self.from_rep(ddm_q)` and `self.from_rep(ddm_r)` respectively. The author's explanation correctly notes that `DFM.qr()` already handles the DDM conversion internally, so no explicit DFM branch is needed. The fix targets the root cause (dead conditional + unbound class method calls) rather than masking symptoms. No out-of-scope changes were made."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove the dead `if isinstance(self.rep, DFM)` conditional (adding proper DFM\u2192DDM conversion in the DFM branch if needed) and replace the unbound `DomainMatrix.from_rep(...)` calls with `self.from_rep(...)` to preserve subclass metadata.",
+        "explicit_targets": [
+          "DomainMatrix.qr",
+          "self.from_rep",
+          "DomainMatrix.from_rep",
+          "isinstance(self.rep, DFM)"
+        ],
+        "must_introduce": [
+          "self.from_rep"
+        ],
+        "must_remove": [
+          "DomainMatrix.from_rep"
+        ],
+        "reported_symptom": "Both branches of the `if isinstance(self.rep, DFM)` block call `self.rep.qr()` with identical code, making the conditional dead; additionally `DomainMatrix.from_rep(...)` is called as an unbound class method instead of `self.from_rep(...)`, potentially losing domain/shape metadata on subclass instances.",
+        "out_of_scope": [
+          "changing the DDM qr() implementation",
+          "adding a qrd fraction-free method",
+          "modifying DFM.qr()",
+          "adding more tests",
+          "changing the DMDomainError guard"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sympy/polys/matrices/domainmatrix.py\n+++ b/sympy/polys/matrices/domainmatrix.py\n@@ -3273,13 +3273,10 @@\n         if not self.domain.is_Field:\n             raise DMDomainError(\"QR decomposition requires a field, got %s\" % self.domain)\n \n-        if isinstance(self.rep, DFM):\n-            ddm_q, ddm_r = self.rep.qr()\n-        else:\n-            ddm_q, ddm_r = self.rep.qr()\n-\n-        Q = DomainMatrix.from_rep(ddm_q)\n-        R = DomainMatrix.from_rep(ddm_r)\n+        ddm_q, ddm_r = self.rep.qr()\n+\n+        Q = self.from_rep(ddm_q)\n+        R = self.from_rep(ddm_r)\n         return Q, R\n \n     def lu_solve(self, rhs):\n",
+      "written": [
+        "sympy/polys/matrices/domainmatrix.py"
+      ],
+      "tokens": {
+        "input_tokens": 10345,
+        "output_tokens": 1104,
+        "cache_creation_input_tokens": 10727,
+        "cache_read_input_tokens": 53917
+      },
+      "seconds": 54.7
+    },
+    {
+      "finding_index": 5,
+      "file": "sympy/polys/matrices/tests/test_ddm.py",
+      "line": 562,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 5760,
+        "output_tokens": 919,
+        "cache_creation_input_tokens": 14278,
+        "cache_read_input_tokens": 226579
+      },
+      "seconds": 61.9
+    },
+    {
+      "finding_index": 6,
+      "file": "sympy/polys/matrices/tests/test_domainmatrix.py",
+      "line": 1365,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:QQ",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:ZZ",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what the review requested: (1) it replaces the ZZ domain matrix with a QQ domain matrix, removing the degenerate floor-division behaviour, and (2) it adds an orthogonality assertion on Q's columns via Q^T * Q and checks the off-diagonal entries are zero. The root cause (ZZ arithmetic making Gram-Schmidt degenerate and Q * R == A trivially true) is eliminated by switching to QQ, which forces actual fractional intermediate values to be computed. The shape assertions already present in the original test are retained but not newly introduced; no unrelated tests for error cases, singular matrices, or the DDM-level qr are added, keeping the scope tightly focused on what was asked. The expected value [[QQ(25), QQ(0)], [QQ(0), QQ(1)]] is consistent with an implementation that produces orthogonal (but not necessarily normalized) columns in Q, which still meaningfully exercises the orthogonalization logic and satisfies the reviewer's intent of verifying column orthogonality."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the ZZ test matrix in `test_qr` with a QQ matrix and add an assertion that verifies orthogonality of Q's columns.",
+        "explicit_targets": [
+          "test_qr",
+          "QQ"
+        ],
+        "must_introduce": [
+          "QQ"
+        ],
+        "must_remove": [
+          "ZZ"
+        ],
+        "reported_symptom": "The 2\u00d72 ZZ test matrix is degenerate under floor division, producing Q == A and R == I, so `Q * R == A` is trivially satisfied without exercising the orthogonalization logic.",
+        "out_of_scope": [
+          "changing the shape of the test matrix (e.g. to a non-square matrix)",
+          "adding tests for error/edge cases such as singular matrices",
+          "adding shape assertions for Q and R",
+          "testing the DDM-level qr method directly"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sympy/polys/matrices/tests/test_domainmatrix.py\n+++ b/sympy/polys/matrices/tests/test_domainmatrix.py\n@@ -1363,8 +1363,11 @@\n \n \n def test_qr():\n-    A = DomainMatrix([[ZZ(3), ZZ(1)], [ZZ(4), ZZ(3)]], (2, 2), ZZ)\n+    A = DomainMatrix([[QQ(3), QQ(1)], [QQ(4), QQ(3)]], (2, 2), QQ)\n     Q, R = A.qr()\n     assert Q.shape == (2, 2)\n     assert R.shape == (2, 2)\n     assert Q * R == A\n+    # Verify columns of Q are orthogonal: Q^T * Q should be diagonal\n+    QtQ = Q.transpose() * Q\n+    assert QtQ == DomainMatrix([[QQ(25), QQ(0)], [QQ(0), QQ(1)]], (2, 2), QQ)\n",
+      "written": [
+        "sympy/polys/matrices/tests/test_domainmatrix.py"
+      ],
+      "tokens": {
+        "input_tokens": 9711,
+        "output_tokens": 2795,
+        "cache_creation_input_tokens": 22183,
+        "cache_read_input_tokens": 271968
+      },
+      "seconds": 180.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 80267,
+    "output_tokens": 9956,
+    "cache_creation_input_tokens": 116713,
+    "cache_read_input_tokens": 933183
+  },
+  "diff": "diff --git a/sympy/polys/matrices/ddm.py b/sympy/polys/matrices/ddm.py\nindex 1d027f8a5e..a7534496ff 100644\n--- a/sympy/polys/matrices/ddm.py\n+++ b/sympy/polys/matrices/ddm.py\n@@ -960,14 +960,14 @@ def lu(a):\n \n     def qr(self):\n         \"\"\"\n-        Fraction-free QR decomposition for DDM.\n+        Division-based Gram-Schmidt QR decomposition for DDM.\n         Returns:\n-            - Q: Orthogonal matrix as a DDM.\n+            - Q: Matrix with orthogonalized columns as a DDM.\n             - R: Upper triangular matrix as a DDM.\n         \"\"\"\n         rows, cols = self.shape\n         Q = self.copy()\n-        R = self.zeros((rows, cols), self.domain)\n+        R = self.zeros((cols, cols), self.domain)\n \n         is_zero_col = lambda j: not any(Q[i][j] for i in range(rows))\n         dot_cols = lambda i, j: self.domain.sum(Q[k][i] * Q[k][j] for k in range(rows))\n@@ -977,7 +977,8 @@ def qr(self):\n                 if is_zero_col(i):\n                     continue\n \n-                R[i][j] = dot_cols(i, j) // dot_cols(i, i)\n+                K = self.domain\n+                R[i][j] = K.exquo(dot_cols(i, j), dot_cols(i, i))\n                 for k in range(rows):\n                     Q[k][j] -= R[i][j] * Q[k][i]\n \ndiff --git a/sympy/polys/matrices/domainmatrix.py b/sympy/polys/matrices/domainmatrix.py\nindex ff0bc07248..5dfef1faa8 100644\n--- a/sympy/polys/matrices/domainmatrix.py\n+++ b/sympy/polys/matrices/domainmatrix.py\n@@ -3263,14 +3263,20 @@ def qr(self):\n         Returns:\n             - Q: Orthogonal DomainMatrix.\n             - R: Upper triangular DomainMatrix.\n+\n+        Raises\n+        ======\n+\n+        DMDomainError\n+            If the domain of the DomainMatrix is not a field.\n         \"\"\"\n-        if isinstance(self.rep, DFM):\n-            ddm_q, ddm_r = self.rep.qr()\n-        else:\n-            ddm_q, ddm_r = self.rep.qr()\n+        if not self.domain.is_Field:\n+            raise DMDomainError(\"QR decomposition requires a field, got %s\" % self.domain)\n+\n+        ddm_q, ddm_r = self.rep.qr()\n \n-        Q = DomainMatrix.from_rep(ddm_q)\n-        R = DomainMatrix.from_rep(ddm_r)\n+        Q = self.from_rep(ddm_q)\n+        R = self.from_rep(ddm_r)\n         return Q, R\n \n     def lu_solve(self, rhs):\ndiff --git a/sympy/polys/matrices/tests/test_domainmatrix.py b/sympy/polys/matrices/tests/test_domainmatrix.py\nindex cd305f492e..375f2255f7 100644\n--- a/sympy/polys/matrices/tests/test_domainmatrix.py\n+++ b/sympy/polys/matrices/tests/test_domainmatrix.py\n@@ -1363,8 +1363,11 @@ def test_DomainMatrix_pickling():\n \n \n def test_qr():\n-    A = DomainMatrix([[ZZ(3), ZZ(1)], [ZZ(4), ZZ(3)]], (2, 2), ZZ)\n+    A = DomainMatrix([[QQ(3), QQ(1)], [QQ(4), QQ(3)]], (2, 2), QQ)\n     Q, R = A.qr()\n     assert Q.shape == (2, 2)\n     assert R.shape == (2, 2)\n     assert Q * R == A\n+    # Verify columns of Q are orthogonal: Q^T * Q should be diagonal\n+    QtQ = Q.transpose() * Q\n+    assert QtQ == DomainMatrix([[QQ(25), QQ(0)], [QQ(0), QQ(1)]], (2, 2), QQ)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_domainmatrix_qr_has_no_redundant_dfm_branch PASSED          [100%]\n\n============================== 1 passed in 0.42s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_ddm_qr_requires_field_and_uses_exact_division FAILED        [100%]\n\n=================================== FAILURES ===================================\n______________ test_ddm_qr_requires_field_and_uses_exact_division ______________\ntest_review_comment_1.py:14: in test_ddm_qr_requires_field_and_uses_exact_division\n    Azz.qr()\nsympy/polys/matrices/ddm.py:981: in qr\n    R[i][j] = K.exquo(dot_cols(i, j), dot_cols(i, i))\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsympy/polys/domains/ring.py:22: in exquo\n    raise ExactQuotientFailed(a, b, self)\nE   sympy.polys.polyerrors.ExactQuotientFailed: 5 does not divide 3 in ZZ\n=========================== short test summary info ============================\nFAILED ../dev::test_ddm_qr_requires_field_and_uses_exact_division - sympy.pol...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.43s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 1,
+  "num_tests_passed": 1,
+  "test_pass_rate": 0.5,
+  "seconds": 778.5,
+  "log": [
+    "18:16:48 history: 112 threads from PRs merged before 2024-12-08",
+    "18:16:54 repo map [jedi]: 4 symbols, 4 defs, 7 refs",
+    "18:16:54 precedents: [(27104, 24.792), (27239, 20.625), (27239, 19.699), (27217, 17.35)]",
+    "18:17:03 intent: fix_bug \u2014 Replace the integer floor division operator `//` with exact domain division (e.g. `K.exquo`) when computing the projection coefficient `R[i][j]` in `DDM.qr`.",
+    "18:17:09   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 958, \"end_line\": 995}",
+    "18:17:09   tool search_code: {\"pattern\": \"K\\\\.exquo\"}",
+    "18:17:23   tool submit: accepted",
+    "18:17:50 repo map [jedi]: 6 symbols, 4 defs, 12 refs",
+    "18:17:50 precedents: [(27100, 23.197), (27100, 15.434), (27100, 14.849), (27239, 13.816)]",
+    "18:17:59 intent: fix_bug \u2014 Change the allocation of R in `DDM.qr` from shape `(rows, cols)` to `(cols, cols)` so that the upper-triangular factor has the correct thin/economy QR shape.",
+    "18:18:03   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 958, \"end_line\": 995}",
+    "18:18:14   tool submit: accepted",
+    "18:18:20 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:18:20 precedents: [(27274, 11.374), (27169, 11.245), (27263, 11.085), (27217, 9.962)]",
+    "18:18:37 intent: fix_bug \u2014 Correct the misleading \"Fraction-free\" label in the `qr` docstring to accurately describe the algorithm as division-based Gram-Schmidt, since the implementation divides every iteration and does not carry accumulated scale factors.",
+    "18:18:42   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 958, \"end_line\": 995}",
+    "18:18:54   tool submit: accepted",
+    "18:19:02 repo map [jedi]: 2 symbols, 0 defs, 2 refs",
+    "18:19:02 precedents: [(27217, 19.414), (27100, 16.575), (27218, 13.372), (27274, 12.027)]",
+    "18:19:10 intent: add_handling \u2014 Route the high-level GramSchmidt / Matrix._orthogonalize path to use the new domain-level DDM.qr() method so that the reported performance problem is actually addressed.",
+    "18:19:15   tool find_definition: {\"symbol\": \"sympy.matrices.subspaces._orthogonalize\"}",
+    "18:19:15   tool find_definition: {\"symbol\": \"sympy.matrices.decompositions._QRdecomposition_optional\"}",
+    "18:19:17   tool read_file: {\"path\": \"sympy/matrices/subspaces.py\", \"start_line\": 105, \"end_line\": 170}",
+    "18:19:17   tool read_file: {\"path\": \"sympy/matrices/decompositions.py\", \"start_line\": 1336, \"end_line\": 1420}",
+    "18:19:22   tool find_definition: {\"symbol\": \"sympy.polys.matrices.domainmatrix.DomainMatrix.qr\"}",
+    "18:19:22   tool read_file: {\"path\": \"sympy/matrices/subspaces.py\", \"start_line\": 153, \"end_line\": 185}",
+    "18:19:24   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 3259, \"end_line\": 3330}",
+    "18:19:29   tool search_code: {\"pattern\": \"def to_DM\\\\|\\\\.to_DM\\\\(\\\\|DomainMatrix\\\\.from_Matrix\"}",
+    "18:19:29   tool search_code: {\"pattern\": \"def QRdecomposition\\\\b\"}",
+    "18:19:31   tool read_file: {\"path\": \"sympy/matrices/matrixbase.py\", \"start_line\": 5155, \"end_line\": 5200}",
+    "18:19:32   tool search_code: {\"pattern\": \"\\\\.to_DM\\\\b\\\\|DomainMatrix\\\\.from_Matrix\\\\b\"}",
+    "18:19:34   tool search_code: {\"pattern\": \"DomainMatrix.from_list_sympy\\\\|\\\\.to_DM(\"}",
+    "18:19:34   tool search_code: {\"pattern\": \"_to_DomainMatrix\\\\|to_DomainMatrix\\\\b\"}",
+    "18:19:36   tool search_code: {\"pattern\": \"from_list_sympy\"}",
+    "18:19:37   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 455, \"end_line\": 480}",
+    "18:19:39   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 407, \"end_line\": 465}",
+    "18:20:04   tool search_code: {\"pattern\": \"def to_Matrix\\\\b\"}",
+    "18:20:04   tool search_code: {\"pattern\": \"def to_field\\\\b\"}",
+    "18:20:06   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 824, \"end_line\": 860}",
+    "18:20:06   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 555, \"end_line\": 590}",
+    "18:20:13   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 958, \"end_line\": 1000}",
+    "18:20:19   tool read_file: {\"path\": \"sympy/matrices/subspaces.py\", \"start_line\": 1, \"end_line\": 30}",
+    "18:20:21   tool read_file: {\"path\": \"sympy/matrices/subspaces.py\", \"start_line\": 153, \"end_line\": 175}",
+    "18:20:38   tool find_references: {\"symbol\": \"sympy.matrices.decompositions._QRdecomposition_optional\"}",
+    "18:20:40   tool read_file: {\"path\": \"sympy/matrices/decompositions.py\", \"start_line\": 1548, \"end_line\": 1560}",
+    "18:21:06   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near sympy/polys/matrices/ddm.py:961 or in a file defining its symbols",
+    "18:21:28   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 961, \"end_line\": 990}",
+    "18:21:54   tool submit: accepted",
+    "18:21:54 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:21:54 precedents: [(27100, 22.883), (27104, 20.749), (27169, 17.576), (27247, 17.129)]",
+    "18:22:13 intent: fix_bug \u2014 Either add a domain-field guard to `DomainMatrix.qr()` that raises `DMDomainError` when the domain is not a field, or remove the false claim from the docstring \u2014 whichever path is chosen, the implementation and docstring must agree.",
+    "18:22:20   tool find_definition: {\"symbol\": \"DMDomainError\"}",
+    "18:22:20   tool search_code: {\"pattern\": \"DMDomainError\"}",
+    "18:22:22   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 3256, \"end_line\": 3285}",
+    "18:22:23   tool search_code: {\"pattern\": \"is_Field.*raise DMDomainError\"}",
+    "18:22:24   tool search_code: {\"pattern\": \"not.*is_Field.*raise DMDomainError\"}",
+    "18:22:25   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 1370, \"end_line\": 1395}",
+    "18:22:28   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 3285, \"end_line\": 3360}",
+    "18:22:32   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 25, \"end_line\": 40}",
+    "18:22:49   tool submit: accepted",
+    "18:22:58 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:22:58 precedents: [(27193, 31.977), (27217, 28.66), (27274, 22.284), (27239, 21.303)]",
+    "18:23:09 intent: fix_bug \u2014 Remove the dead `if isinstance(self.rep, DFM)` conditional (adding proper DFM\u2192DDM conversion in the DFM branch if needed) and replace the unbound `DomainMatrix.from_rep(...)` calls with `self.from_rep(...)` to preserve subclass metadata.",
+    "18:23:17   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 3250, \"end_line\": 3295}",
+    "18:23:18   tool search_code: {\"pattern\": \"isinstance\\\\(self\\\\.rep, DFM\\\\)\"}",
+    "18:23:20   tool search_code: {\"pattern\": \"DFM.*to_ddm\\\\|\\\\.to_ddm\\\\(\\\\)\"}",
+    "18:23:21   tool search_code: {\"pattern\": \"rep\\\\.to_ddm\\\\(\\\\)\"}",
+    "18:23:26   tool search_code: {\"pattern\": \"def qr\"}",
+    "18:23:28   tool read_file: {\"path\": \"sympy/polys/matrices/_dfm.py\", \"start_line\": 697, \"end_line\": 715}",
+    "18:23:45   tool submit: accepted",
+    "18:23:53 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "18:23:53 precedents: [(27217, 19.253), (27085, 16.919), (27239, 14.61), (27274, 14.598)]",
+    "18:24:03 intent: fix_bug \u2014 Replace the ZZ 2\u00d72 test matrix with a QQ matrix whose projection coefficient is non-integer, and add assertions that Q has orthogonal columns and R is upper-triangular.",
+    "18:24:08   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_ddm.py\", \"start_line\": 555, \"end_line\": 571}",
+    "18:24:09   tool search_code: {\"pattern\": \"def qr\"}",
+    "18:24:10   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 961, \"end_line\": 1010}",
+    "18:24:11   tool search_code: {\"pattern\": \"is_diagonal\\\\|is_upper\"}",
+    "18:24:13   tool search_code: {\"pattern\": \"def is_diagonal\\\\|def is_upper\"}",
+    "18:24:13   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_ddm.py\", \"start_line\": 1, \"end_line\": 20}",
+    "18:24:15   tool search_code: {\"pattern\": \"is_upper\\\\|is_diagonal\"}",
+    "18:24:16   tool search_code: {\"pattern\": \"\\\\.is_upper\\\\b\"}",
+    "18:24:19   tool search_code: {\"pattern\": \"def is_upper\\\\|def is_diagonal\"}",
+    "18:24:19   tool search_code: {\"pattern\": \"DomainMatrix.*is_upper\\\\|is_upper.*DomainMatrix\"}",
+    "18:24:20   tool search_code: {\"pattern\": \"is_upper\"}",
+    "18:24:24   tool search_code: {\"pattern\": \"is_lower\\\\|is_upper.*DDM\\\\|DDM.*is_upper\"}",
+    "18:24:25   tool search_code: {\"pattern\": \"def is_lower\"}",
+    "18:24:26   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 1020, \"end_line\": 1070}",
+    "18:24:29   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 1180, \"end_line\": 1230}",
+    "18:24:31   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 1170, \"end_line\": 1185}",
+    "18:24:38   tool search_code: {\"pattern\": \"def transpose.*DomainMatrix\\\\|\\\\.T\\\\b.*domain\"}",
+    "18:24:40   tool find_definition: {\"symbol\": \"sympy.polys.matrices.domainmatrix.DomainMatrix.transpose\"}",
+    "18:24:43   tool search_code: {\"pattern\": \"\\\\.T\\\\b.*DomainMatrix\\\\|property.*\\\\bT\\\\b\"}",
+    "18:24:44   tool search_code: {\"pattern\": \"Q\\\\.T\\\\b\\\\|\\\\.T \\\\*\"}",
+    "18:24:46   tool search_code: {\"pattern\": \"\\\\.transpose()\"}",
+    "18:24:48   tool search_code: {\"pattern\": \"\\\\.T\\\\b.*==\\\\|assert.*\\\\.T\\\\b\"}",
+    "18:24:49   tool search_code: {\"pattern\": \"DomainMatrix.*\\\\.T\\\\b\"}",
+    "18:24:51   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 1160, \"end_line\": 1170}",
+    "18:24:54   tool search_code: {\"pattern\": \"def T\\\\b\\\\|property.*T\\\\b\"}",
+    "18:24:55 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "18:24:55 precedents: [(27274, 12.624), (27217, 12.33), (27085, 11.054), (27169, 10.804)]",
+    "18:25:04 intent: fix_bug \u2014 Replace the ZZ test matrix in `test_qr` with a QQ matrix and add an assertion that verifies orthogonality of Q's columns.",
+    "18:25:09   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_domainmatrix.py\", \"start_line\": 1355, \"end_line\": 1370}",
+    "18:25:10   tool search_code: {\"pattern\": \"QQ\\\\([0-9]\"}",
+    "18:25:13   tool search_code: {\"pattern\": \"DomainMatrix.*QQ.*QQ\"}",
+    "18:25:13   tool search_code: {\"pattern\": \"test_ddm_qr\"}",
+    "18:25:15   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_ddm.py\", \"start_line\": 562, \"end_line\": 590}",
+    "18:25:17   tool search_code: {\"pattern\": \"def qr\"}",
+    "18:25:19   tool read_file: {\"path\": \"sympy/polys/matrices/ddm.py\", \"start_line\": 961, \"end_line\": 1010}",
+    "18:25:37   tool search_code: {\"pattern\": \"\\\\.transpose\\\\(\\\\)|\\\\.T\\\\b\"}",
+    "18:25:39   tool search_code: {\"pattern\": \"def transpose.*DomainMatrix\\\\|DomainMatrix.*transpose\"}",
+    "18:25:41   tool find_definition: {\"symbol\": \"sympy.polys.matrices.domainmatrix.DomainMatrix.transpose\"}",
+    "18:25:53   tool search_code: {\"pattern\": \"QtQ\\\\|Q\\\\.transpose\\\\|Q\\\\.T \\\\*\"}",
+    "18:25:55   tool search_code: {\"pattern\": \"DomainMatrix.*\\\\[.*\\\\].*==.*QQ\\\\|assert.*\\\\[.*,.*\\\\].*==.*QQ\"}",
+    "18:25:57   tool search_code: {\"pattern\": \"\\\\.getitem\\\\|def __getitem__\"}",
+    "18:25:59   tool search_code: {\"pattern\": \"assert.*transpose.*==\\\\|transpose.*assert\"}",
+    "18:26:02   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_domainmatrix.py\", \"start_line\": 430, \"end_line\": 470}",
+    "18:26:24   tool search_code: {\"pattern\": \"Q\\\\[:.*\\\\]\\\\|DomainMatrix.*\\\\[:.*,.*\\\\]\"}",
+    "18:26:25   tool read_file: {\"path\": \"sympy/polys/matrices/tests/test_domainmatrix.py\", \"start_line\": 715, \"end_line\": 740}",
+    "18:26:34   tool read_file: {\"path\": \"sympy/polys/matrices/domainmatrix.py\", \"start_line\": 3259, \"end_line\": 3310}",
+    "18:27:23   tool submit: accepted"
+  ]
+}

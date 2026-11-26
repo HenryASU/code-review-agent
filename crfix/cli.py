@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import prompts
 from .history import HistoryStore
-from .llm import DEFAULT_MODEL
+from .llm import BACKENDS, DEFAULT_MODEL
 from .models import ReviewComment
 
 
@@ -66,14 +66,14 @@ def cmd_context(args) -> int:
 
 
 def cmd_resolve(args) -> int:
-    from .llm import LLM
+    from .llm import make_llm
     from .pipeline import Config, Resolver
 
     _, index, history = _load(args)
     config = Config(use_history=not args.no_history, use_repo_map=not args.no_repo_map,
                     use_judge=not args.no_judge, max_attempts=args.attempts,
                     test_command=args.test_cmd, test_timeout=args.test_timeout)
-    llm = LLM(model=args.model, effort=args.effort)
+    llm = make_llm(args.backend, model=args.model, effort=args.effort)
     resolver = Resolver(index, history, llm, config, log=lambda m: print(f"[crfix] {m}", file=sys.stderr))
     res = resolver.resolve(_comment(args))
 
@@ -124,9 +124,9 @@ def cmd_harvest(args) -> int:
 
 def cmd_eval(args) -> int:
     from .evaluate import run_eval, summarize
-    from .llm import LLM
+    from .llm import make_llm
 
-    rows = run_eval(Path(args.cases), args.variants.split(","), LLM(model=args.model, effort=args.effort))
+    rows = run_eval(Path(args.cases), args.variants.split(","), make_llm(args.backend, model=args.model, effort=args.effort))
     print()
     print(summarize(rows))
     if args.out:
@@ -155,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--test-timeout", type=int, default=900, help="seconds per test run")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS,
+                   help="api: Messages API (ANTHROPIC_API_KEY); claude-code: `claude -p` on a Claude subscription")
     p.set_defaults(fn=cmd_resolve)
 
     p = sub.add_parser("harvest", help="collect resolved review threads from GitHub")
@@ -168,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--variants", default="full,baseline")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument("--backend", default="claude-code", choices=BACKENDS,
+                   help="api: Messages API (ANTHROPIC_API_KEY); claude-code: `claude -p` on a Claude subscription")
     p.add_argument("--out", help="write per-run rows (with diffs) as JSON")
     p.set_defaults(fn=cmd_eval)
 
@@ -183,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
 
 AUTH_HINT = (
     "no Anthropic API credential found. `crfix resolve` and `crfix eval` call the API directly and need "
-    "ANTHROPIC_API_KEY (or an `ant auth login` profile); a Claude subscription login does not work here. "
+    "ANTHROPIC_API_KEY (or an `ant auth login` profile). To use a Claude subscription instead, pass "
+    "`--backend claude-code`. "
     "`crfix context` needs no credential."
 )
 
