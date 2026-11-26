@@ -1,0 +1,588 @@
+{
+  "instance_id": "ansible__ansible-27435@da1a331",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 7,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 38
+  },
+  "findings": [
+    {
+      "finding_index": 5,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 228,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:elbs",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:module.deprecate",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it adds `module.deprecate(...)` to warn users about the renamed key, and includes both `elb_classic_facts=elbs` and `elbs=elbs` in the `exit_json` call. This preserves backward compatibility for existing playbooks registering against `elbs` while giving them a clear signal to migrate to `elb_classic_facts`. The root cause (silent removal of the old key) is addressed by restoring it alongside a deprecation notice. No unrelated code is touched \u2014 the RETURN docs, list_elbs logic, and boto3 requirements are all left unchanged."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Keep the old 'elbs' return key alongside the new 'elb_classic_facts' key and emit a deprecation warning so existing playbooks are not silently broken.",
+        "explicit_targets": [
+          "module.exit_json",
+          "elb_classic_facts",
+          "elbs"
+        ],
+        "must_introduce": [
+          "elbs",
+          "module.deprecate"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Existing playbooks that register against the 'elbs' return key will silently stop receiving data because the key was renamed to 'elb_classic_facts' with no deprecation warning.",
+        "out_of_scope": [
+          "renaming elb_classic_facts back to elbs permanently",
+          "changing the RETURN documentation block",
+          "modifying list_elbs logic",
+          "bumping the boto3 requirements"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -225,7 +225,8 @@\n     except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:\n         module.fail_json_aws(e, msg=\"Failed to get load balancer facts.\")\n \n-    module.exit_json(elb_classic_facts=elbs)\n+    module.deprecate(\"The 'elbs' return key is deprecated in favour of 'elb_classic_facts'.\", version='2.7')\n+    module.exit_json(elb_classic_facts=elbs, elbs=elbs)\n \n \n if __name__ == '__main__':\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 11191,
+        "output_tokens": 746,
+        "cache_creation_input_tokens": 11900,
+        "cache_read_input_tokens": 24005
+      },
+      "seconds": 46.2
+    },
+    {
+      "finding_index": 6,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 166,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:paginator.paginate(LoadBalancerNames=names) if names else paginator.paginate()",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:paginator.paginate(LoadBalancerNames=names)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly addresses the review comment. When `names` is falsy (empty list or None), `paginate_params` becomes `{}` and `paginator.paginate(**{})` is called with no arguments \u2014 semantically equivalent to the reviewer's suggested `paginator.paginate()`. When `names` is truthy, `LoadBalancerNames=names` is passed as before. The approach (using a dict unpacking pattern) differs slightly in style from the reviewer's explicit ternary suggestion, but achieves exactly the same runtime behavior. The root cause \u2014 unconditionally passing `LoadBalancerNames=[]` \u2014 is eliminated. No unrelated code was touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Conditionally omit the LoadBalancerNames parameter from paginator.paginate() when names is empty, so that an absent-names call uses paginator.paginate() with no arguments instead of passing an empty list.",
+        "explicit_targets": [
+          "paginator.paginate",
+          "LoadBalancerNames"
+        ],
+        "must_introduce": [
+          "paginator.paginate(LoadBalancerNames=names) if names else paginator.paginate()"
+        ],
+        "must_remove": [
+          "paginator.paginate(LoadBalancerNames=names)"
+        ],
+        "reported_symptom": "Explicitly passing LoadBalancerNames=[] is semantically different from omitting the parameter and may behave unexpectedly depending on API version.",
+        "out_of_scope": [
+          "changing the default value of the names parameter",
+          "switching from a paginator to a direct API call",
+          "adding validation/error handling for invalid names",
+          "refactoring list_elbs function signature"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -163,7 +163,8 @@\n @AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def list_elbs(connection, names):\n     paginator = connection.get_paginator('describe_load_balancers')\n-    load_balancers = paginator.paginate(LoadBalancerNames=names).build_full_result().get('LoadBalancerDescriptions', [])\n+    paginate_params = {'LoadBalancerNames': names} if names else {}\n+    load_balancers = paginator.paginate(**paginate_params).build_full_result().get('LoadBalancerDescriptions', [])\n     results = []\n \n     for lb in load_balancers:\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 12139,
+        "output_tokens": 900,
+        "cache_creation_input_tokens": 11070,
+        "cache_read_input_tokens": 25088
+      },
+      "seconds": 56.4
+    },
+    {
+      "finding_index": 4,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 163,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:@AWSRetry.backoff",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds @AWSRetry.backoff decorators to all three explicitly named helper functions \u2014 get_lb_attributes, get_tags, and lb_instance_health \u2014 exactly as requested. This directly addresses the root cause: throttle errors on those individual API calls (describe_load_balancer_attributes, describe_tags, describe_instance_health) will now be retried at the call site rather than propagating up to list_elbs and forcing a full re-pagination. The fix does not remove @AWSRetry.backoff from list_elbs, does not alter pagination logic, and does not refactor list_elbs \u2014 all out-of-scope changes are avoided. The retry parameters chosen (tries=5, delay=5, backoff=2.0) are new additions to previously undecorated functions, so picking values was necessary; the reviewer's out-of-scope guidance only covered not changing existing retry parameters, which this respects."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add @AWSRetry.backoff decorators to each of the helper functions get_tags, get_lb_attributes, and lb_instance_health so they are independently retried on throttle errors instead of restarting the entire list_elbs function.",
+        "explicit_targets": [
+          "get_tags",
+          "get_lb_attributes",
+          "lb_instance_health",
+          "list_elbs",
+          "@AWSRetry.backoff"
+        ],
+        "must_introduce": [
+          "@AWSRetry.backoff"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If a throttle error occurs on any nested call inside list_elbs (get_tags, get_lb_attributes, lb_instance_health), the entire list_elbs function restarts from scratch, including re-running the paginator.",
+        "out_of_scope": [
+          "Removing @AWSRetry.backoff from list_elbs itself",
+          "Changing the paginator usage inside list_elbs",
+          "Changing retry parameters (tries, delay, backoff values)",
+          "Refactoring list_elbs into smaller functions",
+          "Changing how pagination is handled"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -180,11 +180,13 @@\n     return results\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def get_lb_attributes(connection, name):\n     attributes = connection.describe_load_balancer_attributes(LoadBalancerName=name).get('LoadBalancerAttributes', {})\n     return camel_dict_to_snake_dict(attributes)\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def get_tags(connection, load_balancer_name):\n     tags = connection.describe_tags(LoadBalancerNames=[load_balancer_name])['TagDescriptions']\n     if not tags:\n@@ -192,6 +194,7 @@\n     return boto3_tag_list_to_ansible_dict(tags[0]['Tags'])\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def lb_instance_health(connection, load_balancer_name, instances, state):\n     instance_states = connection.describe_instance_health(LoadBalancerName=load_balancer_name, Instances=instances).get('InstanceStates', [])\n     instate = [instance['InstanceId'] for instance in instance_states if instance['State'] == state]\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 12914,
+        "output_tokens": 1068,
+        "cache_creation_input_tokens": 11749,
+        "cache_read_input_tokens": 13751
+      },
+      "seconds": 45.0
+    },
+    {
+      "finding_index": 3,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 145,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:traceback",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes exactly the `import traceback` line that was identified as dead code. This directly addresses the request, eliminates the root cause (the unused import itself), and makes no other changes to the file."
+      },
+      "intent": {
+        "requested_action": "remove",
+        "directive": "Remove the unused `import traceback` statement that was carried over from the old boto-based code but is never referenced in the new boto3 implementation.",
+        "explicit_targets": [
+          "import traceback"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "traceback"
+        ],
+        "reported_symptom": "The `traceback` module is imported but never used; its only prior use was in `traceback.format_exc()` inside the removed `BotoServerError` exception handler.",
+        "out_of_scope": [
+          "Adding traceback.format_exc() calls to the new boto3 error handlers",
+          "Changing the botocore import block",
+          "Modifying any other imports"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -142,8 +142,6 @@\n         vpc_id: vpc-c248fda4\n '''\n \n-import traceback\n-\n from ansible.module_utils.aws.core import AnsibleAWSModule\n from ansible.module_utils.ec2 import (\n     AWSRetry,\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 13312,
+        "output_tokens": 497,
+        "cache_creation_input_tokens": 11110,
+        "cache_read_input_tokens": 13824
+      },
+      "seconds": 21.2
+    },
+    {
+      "finding_index": 1,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 84,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:elb_classic_facts",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the `elb_classic_facts:` nesting key inside the `sample` field and de-indents the list content by 2 spaces, so `sample` now directly contains the list of dicts instead of re-wrapping it under the key name. This is exactly the requested change. The root cause (the extra nesting level) is removed, not masked. No unrelated fields (description, type, actual module code) are touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove the redundant `elb_classic_facts:` nesting key inside the `sample` field so that `sample` directly contains the list of dicts instead of re-wrapping it under the top-level return key name.",
+        "explicit_targets": [
+          "RETURN",
+          "elb_classic_facts",
+          "sample"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "elb_classic_facts"
+        ],
+        "reported_symptom": "The `sample` field inside the `elb_classic_facts` RETURN entry re-wraps its value under an `elb_classic_facts:` key, misrepresenting the actual return structure.",
+        "out_of_scope": [
+          "changing the description field (currently 'a')",
+          "changing type from list",
+          "modifying the actual returned data structure in code",
+          "adding or removing list entries in the sample",
+          "changing any field values within the sample dict"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -82,64 +82,63 @@\n   returned: always\n   type: list\n   sample:\n-    elb_classic_facts:\n-      - attributes:\n-          access_log:\n-            enabled: false\n-          connection_draining:\n-            enabled: true\n-            timeout: 300\n-          connection_settings:\n-            idle_timeout: 60\n-          cross_zone_load_balancing:\n-            enabled: true\n-        availability_zones:\n-          - \"us-east-1a\"\n-          - \"us-east-1b\"\n-          - \"us-east-1c\"\n-          - \"us-east-1d\"\n-          - \"us-east-1e\"\n-        backend_server_description: []\n-        canonical_hosted_zone_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n-        canonical_hosted_zone_name_id: XXXXXXXXXXXXXX\n-        created_time: 2017-08-23T18:25:03.280000+00:00\n-        dns_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n-        health_check:\n-          healthy_threshold: 10\n-          interval: 30\n-          target: HTTP:80/index.html\n-          timeout: 5\n-          unhealthy_threshold: 2\n-        instances: []\n-        instances_inservice: []\n-        instances_inservice_count: 0\n-        instances_outofservice: []\n-        instances_outofservice_count: 0\n-        instances_unknownservice: []\n-        instances_unknownservice_count: 0\n-        listener_descriptions:\n-          - listener:\n-              instance_port: 80\n-              instance_protocol: HTTP\n-              load_balancer_port: 80\n-              protocol: HTTP\n-            policy_names: []\n-        load_balancer_name: test-lb\n-        policies:\n-          app_cookie_stickiness_policies: []\n-          lb_cookie_stickiness_policies: []\n-          other_policies: []\n-        scheme: internet-facing\n-        security_groups:\n-          - sg-29d13055\n-        source_security_group:\n-          group_name: default\n-          owner_alias: XXXXXXXXXXXX\n-        subnets:\n-          - subnet-XXXXXXXX\n-          - subnet-XXXXXXXX\n-        tags: {}\n-        vpc_id: vpc-c248fda4\n+    - attributes:\n+        access_log:\n+          enabled: false\n+        connection_draining:\n+          enabled: true\n+          timeout: 300\n+        connection_settings:\n+          idle_timeout: 60\n+        cross_zone_load_balancing:\n+          enabled: true\n+      availability_zones:\n+        - \"us-east-1a\"\n+        - \"us-east-1b\"\n+        - \"us-east-1c\"\n+        - \"us-east-1d\"\n+        - \"us-east-1e\"\n+      backend_server_description: []\n+      canonical_hosted_zone_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n+      canonical_hosted_zone_name_id: XXXXXXXXXXXXXX\n+      created_time: 2017-08-23T18:25:03.280000+00:00\n+      dns_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n+      health_check:\n+        healthy_threshold: 10\n+        interval: 30\n+        target: HTTP:80/index.html\n+        timeout: 5\n+        unhealthy_threshold: 2\n+      instances: []\n+      instances_inservice: []\n+      instances_inservice_count: 0\n+      instances_outofservice: []\n+      instances_outofservice_count: 0\n+      instances_unknownservice: []\n+      instances_unknownservice_count: 0\n+      listener_descriptions:\n+        - listener:\n+            instance_port: 80\n+            instance_protocol: HTTP\n+            load_balancer_port: 80\n+            protocol: HTTP\n+          policy_names: []\n+      load_balancer_name: test-lb\n+      policies:\n+        app_cookie_stickiness_policies: []\n+        lb_cookie_stickiness_policies: []\n+        other_policies: []\n+      scheme: internet-facing\n+      security_groups:\n+        - sg-29d13055\n+      source_security_group:\n+        group_name: default\n+        owner_alias: XXXXXXXXXXXX\n+      subnets:\n+        - subnet-XXXXXXXX\n+        - subnet-XXXXXXXX\n+      tags: {}\n+      vpc_id: vpc-c248fda4\n '''\n \n from ansible.module_utils.aws.core import AnsibleAWSModule\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 12825,
+        "output_tokens": 791,
+        "cache_creation_input_tokens": 9950,
+        "cache_read_input_tokens": 12143
+      },
+      "seconds": 44.0
+    },
+    {
+      "finding_index": 0,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 81,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces the placeholder `description: a` with the meaningful text `description: List of EC2 Classic Load Balancer facts` in the RETURN block's `elb_classic_facts` entry \u2014 exactly what was requested. This directly removes the root cause (the placeholder value) rather than masking it. No other fields (`returned`, `type`, `sample`) or other blocks (DOCUMENTATION, EXAMPLES) were touched, so the scope is clean."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the placeholder description value 'a' on the elb_classic_facts RETURN block entry with a meaningful description such as 'List of EC2 Classic Load Balancer facts'.",
+        "explicit_targets": [
+          "elb_classic_facts",
+          "description"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The description field for elb_classic_facts in the RETURN block contains 'a', which is clearly a placeholder/incomplete text.",
+        "out_of_scope": [
+          "Changing the 'returned' value",
+          "Changing the 'type' value",
+          "Modifying the sample data in the RETURN block",
+          "Adding or removing other RETURN block fields",
+          "Changes to DOCUMENTATION or EXAMPLES blocks"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -78,7 +78,7 @@\n \n RETURN = '''\n elb_classic_facts:\n-  description: a\n+  description: List of EC2 Classic Load Balancer facts\n   returned: always\n   type: list\n   sample:\n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 12195,
+        "output_tokens": 569,
+        "cache_creation_input_tokens": 9986,
+        "cache_read_input_tokens": 12829
+      },
+      "seconds": 23.8
+    },
+    {
+      "finding_index": 2,
+      "file": "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py",
+      "line": 56,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:elb_facts.elb_classic_facts",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:elb_facts.elbs",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff updates all three occurrences of `elb_facts.elbs` to `elb_facts.elb_classic_facts` in the EXAMPLES string, exactly as requested. All three debug tasks are corrected: the `with_items` reference in the first example, the direct index access in the second example, and the `with_items` reference in the third example. No other changes are made \u2014 the module code, RETURN documentation, and debug message content are left untouched. This directly removes the root cause (stale key name in EXAMPLES) rather than masking it."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Update all three debug tasks in the EXAMPLES string to reference 'elb_facts.elb_classic_facts' instead of 'elb_facts.elbs'.",
+        "explicit_targets": [
+          "EXAMPLES",
+          "elb_facts.elbs"
+        ],
+        "must_introduce": [
+          "elb_facts.elb_classic_facts"
+        ],
+        "must_remove": [
+          "elb_facts.elbs"
+        ],
+        "reported_symptom": "Users following the EXAMPLES will get an undefined variable error because the examples reference the old output key 'elb_facts.elbs' but the module now returns 'elb_classic_facts'.",
+        "out_of_scope": [
+          "Changing the actual return key name in module code",
+          "Updating the RETURN documentation block",
+          "Modifying the debug message content beyond the variable reference",
+          "Adding new examples"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -53,7 +53,7 @@\n \n - debug:\n     msg: \"{{ item.dns_name }}\"\n-  with_items: \"{{ elb_facts.elbs }}\"\n+  with_items: \"{{ elb_facts.elb_classic_facts }}\"\n \n # Gather facts about a particular ELB\n - elb_classic_lb_facts:\n@@ -61,7 +61,7 @@\n   register: elb_facts\n \n - debug:\n-    msg: \"{{ elb_facts.elbs.0.dns_name }}\"\n+    msg: \"{{ elb_facts.elb_classic_facts.0.dns_name }}\"\n \n # Gather facts about a set of ELBs\n - elb_classic_lb_facts:\n@@ -72,7 +72,7 @@\n \n - debug:\n     msg: \"{{ item.dns_name }}\"\n-  with_items: \"{{ elb_facts.elbs }}\"\n+  with_items: \"{{ elb_facts.elb_classic_facts }}\"\n \n '''\n \n",
+      "written": [
+        "lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py"
+      ],
+      "tokens": {
+        "input_tokens": 10824,
+        "output_tokens": 823,
+        "cache_creation_input_tokens": 11286,
+        "cache_read_input_tokens": 56551
+      },
+      "seconds": 46.3
+    }
+  ],
+  "usage": {
+    "input_tokens": 85400,
+    "output_tokens": 5394,
+    "cache_creation_input_tokens": 77051,
+    "cache_read_input_tokens": 158191
+  },
+  "diff": "diff --git a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\nindex 31605c754d..3b74c479e9 100644\n--- a/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n+++ b/lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\n@@ -53,7 +53,7 @@ EXAMPLES = '''\n \n - debug:\n     msg: \"{{ item.dns_name }}\"\n-  with_items: \"{{ elb_facts.elbs }}\"\n+  with_items: \"{{ elb_facts.elb_classic_facts }}\"\n \n # Gather facts about a particular ELB\n - elb_classic_lb_facts:\n@@ -61,7 +61,7 @@ EXAMPLES = '''\n   register: elb_facts\n \n - debug:\n-    msg: \"{{ elb_facts.elbs.0.dns_name }}\"\n+    msg: \"{{ elb_facts.elb_classic_facts.0.dns_name }}\"\n \n # Gather facts about a set of ELBs\n - elb_classic_lb_facts:\n@@ -72,78 +72,75 @@ EXAMPLES = '''\n \n - debug:\n     msg: \"{{ item.dns_name }}\"\n-  with_items: \"{{ elb_facts.elbs }}\"\n+  with_items: \"{{ elb_facts.elb_classic_facts }}\"\n \n '''\n \n RETURN = '''\n elb_classic_facts:\n-  description: a\n+  description: List of EC2 Classic Load Balancer facts\n   returned: always\n   type: list\n   sample:\n-    elb_classic_facts:\n-      - attributes:\n-          access_log:\n-            enabled: false\n-          connection_draining:\n-            enabled: true\n-            timeout: 300\n-          connection_settings:\n-            idle_timeout: 60\n-          cross_zone_load_balancing:\n-            enabled: true\n-        availability_zones:\n-          - \"us-east-1a\"\n-          - \"us-east-1b\"\n-          - \"us-east-1c\"\n-          - \"us-east-1d\"\n-          - \"us-east-1e\"\n-        backend_server_description: []\n-        canonical_hosted_zone_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n-        canonical_hosted_zone_name_id: XXXXXXXXXXXXXX\n-        created_time: 2017-08-23T18:25:03.280000+00:00\n-        dns_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n-        health_check:\n-          healthy_threshold: 10\n-          interval: 30\n-          target: HTTP:80/index.html\n-          timeout: 5\n-          unhealthy_threshold: 2\n-        instances: []\n-        instances_inservice: []\n-        instances_inservice_count: 0\n-        instances_outofservice: []\n-        instances_outofservice_count: 0\n-        instances_unknownservice: []\n-        instances_unknownservice_count: 0\n-        listener_descriptions:\n-          - listener:\n-              instance_port: 80\n-              instance_protocol: HTTP\n-              load_balancer_port: 80\n-              protocol: HTTP\n-            policy_names: []\n-        load_balancer_name: test-lb\n-        policies:\n-          app_cookie_stickiness_policies: []\n-          lb_cookie_stickiness_policies: []\n-          other_policies: []\n-        scheme: internet-facing\n-        security_groups:\n-          - sg-29d13055\n-        source_security_group:\n-          group_name: default\n-          owner_alias: XXXXXXXXXXXX\n-        subnets:\n-          - subnet-XXXXXXXX\n-          - subnet-XXXXXXXX\n-        tags: {}\n-        vpc_id: vpc-c248fda4\n+    - attributes:\n+        access_log:\n+          enabled: false\n+        connection_draining:\n+          enabled: true\n+          timeout: 300\n+        connection_settings:\n+          idle_timeout: 60\n+        cross_zone_load_balancing:\n+          enabled: true\n+      availability_zones:\n+        - \"us-east-1a\"\n+        - \"us-east-1b\"\n+        - \"us-east-1c\"\n+        - \"us-east-1d\"\n+        - \"us-east-1e\"\n+      backend_server_description: []\n+      canonical_hosted_zone_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n+      canonical_hosted_zone_name_id: XXXXXXXXXXXXXX\n+      created_time: 2017-08-23T18:25:03.280000+00:00\n+      dns_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\n+      health_check:\n+        healthy_threshold: 10\n+        interval: 30\n+        target: HTTP:80/index.html\n+        timeout: 5\n+        unhealthy_threshold: 2\n+      instances: []\n+      instances_inservice: []\n+      instances_inservice_count: 0\n+      instances_outofservice: []\n+      instances_outofservice_count: 0\n+      instances_unknownservice: []\n+      instances_unknownservice_count: 0\n+      listener_descriptions:\n+        - listener:\n+            instance_port: 80\n+            instance_protocol: HTTP\n+            load_balancer_port: 80\n+            protocol: HTTP\n+          policy_names: []\n+      load_balancer_name: test-lb\n+      policies:\n+        app_cookie_stickiness_policies: []\n+        lb_cookie_stickiness_policies: []\n+        other_policies: []\n+      scheme: internet-facing\n+      security_groups:\n+        - sg-29d13055\n+      source_security_group:\n+        group_name: default\n+        owner_alias: XXXXXXXXXXXX\n+      subnets:\n+        - subnet-XXXXXXXX\n+        - subnet-XXXXXXXX\n+      tags: {}\n+      vpc_id: vpc-c248fda4\n '''\n \n-import traceback\n-\n from ansible.module_utils.aws.core import AnsibleAWSModule\n from ansible.module_utils.ec2 import (\n     AWSRetry,\n@@ -163,7 +160,8 @@ except ImportError:\n @AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def list_elbs(connection, names):\n     paginator = connection.get_paginator('describe_load_balancers')\n-    load_balancers = paginator.paginate(LoadBalancerNames=names).build_full_result().get('LoadBalancerDescriptions', [])\n+    paginate_params = {'LoadBalancerNames': names} if names else {}\n+    load_balancers = paginator.paginate(**paginate_params).build_full_result().get('LoadBalancerDescriptions', [])\n     results = []\n \n     for lb in load_balancers:\n@@ -179,11 +177,13 @@ def list_elbs(connection, names):\n     return results\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def get_lb_attributes(connection, name):\n     attributes = connection.describe_load_balancer_attributes(LoadBalancerName=name).get('LoadBalancerAttributes', {})\n     return camel_dict_to_snake_dict(attributes)\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def get_tags(connection, load_balancer_name):\n     tags = connection.describe_tags(LoadBalancerNames=[load_balancer_name])['TagDescriptions']\n     if not tags:\n@@ -191,6 +191,7 @@ def get_tags(connection, load_balancer_name):\n     return boto3_tag_list_to_ansible_dict(tags[0]['Tags'])\n \n \n+@AWSRetry.backoff(tries=5, delay=5, backoff=2.0)\n def lb_instance_health(connection, load_balancer_name, instances, state):\n     instance_states = connection.describe_instance_health(LoadBalancerName=load_balancer_name, Instances=instances).get('InstanceStates', [])\n     instate = [instance['InstanceId'] for instance in instance_states if instance['State'] == state]\n@@ -225,7 +226,8 @@ def main():\n     except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:\n         module.fail_json_aws(e, msg=\"Failed to get load balancer facts.\")\n \n-    module.exit_json(elb_classic_facts=elbs)\n+    module.deprecate(\"The 'elbs' return key is deprecated in favour of 'elb_classic_facts'.\", version='2.7')\n+    module.exit_json(elb_classic_facts=elbs, elbs=elbs)\n \n \n if __name__ == '__main__':\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_main_does_not_require_explicit_region_when_using_boto3_conn FAILED [100%]\n\n=================================== FAILURES ===================================\n_______ test_main_does_not_require_explicit_region_when_using_boto3_conn _______\ntest_review_comment_0.py:63: in test_main_does_not_require_explicit_region_when_using_boto3_conn\n    mod.main()\nlib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py:212: in main\n    module.fail_json(msg=\"region must be specified\")\ntest_review_comment_0.py:31: in fail_json\n    raise _FailJson(msg)\nE   test_review_comment_0.test_main_does_not_require_explicit_region_when_using_boto3_conn.<locals>._FailJson: region must be specified\n\nDuring handling of the above exception, another exception occurred:\ntest_review_comment_0.py:71: in test_main_does_not_require_explicit_region_when_using_boto3_conn\n    assert e.msg != \"region must be specified\", (\nE   AssertionError: Module should not hard-fail when region is not explicitly specified; boto3_conn is expected to handle region resolution.\nE   assert 'region must be specified' != 'region must be specified'\nE    +  where 'region must be specified' = _FailJson('region must be specified',).msg\n=============================== warnings summary ===============================\nlib/ansible/module_utils/basic.py:589\n  /workspace/lib/ansible/module_utils/basic.py:589: DeprecationWarning: invalid escape sequence \\s\n    m = re.search('^\\s*(\\d*\\.?\\d*)\\s*([A-Za-z]+)?', str(number), flags=re.IGNORECASE)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev/::test_main_does_not_require_explicit_region_when_using_boto3_conn\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 0.04s =========================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "==================================\n___________ test_module_returns_key_named_elbs_not_elb_classic_facts ___________\ntest_review_comment_1.py:19: in test_module_returns_key_named_elbs_not_elb_classic_facts\n    assert \"elbs:\" in return_doc, (\nE   AssertionError: Module should return results under key 'elbs' (and document it in RETURN). Found RETURN that does not contain 'elbs:'.\nE   assert 'elbs:' in '\\nelb_classic_facts:\\n  description: List of EC2 Classic Load Balancer facts\\n  returned: always\\n  type: list\\n  sample:\\n    - attributes:\\n        access_log:\\n          enabled: false\\n        connection_draining:\\n          enabled: true\\n          timeout: 300\\n        connection_settings:\\n          idle_timeout: 60\\n        cross_zone_load_balancing:\\n          enabled: true\\n      availability_zones:\\n        - \"us-east-1a\"\\n        - \"us-east-1b\"\\n        - \"us-east-1c\"\\n        - \"us-east-1d\"\\n        - \"us-east-1e\"\\n      backend_server_description: []\\n      canonical_hosted_zone_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\\n      canonical_hosted_zone_name_id: XXXXXXXXXXXXXX\\n      created_time: 2017-08-23T18:25:03.280000+00:00\\n      dns_name: test-lb-XXXXXXXXXXXX.us-east-1.elb.amazonaws.com\\n      health_check:\\n        healthy_threshold: 10\\n        interval: 30\\n        target: HTTP:80/index.html\\n        timeout: 5\\n        unhealthy_threshold: 2\\n      instances: []\\n      instances_inservice: []\\n      instances_inservice_count: 0\\n      instances_outofservice: []\\n      instances_outofservice_count: 0\\n      instances_unknownservice: []\\n      instances_unknownservice_count: 0\\n      listener_descriptions:\\n        - listener:\\n            instance_port: 80\\n            instance_protocol: HTTP\\n            load_balancer_port: 80\\n            protocol: HTTP\\n          policy_names: []\\n      load_balancer_name: test-lb\\n      policies:\\n        app_cookie_stickiness_policies: []\\n        lb_cookie_stickiness_policies: []\\n        other_policies: []\\n      scheme: internet-facing\\n      security_groups:\\n        - sg-29d13055\\n      source_security_group:\\n        group_name: default\\n        owner_alias: XXXXXXXXXXXX\\n      subnets:\\n        - subnet-XXXXXXXX\\n        - subnet-XXXXXXXX\\n      tags: {}\\n      vpc_id: vpc-c248fda4\\n'\n=============================== warnings summary ===============================\nlib/ansible/module_utils/basic.py:589\n  /workspace/lib/ansible/module_utils/basic.py:589: DeprecationWarning: invalid escape sequence \\s\n    m = re.search('^\\s*(\\d*\\.?\\d*)\\s*([A-Za-z]+)?', str(number), flags=re.IGNORECASE)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev/::test_module_returns_key_named_elbs_not_elb_classic_facts - As...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 0.04s =========================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_main_does_not_require_explicit_region FAILED               [100%]\n\n=================================== FAILURES ===================================\n__________________ test_main_does_not_require_explicit_region __________________\ntest_review_comment_2.py:58: in test_main_does_not_require_explicit_region\n    mod.main()\nlib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py:212: in main\n    module.fail_json(msg=\"region must be specified\")\ntest_review_comment_2.py:33: in fail_json\n    raise RuntimeError((\"fail_json\", kwargs))\nE   RuntimeError: ('fail_json', {'msg': 'region must be specified'})\n\nDuring handling of the above exception, another exception occurred:\ntest_review_comment_2.py:69: in test_main_does_not_require_explicit_region\n    assert kwargs.get(\"msg\") != \"region must be specified\", (\nE   AssertionError: Module should not fail early with 'region must be specified'; missing region should be handled by boto3_conn.\nE   assert 'region must be specified' != 'region must be specified'\nE    +  where 'region must be specified' = <built-in method get of dict object at 0x7ffffd8cf798>('msg')\nE    +    where <built-in method get of dict object at 0x7ffffd8cf798> = {'msg': 'region must be specified'}.get\n=============================== warnings summary ===============================\nlib/ansible/module_utils/basic.py:589\n  /workspace/lib/ansible/module_utils/basic.py:589: DeprecationWarning: invalid escape sequence \\s\n    m = re.search('^\\s*(\\d*\\.?\\d*)\\s*([A-Za-z]+)?', str(number), flags=re.IGNORECASE)\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev/::test_main_does_not_require_explicit_region - AssertionError: ...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 0.04s =========================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 3,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 409.1,
+  "log": [
+    "04:50:11 history: 38 threads from PRs merged before 2017-07-28",
+    "04:50:13 repo map [jedi]: 4 symbols, 3 defs, 12 refs",
+    "04:50:13 precedents: [(27352, 17.695), (27352, 15.146), (27106, 14.083), (27178, 13.606)]",
+    "04:50:22 intent: add_handling \u2014 Keep the old 'elbs' return key alongside the new 'elb_classic_facts' key and emit a deprecation warning so existing playbooks are not silently broken.",
+    "04:50:29   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 200, \"end_line\": 232}",
+    "04:50:30   tool search_code: {\"pattern\": \"module\\\\.deprecate.*elbs\"}",
+    "04:50:32   tool search_code: {\"pattern\": \"module\\\\.deprecate\\\\(\"}",
+    "04:50:51   tool submit: accepted",
+    "04:51:01 repo map [jedi]: 7 symbols, 2 defs, 12 refs",
+    "04:51:01 precedents: [(27307, 14.82), (27178, 13.091), (27290, 13.045), (27044, 12.998)]",
+    "04:51:10 intent: fix_bug \u2014 Conditionally omit the LoadBalancerNames parameter from paginator.paginate() when names is empty, so that an absent-names call uses paginator.paginate() with no arguments instead of passing an empty list.",
+    "04:51:13   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 163, \"end_line\": 170}",
+    "04:51:22   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:paginator.paginate(LoadBalancerNames=names): reviewer asked to remove/replace `paginator.paginate(LoadBalancerNames=names)` but the fix keeps it",
+    "04:51:44   tool submit: accepted",
+    "04:51:59 repo map [jedi]: 7 symbols, 3 defs, 12 refs",
+    "04:51:59 precedents: [(27352, 22.768), (27249, 17.319), (27249, 17.198), (27396, 15.87)]",
+    "04:52:08 intent: add_handling \u2014 Add @AWSRetry.backoff decorators to each of the helper functions get_tags, get_lb_attributes, and lb_instance_health so they are independently retried on throttle errors instead of restarting the entire list_elbs function.",
+    "04:52:11   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 160, \"end_line\": 220}",
+    "04:52:27   tool submit: accepted",
+    "04:52:38 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "04:52:38 precedents: [(27249, 23.817), (27249, 20.672), (27352, 19.693), (27231, 9.004)]",
+    "04:52:44 intent: remove \u2014 Remove the unused `import traceback` statement that was carried over from the old boto-based code but is never referenced in the new boto3 implementation.",
+    "04:52:48   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 140, \"end_line\": 160}",
+    "04:52:55   tool submit: accepted",
+    "04:53:00 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "04:53:00 precedents: [(27396, 11.577), (27093, 10.886), (27093, 10.701), (27093, 10.693)]",
+    "04:53:10 intent: fix_bug \u2014 Remove the redundant `elb_classic_facts:` nesting key inside the `sample` field so that `sample` directly contains the list of dicts instead of re-wrapping it under the top-level return key name.",
+    "04:53:13   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 79, \"end_line\": 145}",
+    "04:53:37   tool submit: accepted",
+    "04:53:44 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "04:53:44 precedents: [(27249, 12.87), (27249, 11.185), (27352, 10.355), (27307, 8.077)]",
+    "04:53:51 intent: fix_bug \u2014 Replace the placeholder description value 'a' on the elb_classic_facts RETURN block entry with a meaningful description such as 'List of EC2 Classic Load Balancer facts'.",
+    "04:53:55   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 79, \"end_line\": 85}",
+    "04:54:01   tool submit: accepted",
+    "04:54:07 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "04:54:07 precedents: [(27352, 15.008), (27257, 13.181), (27106, 12.713), (27231, 12.665)]",
+    "04:54:15 intent: fix_bug \u2014 Update all three debug tasks in the EXAMPLES string to reference 'elb_facts.elb_classic_facts' instead of 'elb_facts.elbs'.",
+    "04:54:18   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 44, \"end_line\": 80}",
+    "04:54:29   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "04:54:34   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "04:54:36   tool search_code: {\"pattern\": \"elb_facts.elbs\"}",
+    "04:54:41   tool read_file: {\"path\": \"lib/ansible/modules/cloud/amazon/elb_classic_lb_facts.py\", \"start_line\": 54, \"end_line\": 77}",
+    "04:54:47   tool submit: accepted"
+  ]
+}

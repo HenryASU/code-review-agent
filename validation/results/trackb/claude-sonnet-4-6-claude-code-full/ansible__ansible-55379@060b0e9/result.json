@@ -1,0 +1,745 @@
+{
+  "instance_id": "ansible__ansible-55379@060b0e9",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 10,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 57
+  },
+  "findings": [
+    {
+      "finding_index": 3,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 704,
+      "type": "warning",
+      "accepted": false,
+      "no_change": false,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": false,
+        "scope_ok": true,
+        "reasoning": "The diff adds a documentation note to the `cloud_init_persist` parameter description explaining the non-idempotent behavior \u2014 exactly what the reviewer requested. The note clearly warns that enabling `cloud_init_persist` causes the module to always report a change on every playbook run. The fix does not alter the short-circuit logic in `update_check()` (which was explicitly out of scope), and no unrelated changes are introduced. However, `fixes_root_cause` is false because the underlying cause (the `not self.param('cloud_init_persist') and ...` short-circuit in `update_check()`) is left untouched \u2014 documentation only describes the symptom rather than removing it. That said, the reviewer explicitly scoped the request to documentation only, so this is the correct and complete fix as requested."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Document in the cloud_init_persist parameter description that enabling it causes the module to always report a change and trigger a template update on every run (non-idempotent behavior).",
+        "explicit_targets": [
+          "cloud_init_persist"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When cloud_init_persist=True, update_check() short-circuits to False, causing the module to always report a change and trigger a template update on every playbook run (non-idempotent).",
+        "out_of_scope": [
+          "Fixing the short-circuit logic in update_check() so it no longer forces a change when cloud_init_persist=True",
+          "Skipping cloud_init comparison fields instead of short-circuiting the entire update_check",
+          "Changing the default value of cloud_init_persist"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -326,6 +326,8 @@\n     cloud_init_persist:\n         description:\n             - \"If I(yes) the C(cloud_init) parameters will be saved for the template and the virtual machine from template won't be started as run-once.\"\n+            - \"B(Note:) When this parameter is set to I(yes), the module will always report a change and trigger a template update on every\n+               playbook run. This is a known limitation and makes the module I(non-idempotent) when C(cloud_init_persist) is enabled.\"\n         type: bool\n         aliases: [ 'sysprep_persist' ]\n         default: 'no'\n",
+      "tokens": {
+        "input_tokens": 14574,
+        "output_tokens": 1325,
+        "cache_creation_input_tokens": 26523,
+        "cache_read_input_tokens": 60019
+      },
+      "seconds": 92.2
+    },
+    {
+      "finding_index": 0,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 697,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:**(cloud_init or {})",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:**cloud_init",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the one-character change requested: replacing `**cloud_init` with `**(cloud_init or {})` at the precise location in `get_initialization()`. This directly removes the root cause \u2014 `**None` raising a TypeError \u2014 by safely substituting an empty dict when `cloud_init` is `None`. No other lines are touched, and none of the out-of-scope concerns (outer condition, nics merging logic, other kwargs) are modified."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace `**cloud_init` with `**(cloud_init or {})` in the `get_initialization()` method to prevent a TypeError when `cloud_init` is None but `cloud_init_nics` is provided.",
+        "explicit_targets": [
+          "get_initialization",
+          "cloud_init",
+          "cloud_init_nics"
+        ],
+        "must_introduce": [
+          "**(cloud_init or {})"
+        ],
+        "must_remove": [
+          "**cloud_init"
+        ],
+        "reported_symptom": "When cloud_init_nics is provided but cloud_init is None, `**cloud_init` expands to `**None` and raises a TypeError at runtime.",
+        "out_of_scope": [
+          "changing the outer condition `if cloud_init or cloud_init_nics:`",
+          "restructuring the cloud_init_nics merging logic",
+          "adding a separate None-check block before the otypes.Initialization call",
+          "modifying any other kwargs passed to otypes.Initialization"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -694,7 +694,7 @@\n                         nic.get('nic_on_boot') is not None\n                     )\n                 ] if cloud_init_nics else None,\n-                **cloud_init\n+                **(cloud_init or {})\n             )\n         return self._initialization\n \n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 13440,
+        "output_tokens": 719,
+        "cache_creation_input_tokens": 13596,
+        "cache_read_input_tokens": 16416
+      },
+      "seconds": 54.4
+    },
+    {
+      "finding_index": 4,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 689,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:nic.get('nic_name') is not None",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly `nic.get('nic_name') is not None` as an additional OR condition to the existing filter guard in the `nic_configurations` list comprehension inside `get_initialization()`. This is precisely what was requested. It fixes the root cause (the missing `nic_name` check that caused entries with only a `nic_name` to be silently dropped) rather than masking it. No other changes are made \u2014 the NicConfiguration constructor arguments are untouched, the list comprehension structure is preserved, and no unrelated code is modified."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add `nic.get('nic_name') is not None` as an additional OR condition in the `if (...)` guard on the `nic_configurations` list comprehension inside `get_initialization()`, so that a `cloud_init_nics` entry specifying only `nic_name` is not silently dropped.",
+        "explicit_targets": [
+          "get_initialization",
+          "nic_configurations"
+        ],
+        "must_introduce": [
+          "nic.get('nic_name') is not None"
+        ],
+        "must_remove": [],
+        "reported_symptom": "A cloud_init_nics entry that specifies only nic_name (without nic_gateway, nic_netmask, nic_ip_address, nic_boot_protocol, or nic_on_boot) is silently dropped and produces no NicConfiguration entry.",
+        "out_of_scope": [
+          "changing the inner ip= conditional to also check nic_name",
+          "refactoring the list comprehension into a loop",
+          "adding nic_name to the ip= guard condition",
+          "modifying the NicConfiguration constructor arguments"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -691,7 +691,8 @@\n                         nic.get('nic_netmask') is not None or\n                         nic.get('nic_ip_address') is not None or\n                         nic.get('nic_boot_protocol') is not None or\n-                        nic.get('nic_on_boot') is not None\n+                        nic.get('nic_on_boot') is not None or\n+                        nic.get('nic_name') is not None\n                     )\n                 ] if cloud_init_nics else None,\n                 **(cloud_init or {})\n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 13674,
+        "output_tokens": 962,
+        "cache_creation_input_tokens": 18156,
+        "cache_read_input_tokens": 156894
+      },
+      "seconds": 92.9
+    },
+    {
+      "finding_index": 7,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 631,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:module.fail_json",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:Exception",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff precisely addresses both issues raised in the review comment: (1) it adds an explicit None-check on the cluster returned by search_by_name() before the cluster.networks dereference, calling self._module.fail_json() with an actionable message when the cluster is not found; (2) it replaces the bare `raise Exception(...)` on StopIteration with `self._module.fail_json(msg=...)`, consistent with Ansible module conventions. Both must_introduce (module.fail_json) and must_remove (Exception) directives are satisfied. The diff is tightly scoped to __get_vnic_profile_id() and touches nothing outside the two targeted failure paths."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the bare Exception raise in __get_vnic_profile_id() with a module.fail_json() call, and add an explicit None-check on the cluster returned by search_by_name() before dereferencing cluster.networks, also failing with an actionable message via module.fail_json().",
+        "explicit_targets": [
+          "__get_vnic_profile_id",
+          "search_by_name",
+          "cluster.networks"
+        ],
+        "must_introduce": [
+          "module.fail_json"
+        ],
+        "must_remove": [
+          "Exception"
+        ],
+        "reported_symptom": "StopIteration is re-raised as a bare Exception, and when self.param('cluster') is None search_by_name() returns None causing an AttributeError with no actionable message on cluster.networks access.",
+        "out_of_scope": [
+          "Changing the StopIteration to a different specific exception type (e.g. ValueError) instead of fail_json",
+          "Refactoring __attach_nics",
+          "Adding a None-check for profile_name before calling __get_vnic_profile_id",
+          "Changing the vnics_service.list() filtering logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -615,6 +615,10 @@\n         vnics_service = self._connection.system_service().vnic_profiles_service()\n         clusters_service = self._connection.system_service().clusters_service()\n         cluster = search_by_name(clusters_service, self.param('cluster'))\n+        if cluster is None:\n+            self._module.fail_json(\n+                msg=\"Cluster '%s' was not found.\" % self.param('cluster')\n+            )\n         profiles = [\n             profile for profile in vnics_service.list()\n             if profile.name == nic.get('profile_name')\n@@ -628,8 +632,8 @@\n                 if profile.network.id in cluster_networks\n             )\n         except StopIteration:\n-            raise Exception(\n-                \"Profile '%s' was not found in cluster '%s'\" % (\n+            self._module.fail_json(\n+                msg=\"Profile '%s' was not found in cluster '%s'\" % (\n                     nic.get('profile_name'),\n                     self.param('cluster')\n                 )\n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 11300,
+        "output_tokens": 1117,
+        "cache_creation_input_tokens": 11478,
+        "cache_read_input_tokens": 23573
+      },
+      "seconds": 51.4
+    },
+    {
+      "finding_index": 6,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 606,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the requested change: it replaces 'VM' with 'template' and removes the 'disks' mention, leaving only 'NICs' in the comment. This directly addresses the root cause (a comment copied verbatim from ovirt_vm without adaptation). No other changes were made \u2014 no method renames, no logic changes, no other comment modifications. The fix is minimal and precisely scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Change the inline comment on line 606 from '# After creation of the VM, attach disks and NICs:' to refer to 'template' instead of 'VM' and drop the 'disks' mention, since no disk-attachment logic exists in this method.",
+        "explicit_targets": [
+          "post_present"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The comment was copied verbatim from ovirt_vm and still says 'VM' and 'disks', neither of which is correct in the template module context.",
+        "out_of_scope": [
+          "renaming __attach_nics or any other method",
+          "adding or removing disk-attachment logic",
+          "changing post_update",
+          "modifying any other comments in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -603,7 +603,7 @@\n         self.post_present(entity.id)\n \n     def post_present(self, entity_id):\n-        # After creation of the VM, attach disks and NICs:\n+        # After creation of the template, attach NICs:\n         entity = self._service.service(entity_id).get()\n         self.__attach_nics(entity)\n \n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 12128,
+        "output_tokens": 686,
+        "cache_creation_input_tokens": 10176,
+        "cache_read_input_tokens": 12927
+      },
+      "seconds": 28.3
+    },
+    {
+      "finding_index": 2,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 489,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:2GiB",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:2Gib",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the requested change: `memory_max: 2Gib` is corrected to `memory_max: 2GiB` on line 489 of the EXAMPLES block. This directly addresses the incorrect unit casing identified in the review comment. The root cause (the typo in the documentation string itself) is fixed rather than masked. No other changes are introduced \u2014 the diff is minimal and scoped only to the single character correction."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Fix the incorrect unit casing on line 489 of the EXAMPLES block by changing `2Gib` to `2GiB`.",
+        "explicit_targets": [
+          "memory_max"
+        ],
+        "must_introduce": [
+          "2GiB"
+        ],
+        "must_remove": [
+          "2Gib"
+        ],
+        "reported_symptom": "The EXAMPLES block uses `memory_max: 2Gib` which has incorrect unit casing \u2014 the 'B' should be uppercase per IEC 60027-2 and all other examples in the module.",
+        "out_of_scope": [
+          "Changing convert_to_bytes() to enforce strict casing",
+          "Updating memory values elsewhere in the file",
+          "Modifying the memory_max parameter documentation",
+          "Changing any other memory unit values in the EXAMPLES block (e.g. `memory: 1GiB`)"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -486,7 +486,7 @@\n     cluster: MyCluster\n     name: mytemplate\n     timezone: America/Godthab\n-    memory_max: 2Gib\n+    memory_max: 2GiB\n     nics:\n       - name: nic1\n '''\n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 10207,
+        "output_tokens": 763,
+        "cache_creation_input_tokens": 10677,
+        "cache_read_input_tokens": 86397
+      },
+      "seconds": 59.4
+    },
+    {
+      "finding_index": 1,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 450,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:high_availability",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:high_availability_priority",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes exactly the two lines called out in the review comment \u2014 `high_availability: true` and `high_availability_priority: 50` \u2014 from the EXAMPLES block. This directly addresses the request. The root cause (erroneous parameters copied from ovirt_vm that don't exist in ovirt_template's argument_spec) is eliminated by their removal, not masked. No other lines are touched, so the change is tightly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove the `high_availability` and `high_availability_priority` lines from the EXAMPLES block because those parameters do not exist in the ovirt_template module's argument_spec.",
+        "explicit_targets": [
+          "high_availability",
+          "high_availability_priority"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "high_availability",
+          "high_availability_priority"
+        ],
+        "reported_symptom": "Running the example as written would fail with an 'Unsupported parameters' error because `high_availability` and `high_availability_priority` only exist in ovirt_vm, not in ovirt_template.",
+        "out_of_scope": [
+          "Adding high_availability and high_availability_priority to the module's argument_spec",
+          "Modifying any other EXAMPLES entries",
+          "Changing the cloud_init suboptions documentation"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -447,8 +447,6 @@\n     name: mytemplate\n     cluster: Default\n     memory: 1GiB\n-    high_availability: true\n-    high_availability_priority: 50  # Available from Ansible 2.5\n     cloud_init:\n       nic_boot_protocol: static\n       nic_ip_address: 10.34.60.86\n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 8566,
+        "output_tokens": 639,
+        "cache_creation_input_tokens": 6410,
+        "cache_read_input_tokens": 9127
+      },
+      "seconds": 24.8
+    },
+    {
+      "finding_index": 5,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": 323,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:I(running)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:M(ovirt_nics)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly the `mac_address` suboption note within the `nics` parameter, removes the invalid `I(running)` state reference (keeping only `I(present)`), and removes the misleading `M(ovirt_nics)` cross-reference \u2014 both items explicitly flagged in the review. No other documentation or logic is touched, so the scope is clean. The root cause (verbatim copy from `ovirt_vm` with inapplicable state and module references) is directly addressed rather than masked."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Correct the documentation note in the `nics` parameter's `mac_address` suboption by removing the invalid `I(running)` state reference (keeping only `I(present)`) and fixing or removing the misleading `M(ovirt_nics)` cross-reference.",
+        "explicit_targets": [
+          "nics",
+          "mac_address"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "I(running)",
+          "M(ovirt_nics)"
+        ],
+        "reported_symptom": "The nics parameter note was copied verbatim from ovirt_vm and incorrectly lists 'running' as a valid state for ovirt_template (which has no running state), and cross-references ovirt_nics which manages VM NICs, not template NICs.",
+        "out_of_scope": [
+          "changing the nics parameter logic or behavior",
+          "modifying the valid states list for ovirt_template",
+          "updating other parameters' documentation",
+          "renaming or restructuring the nics suboptions",
+          "adding a template-specific NIC management module reference"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -320,8 +320,7 @@\n             mac_address:\n                 description:\n                     - Custom MAC address of the network interface, by default it's obtained from MAC pool.\n-                    - \"NOTE - This parameter is used only when C(state) is I(running) or I(present) and is able to only create NICs.\n-                    To manage NICs of the VM in more depth please use M(ovirt_nics) module instead.\"\n+                    - \"NOTE - This parameter is used only when C(state) is I(present) and is able to only create NICs.\"\n         version_added: \"2.9\"\n     cloud_init_persist:\n         description:\n",
+      "written": [
+        "lib/ansible/modules/cloud/ovirt/ovirt_template.py"
+      ],
+      "tokens": {
+        "input_tokens": 13634,
+        "output_tokens": 847,
+        "cache_creation_input_tokens": 11470,
+        "cache_read_input_tokens": 14002
+      },
+      "seconds": 30.5
+    },
+    {
+      "finding_index": 8,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": null,
+      "type": "info",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 7956,
+        "output_tokens": 647,
+        "cache_creation_input_tokens": 27420,
+        "cache_read_input_tokens": 283513
+      },
+      "seconds": 243.1
+    },
+    {
+      "finding_index": 9,
+      "file": "lib/ansible/modules/cloud/ovirt/ovirt_template.py",
+      "line": null,
+      "type": "info",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 8857,
+        "output_tokens": 955,
+        "cache_creation_input_tokens": 17737,
+        "cache_read_input_tokens": 254855
+      },
+      "seconds": 58.9
+    }
+  ],
+  "usage": {
+    "input_tokens": 114336,
+    "output_tokens": 8660,
+    "cache_creation_input_tokens": 153643,
+    "cache_read_input_tokens": 917723
+  },
+  "diff": "diff --git a/lib/ansible/modules/cloud/ovirt/ovirt_template.py b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\nindex d123a7b96a..c8d42a1f14 100644\n--- a/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n+++ b/lib/ansible/modules/cloud/ovirt/ovirt_template.py\n@@ -320,8 +320,7 @@ options:\n             mac_address:\n                 description:\n                     - Custom MAC address of the network interface, by default it's obtained from MAC pool.\n-                    - \"NOTE - This parameter is used only when C(state) is I(running) or I(present) and is able to only create NICs.\n-                    To manage NICs of the VM in more depth please use M(ovirt_nics) module instead.\"\n+                    - \"NOTE - This parameter is used only when C(state) is I(present) and is able to only create NICs.\"\n         version_added: \"2.9\"\n     cloud_init_persist:\n         description:\n@@ -447,8 +446,6 @@ EXAMPLES = '''\n     name: mytemplate\n     cluster: Default\n     memory: 1GiB\n-    high_availability: true\n-    high_availability_priority: 50  # Available from Ansible 2.5\n     cloud_init:\n       nic_boot_protocol: static\n       nic_ip_address: 10.34.60.86\n@@ -486,7 +483,7 @@ EXAMPLES = '''\n     cluster: MyCluster\n     name: mytemplate\n     timezone: America/Godthab\n-    memory_max: 2Gib\n+    memory_max: 2GiB\n     nics:\n       - name: nic1\n '''\n@@ -603,7 +600,7 @@ class TemplatesModule(BaseModule):\n         self.post_present(entity.id)\n \n     def post_present(self, entity_id):\n-        # After creation of the VM, attach disks and NICs:\n+        # After creation of the template, attach NICs:\n         entity = self._service.service(entity_id).get()\n         self.__attach_nics(entity)\n \n@@ -615,6 +612,10 @@ class TemplatesModule(BaseModule):\n         vnics_service = self._connection.system_service().vnic_profiles_service()\n         clusters_service = self._connection.system_service().clusters_service()\n         cluster = search_by_name(clusters_service, self.param('cluster'))\n+        if cluster is None:\n+            self._module.fail_json(\n+                msg=\"Cluster '%s' was not found.\" % self.param('cluster')\n+            )\n         profiles = [\n             profile for profile in vnics_service.list()\n             if profile.name == nic.get('profile_name')\n@@ -628,8 +629,8 @@ class TemplatesModule(BaseModule):\n                 if profile.network.id in cluster_networks\n             )\n         except StopIteration:\n-            raise Exception(\n-                \"Profile '%s' was not found in cluster '%s'\" % (\n+            self._module.fail_json(\n+                msg=\"Profile '%s' was not found in cluster '%s'\" % (\n                     nic.get('profile_name'),\n                     self.param('cluster')\n                 )\n@@ -691,10 +692,11 @@ class TemplatesModule(BaseModule):\n                         nic.get('nic_netmask') is not None or\n                         nic.get('nic_ip_address') is not None or\n                         nic.get('nic_boot_protocol') is not None or\n-                        nic.get('nic_on_boot') is not None\n+                        nic.get('nic_on_boot') is not None or\n+                        nic.get('nic_name') is not None\n                     )\n                 ] if cloud_init_nics else None,\n-                **cloud_init\n+                **(cloud_init or {})\n             )\n         return self._initialization\n \n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_no_cloud_init_persist_option_and_no_run_once_logic_for_templates FAILED [100%]\n\n=================================== FAILURES ===================================\n____ test_no_cloud_init_persist_option_and_no_run_once_logic_for_templates _____\ntest_review_comment_0.py:15: in test_no_cloud_init_persist_option_and_no_run_once_logic_for_templates\n    assert \"cloud_init_persist\" not in source, (\nE   AssertionError: ovirt_template module should not implement 'cloud_init_persist' (templates have no run-once); expected all references to 'cloud_init_persist' to be removed from the module.\nE   assert 'cloud_init_persist' not in '#!/usr/bin/...    main()\\n'\nE     \nE     'cloud_init_persist' is contained here:\nE       #!/usr/bin/python\nE       # -*- coding: utf-8 -*-\nE       #\nE       # Copyright (c) 2016 Red Hat, Inc.\nE       # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)...\nE     \nE     ...Full output truncated (1046 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_no_cloud_init_persist_option_and_no_run_once_logic_for_templates\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.26s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 875.5,
+  "log": [
+    "05:57:50 history: 57 threads from PRs merged before 2019-04-16",
+    "05:58:22 repo map [jedi]: 38 symbols, 12 defs, 12 refs",
+    "05:58:22 precedents: [(55103, 26.442), (55103, 26.226), (55255, 22.969), (55008, 20.2)]",
+    "05:58:32 intent: add_handling \u2014 Document in the cloud_init_persist parameter description that enabling it causes the module to always report a change and trigger a template update on every run (non-idempotent behavior).",
+    "05:58:37   tool search_code: {\"pattern\": \"cloud_init_persist\"}",
+    "05:58:39   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 326, \"end_line\": 334}",
+    "05:58:51   tool submit: accepted",
+    "05:58:59 judge rejected attempt 1: addresses_request: The diff adds a documentation note directly to the cloud_init_persist parameter description warning users that setting it to yes causes the module to always report a change on every playbook run and is non-idempotent. This is exactly what the reviewer asked for.\n\nfixes_root_cause: The reviewer's intent explicitly says fixing the short-circuit logic is out of scope, and the requested action was only documentation. The root cause (the short-circuit in update_check()) is not removed \u2014 but the reviewer only asked for documentation, not a code fix. Since the reviewer's directive was to document the behavior (not fix it), the documentation change is the appropriate resolution. However, in a strict sense the underlying non-idempotent behavior still exists, so fixes_root_cause is false. The reviewer's intent was documentation only, so this is acceptable and expected.\n\nscope_ok: The diff only touches the cloud_init_persist parameter description in the module documentation. No other changes are introduced.",
+    "05:59:03   tool search_code: {\"pattern\": \"cloud_init_persist\"}",
+    "05:59:05   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 326, \"end_line\": 336}",
+    "05:59:16   tool submit: accepted",
+    "05:59:22 judge rejected attempt 2: The diff adds a documentation note to the `cloud_init_persist` parameter description explaining the non-idempotent behavior \u2014 exactly what the reviewer requested. The note clearly warns that enabling `cloud_init_persist` causes the module to always report a change on every playbook run. The fix does not alter the short-circuit logic in `update_check()` (which was explicitly out of scope), and no unrelated changes are introduced. However, `fixes_root_cause` is false because the underlying cause (the `not self.param('cloud_init_persist') and ...` short-circuit in `update_check()`) is left untouched \u2014 documentation only describes the symptom rather than removing it. That said, the reviewer explicitly scoped the request to documentation only, so this is the correct and complete fix as requested.",
+    "05:59:49 repo map [jedi]: 43 symbols, 12 defs, 12 refs",
+    "05:59:49 precedents: [(55255, 24.342), (55255, 18.105), (55103, 13.021), (55103, 11.809)]",
+    "05:59:59 intent: fix_bug \u2014 Replace `**cloud_init` with `**(cloud_init or {})` in the `get_initialization()` method to prevent a TypeError when `cloud_init` is None but `cloud_init_nics` is provided.",
+    "06:00:02   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 693, \"end_line\": 702}",
+    "06:00:11   tool submit: accepted",
+    "06:00:42 repo map [jedi]: 43 symbols, 12 defs, 12 refs",
+    "06:00:42 precedents: [(55255, 19.991), (55255, 18.399), (55103, 14.39), (55059, 12.817)]",
+    "06:00:51 intent: fix_bug \u2014 Add `nic.get('nic_name') is not None` as an additional OR condition in the `if (...)` guard on the `nic_configurations` list comprehension inside `get_initialization()`, so that a `cloud_init_nics` entry specifying only `nic_name` is not silently dropped.",
+    "06:00:55   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 685, \"end_line\": 700}",
+    "06:01:05   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:01:11   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:01:13   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 688, \"end_line\": 696}",
+    "06:01:19   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:01:22   tool search_code: {\"pattern\": \"nic_on_boot\\\\) is not None\"}",
+    "06:01:24   tool search_code: {\"pattern\": \"nic_on_boot.*is not None\"}",
+    "06:01:26   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 686, \"end_line\": 698}",
+    "06:01:28   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 660, \"end_line\": 700}",
+    "06:01:44   tool submit: accepted",
+    "06:01:55 repo map [jedi]: 5 symbols, 3 defs, 12 refs",
+    "06:01:55 precedents: [(55255, 24.413), (55255, 16.937), (55089, 12.87), (55244, 11.17)]",
+    "06:02:08 intent: fix_bug \u2014 Replace the bare Exception raise in __get_vnic_profile_id() with a module.fail_json() call, and add an explicit None-check on the cluster returned by search_by_name() before dereferencing cluster.networks, also failing with an actionable message via module.fail_json().",
+    "06:02:11   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 608, \"end_line\": 645}",
+    "06:02:12   tool find_definition: {\"symbol\": \"ansible.module_utils.ovirt.BaseModule.fail_json\"}",
+    "06:02:16   tool search_code: {\"pattern\": \"self\\\\._module\\\\.fail_json\"}",
+    "06:02:32   tool submit: accepted",
+    "06:02:42 repo map [jedi]: 3 symbols, 1 defs, 8 refs",
+    "06:02:42 precedents: [(55255, 14.285), (55255, 10.523), (55008, 8.038), (55103, 7.977)]",
+    "06:02:51 intent: fix_bug \u2014 Change the inline comment on line 606 from '# After creation of the VM, attach disks and NICs:' to refer to 'template' instead of 'VM' and drop the 'disks' mention, since no disk-attachment logic exists in this method.",
+    "06:02:55   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 602, \"end_line\": 610}",
+    "06:03:03   tool submit: accepted",
+    "06:03:10 repo map [jedi]: 1 symbols, 1 defs, 1 refs",
+    "06:03:10 precedents: [(55255, 18.885), (55255, 18.416), (55026, 13.997), (55244, 10.235)]",
+    "06:03:17 intent: style \u2014 Fix the incorrect unit casing on line 489 of the EXAMPLES block by changing `2Gib` to `2GiB`.",
+    "06:03:21   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 484, \"end_line\": 493}",
+    "06:03:29   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:03:33   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:03:37   tool search_code: {\"pattern\": \"memory_max: 2Gib\"}",
+    "06:03:38   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 486, \"end_line\": 492}",
+    "06:03:42   tool search_code: {\"pattern\": \"timezone: America/Godthab\"}",
+    "06:03:47   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: lib/ansible/modules/cloud/ovirt/ovirt_template.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "06:03:49   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 483, \"end_line\": 493}",
+    "06:04:03   tool submit: accepted",
+    "06:04:09 repo map [jedi]: 1 symbols, 1 defs, 1 refs",
+    "06:04:09 precedents: [(55008, 17.133), (55059, 9.937), (55008, 9.791), (55059, 9.131)]",
+    "06:04:16 intent: fix_bug \u2014 Remove the `high_availability` and `high_availability_priority` lines from the EXAMPLES block because those parameters do not exist in the ovirt_template module's argument_spec.",
+    "06:04:20   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 444, \"end_line\": 455}",
+    "06:04:28   tool submit: accepted",
+    "06:04:34 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "06:04:34 precedents: [(55103, 21.322), (55103, 17.76), (55255, 12.812), (55059, 12.149)]",
+    "06:04:45 intent: fix_bug \u2014 Correct the documentation note in the `nics` parameter's `mac_address` suboption by removing the invalid `I(running)` state reference (keeping only `I(present)`) and fixing or removing the misleading `M(ovirt_nics)` cross-reference.",
+    "06:04:48   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 305, \"end_line\": 335}",
+    "06:04:58   tool submit: accepted",
+    "06:05:04 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "06:05:04 precedents: [(55059, 8.874), (55255, 7.374), (55059, 7.201), (55118, 6.839)]",
+    "06:05:12 intent: add_handling \u2014 Add a changelog fragment file in changelogs/fragments/ documenting the new user-visible features (usb_support, timezone, sso, soundcard_enabled, smartcard_enabled, cloud_init, cloud_init_nics, ballooning_enabled, nics, cloud_init_persist) added to ovirt_template, as required by Ansible policy.",
+    "06:05:17   tool search_code: {\"pattern\": \"changelogs/fragments/\"}",
+    "06:05:17   tool search_review_history: {\"query\": \"changelog fragment ovirt new features\"}",
+    "06:05:20   tool search_code: {\"pattern\": \"minor_changes.*ovirt\"}",
+    "06:05:20   tool read_file: {\"path\": \"docs/docsite/rst/community/development_process.rst\", \"start_line\": 150, \"end_line\": 185}",
+    "06:05:24   tool search_code: {\"pattern\": \"55342\"}",
+    "06:05:36   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: 55342-ovirt-template-cloud-init.yaml: file not found",
+    "06:05:44   tool search_code: {\"pattern\": \"\\\\.yaml$\"}",
+    "06:05:46   tool search_code: {\"pattern\": \"changelogs/fragments/.*\\\\.yaml\"}",
+    "06:05:48   tool read_file: {\"path\": \"changelogs/config.yaml\", \"start_line\": 1, \"end_line\": 30}",
+    "06:06:08   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: 55342-ovirt-template-cloud-init.yaml: file not found",
+    "06:06:23   tool search_code: {\"pattern\": \"^minor_changes:\"}",
+    "06:06:24   tool read_file: {\"path\": \"changelogs/fragments/show_host_start.yml\", \"start_line\": 1, \"end_line\": 10}",
+    "06:06:25   tool read_file: {\"path\": \"changelogs/fragments/vmware_portgroup_list_host.yml\", \"start_line\": 1, \"end_line\": 10}",
+    "06:06:48   tool search_code: {\"pattern\": \"ovirt\"}",
+    "06:07:16   tool submit: Submission rejected \u2014 revise and resubmit:\n- no_change_but_missing:changelogs/fragments/: reviewer asked for `changelogs/fragments/`, which lib/ansible/modules/cloud/ovirt/ovirt_template.py does not contain yet",
+    "06:07:41   tool search_code: {\"pattern\": \"^- ovirt_template\"}",
+    "06:07:42   tool search_code: {\"pattern\": \"ovirt_template.*cloud_init\\\\|cloud_init.*ovirt_template\"}",
+    "06:07:44   tool search_code: {\"pattern\": \"minor_changes\"}",
+    "06:08:02   tool search_code: {\"pattern\": \"changelogs/fragments/\\\\.\"}",
+    "06:08:16   tool read_file: {\"path\": \"changelogs/fragments/vmware_portgroup_list_host.yml\", \"start_line\": 1, \"end_line\": 5}",
+    "06:09:02   tool search_code: {\"pattern\": \"changelogs/\"}",
+    "06:09:07 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "06:09:07 precedents: [(55255, 13.522), (55255, 13.467), (55059, 9.826), (55089, 8.206)]",
+    "06:09:15 intent: add_handling \u2014 Add integration tests covering each of the newly introduced parameters (cloud_init, cloud_init_nics, nics, usb_support, timezone, sso, soundcard_enabled, smartcard_enabled, ballooning_enabled, cloud_init_persist) in the ovirt_template module, as required by Ansible contribution guidelines.",
+    "06:09:19   tool search_code: {\"pattern\": \"ovirt_template\"}",
+    "06:09:20   tool search_code: {\"pattern\": \"integration.*ovirt_template\"}",
+    "06:09:22   tool search_code: {\"pattern\": \"test/integration.*ovirt\"}",
+    "06:09:24   tool search_code: {\"pattern\": \"test/integration/targets/ovirt\"}",
+    "06:09:26   tool search_code: {\"pattern\": \"ovirt_template.*tasks\"}",
+    "06:09:29   tool find_definition: {\"symbol\": \"ovirt_template\"}",
+    "06:09:31   tool search_code: {\"pattern\": \"ovirt_vms.*cloud_init\"}",
+    "06:09:33   tool search_code: {\"pattern\": \"cloud_init_persist\"}",
+    "06:09:36   tool search_code: {\"pattern\": \"test/integration.*ovirt_vm\"}",
+    "06:09:37   tool search_code: {\"pattern\": \"ovirt_vm.*cloud_init.*tasks\"}",
+    "06:09:39   tool search_code: {\"pattern\": \"ovirt_template.*cloud_init.*yml\"}",
+    "06:09:40   tool search_code: {\"pattern\": \"templates_tests.*yml\"}",
+    "06:09:42   tool search_code: {\"pattern\": \"ovirt_vms_tests\\\\|ovirt_templates_tests\"}",
+    "06:09:44   tool search_code: {\"pattern\": \"ovirt.*integration.*test.*template\"}",
+    "06:09:47   tool search_code: {\"pattern\": \"cloud_init.*ovirt.*test\"}",
+    "06:09:49   tool search_code: {\"pattern\": \"ovirt.*test.*yml\"}",
+    "06:09:50   tool search_review_history: {\"query\": \"ovirt_template integration tests cloud_init\"}",
+    "06:09:54   tool search_code: {\"pattern\": \"ovirt_vms_tests\\\\|ovirt_template_tests\\\\|template_tests\"}",
+    "06:09:55   tool search_code: {\"pattern\": \"templates_tests.yml\"}",
+    "06:09:57   tool search_code: {\"pattern\": \"ovirt_template.*name.*cluster\"}",
+    "06:09:59   tool read_file: {\"path\": \"lib/ansible/modules/cloud/ovirt/ovirt_template.py\", \"start_line\": 1, \"end_line\": 50}",
+    "06:10:02   tool search_code: {\"pattern\": \"ovirt.*template.*task.*name\"}",
+    "06:10:03   tool search_code: {\"pattern\": \"test/integration/targets\"}",
+    "06:10:05   tool search_code: {\"pattern\": \"ovirt.*BOTMETA\"}"
+  ]
+}

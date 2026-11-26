@@ -1,0 +1,529 @@
+{
+  "instance_id": "ray-project__ray-49918@04cf1ee",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 8,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 1,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 0
+  },
+  "findings": [
+    {
+      "finding_index": 6,
+      "file": "python/ray/_raylet.pyx",
+      "line": 4676,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the misleading `return` from `set_current_actor_should_exit`, directly addressing the reviewer's concern. This is one of the two acceptable resolutions offered in the review comment. The root cause (implying a meaningful return value from a void C++ call) is eliminated by dropping the `return` entirely. The change is minimal and touches only the targeted method, with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Remove the misleading `return` from `set_current_actor_should_exit` (since `SetCurrentActorShouldExit()` is a C++ void function that always evaluates to None in Cython), or add a comment explaining why the return is intentional.",
+        "explicit_targets": [
+          "set_current_actor_should_exit",
+          "SetCurrentActorShouldExit"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The `return` in `set_current_actor_should_exit` is misleading because `SetCurrentActorShouldExit()` is a C++ void function and always evaluates to None in Cython, so the return statement implies a meaningful value is being returned when it is not.",
+        "out_of_scope": [
+          "Changing the return type of SetCurrentActorShouldExit in C++",
+          "Modifying get_current_actor_should_exit",
+          "Renaming the Python wrapper method",
+          "Changing call sites of set_current_actor_should_exit"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer offers two acceptable resolutions \u2014 drop the `return` entirely, or keep it with an explanatory comment. Which approach should be applied?"
+      },
+      "diff": "--- a/python/ray/_raylet.pyx\n+++ b/python/ray/_raylet.pyx\n@@ -4677,8 +4677,7 @@\n                 .CurrentActorIsAsync())\n \n     def set_current_actor_should_exit(self):\n-        return (CCoreWorkerProcess.GetCoreWorker().GetWorkerContext()\n-                .SetCurrentActorShouldExit())\n+        CCoreWorkerProcess.GetCoreWorker().GetWorkerContext().SetCurrentActorShouldExit()\n \n     def get_current_actor_should_exit(self):\n         return (CCoreWorkerProcess.GetCoreWorker().GetWorkerContext()\n",
+      "written": [
+        "python/ray/_raylet.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 6531,
+        "output_tokens": 799,
+        "cache_creation_input_tokens": 6027,
+        "cache_read_input_tokens": 5461
+      },
+      "seconds": 30.0
+    },
+    {
+      "finding_index": 0,
+      "file": "python/ray/_raylet.pyx",
+      "line": 1996,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces a local boolean flag `asyncio_actor_exit_handled = False` initialized before the try block, sets it to `True` inside the `except AsyncioActorExit` branch (after the branch already called `exit_current_actor_if_asyncio()`), and then guards the `get_current_actor_should_exit()` check in the finally block with `not asyncio_actor_exit_handled`. This directly addresses the reviewer's request to skip or guard the finally check when the preceding `except AsyncioActorExit` branch already handled the exit. The root cause (double SystemExit from the finally block running after `exit_current_actor_if_asyncio()` already raised one) is eliminated without breaking the non-asyncio codepath. The changes are minimal and scoped exactly to the three explicit targets mentioned in the reviewer intent (`get_current_actor_should_exit`, the finally guard, and the `except AsyncioActorExit` branch), with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Guard the `get_current_actor_should_exit()` check in the finally block so it is skipped when the preceding `except AsyncioActorExit` branch already handled the exit (i.e., already raised or stored a SystemExit), preventing a double SystemExit from being raised.",
+        "explicit_targets": [
+          "get_current_actor_should_exit",
+          "raise_sys_exit_with_custom_error_message",
+          "task_exception_instance"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Double SystemExit is raised when exit_actor() is called from a direct async actor method: the except AsyncioActorExit branch raises one SystemExit, then the finally block's get_current_actor_should_exit() check raises a second, causing Python's finally semantics to replace the first exception and corrupt the __context__ chain.",
+        "out_of_scope": [
+          "Removing or refactoring the except AsyncioActorExit branch entirely",
+          "Changing the get_current_actor_should_exit() / set_current_actor_should_exit() C++ bindings",
+          "Modifying the except block's call to exit_current_actor_if_asyncio()",
+          "Altering the task_exception_instance assignment logic elsewhere in the try block",
+          "Changing raise_sys_exit_with_custom_error_message itself"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/python/ray/_raylet.pyx\n+++ b/python/ray/_raylet.pyx\n@@ -1887,6 +1887,7 @@\n             with core_worker.profile_event(b\"task:execute\"):\n                 task_exception = True\n                 task_exception_instance = None\n+                asyncio_actor_exit_handled = False\n                 try:\n                     if debugger_breakpoint != b\"\":\n                         ray.util.pdb.set_trace(\n@@ -1969,6 +1970,7 @@\n                          .debugger_breakpoint) = b\"\"\n                     task_exception = False\n                 except AsyncioActorExit as e:\n+                    asyncio_actor_exit_handled = True\n                     exit_current_actor_if_asyncio()\n                 except Exception as e:\n                     is_retryable_error[0] = determine_if_retryable(\n@@ -1993,7 +1995,7 @@\n                     worker.record_task_log_end(task_id, attempt_number)\n                     if task_exception_instance is not None:\n                         raise task_exception_instance\n-                    if core_worker.get_current_actor_should_exit():\n+                    if not asyncio_actor_exit_handled and core_worker.get_current_actor_should_exit():\n                         raise_sys_exit_with_custom_error_message(\"exit_actor() is called.\")\n \n                 if (returns[0].size() == 1\n",
+      "written": [
+        "python/ray/_raylet.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 7054,
+        "output_tokens": 1273,
+        "cache_creation_input_tokens": 9471,
+        "cache_read_input_tokens": 33629
+      },
+      "seconds": 71.1
+    },
+    {
+      "finding_index": 1,
+      "file": "python/ray/_raylet.pyx",
+      "line": 1994,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer asked for a comment explaining the fallback path where task_exception_instance is not None and get_current_actor_should_exit() is True simultaneously. The diff adds exactly that comment immediately before the `raise task_exception_instance` line, clearly documenting: (1) the concurrent exit_actor() scenario, (2) that get_current_actor_should_exit() is never reached in that case, and (3) that the actor exits via RunTaskExecutionLoop's periodic signal checker instead. All three explicit targets (task_exception_instance, get_current_actor_should_exit, raise_sys_exit_with_custom_error_message) are referenced or contextually addressed. No control flow was changed, no tests were added, and no unrelated code was modified \u2014 the diff is strictly the requested documentation change."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Add a code comment in the finally block explaining the fallback path where task_exception_instance is not None and get_current_actor_should_exit() is True simultaneously, so that the get_current_actor_should_exit() check is unreachable and the actor exits via the periodic signal checker in RunTaskExecutionLoop instead.",
+        "explicit_targets": [
+          "task_exception_instance",
+          "get_current_actor_should_exit",
+          "raise_sys_exit_with_custom_error_message"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When task_exception_instance is not None and get_current_actor_should_exit() is True, the finally block re-raises task_exception_instance and the get_current_actor_should_exit() check is never reached; the actor then silently exits via RunTaskExecutionLoop's periodic signal checker while callers see only the task exception.",
+        "out_of_scope": [
+          "Changing the control flow so get_current_actor_should_exit() is checked even when task_exception_instance is not None",
+          "Raising both the task exception and the exit signal simultaneously",
+          "Modifying RunTaskExecutionLoop or the periodic signal checker",
+          "Changing the order of the two checks in the finally block",
+          "Adding a test for this edge case"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/python/ray/_raylet.pyx\n+++ b/python/ray/_raylet.pyx\n@@ -1994,6 +1994,14 @@\n                     # Record the end of the task log.\n                     worker.record_task_log_end(task_id, attempt_number)\n                     if task_exception_instance is not None:\n+                        # NOTE: If exit_actor() was also called concurrently\n+                        # (e.g. from a background async task), the\n+                        # get_current_actor_should_exit() check below is never\n+                        # reached. In that case the actor will still exit, but\n+                        # via the periodic signal checker in\n+                        # RunTaskExecutionLoop rather than here. Callers of\n+                        # this failing task will only see task_exception_instance;\n+                        # the actor exit happens silently in the background.\n                         raise task_exception_instance\n                     if not asyncio_actor_exit_handled and core_worker.get_current_actor_should_exit():\n                         raise_sys_exit_with_custom_error_message(\"exit_actor() is called.\")\n",
+      "written": [
+        "python/ray/_raylet.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 6779,
+        "output_tokens": 859,
+        "cache_creation_input_tokens": 4654,
+        "cache_read_input_tokens": 6906
+      },
+      "seconds": 31.3
+    },
+    {
+      "finding_index": 5,
+      "file": "python/ray/actor.py",
+      "line": 1774,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly updates the `exit_actor` docstring to replace the vague \"short delay\" with the concrete \"up to 10 ms\" upper bound, and references `RunTaskExecutionLoop` as the source of this interval \u2014 exactly what the review comment requested. The root cause (unquantified delay in the docstring) is eliminated by providing the concrete bound. The change is strictly limited to the three lines of the docstring in question, with no behavioral changes, no modifications to C++ code, and no other docstrings touched, keeping it well within the requested scope."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Update the docstring for `exit_actor` to document the concrete upper bound of the delay (10 ms, from the hardcoded interval passed to `RunFnPeriodically` in `RunTaskExecutionLoop`) instead of leaving it unquantified.",
+        "explicit_targets": [
+          "exit_actor",
+          "RunTaskExecutionLoop",
+          "RunFnPeriodically"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The docstring says 'there may be a short delay' without quantifying how long that delay is, leaving API users without a concrete upper bound to reason about actor shutdown timing.",
+        "out_of_scope": [
+          "Changing the 10 ms hardcoded interval itself",
+          "Extracting the interval into a named constant",
+          "Modifying any C++ code in RunTaskExecutionLoop or RunFnPeriodically",
+          "Changing the behavior of exit_actor",
+          "Updating any other docstrings"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/python/ray/actor.py\n+++ b/python/ray/actor.py\n@@ -1772,9 +1772,10 @@\n     API if you'd like to kill an actor using actor handle.\n \n     When this API is called, an exception is raised and the actor\n-    will exit immediately. For asyncio actors, there may be a short\n-    delay before the actor exits if the API is called from a background\n-    task.\n+    will exit immediately. For asyncio actors, there may be a delay\n+    of up to 10 ms before the actor exits if the API is called from a\n+    background task (the periodic check in ``RunTaskExecutionLoop`` runs\n+    every 10 ms).\n     Any queued methods will fail. Any ``atexit``\n     handlers installed in the actor will be run.\n \n",
+      "written": [
+        "python/ray/actor.py"
+      ],
+      "tokens": {
+        "input_tokens": 6155,
+        "output_tokens": 810,
+        "cache_creation_input_tokens": 6693,
+        "cache_read_input_tokens": 28272
+      },
+      "seconds": 37.1
+    },
+    {
+      "finding_index": 3,
+      "file": "python/ray/tests/test_actor_failures.py",
+      "line": 1001,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 7350,
+        "output_tokens": 680,
+        "cache_creation_input_tokens": 29719,
+        "cache_read_input_tokens": 286008
+      },
+      "seconds": 266.0
+    },
+    {
+      "finding_index": 4,
+      "file": "python/ray/tests/test_actor_failures.py",
+      "line": 976,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 7331,
+        "output_tokens": 736,
+        "cache_creation_input_tokens": 25846,
+        "cache_read_input_tokens": 293154
+      },
+      "seconds": 228.7
+    },
+    {
+      "finding_index": 7,
+      "file": "src/ray/core_worker/context.cc",
+      "line": 298,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds an explanatory comment in exactly the right place: the IsActorTask() branch of SetCurrentTask, immediately after the existing RAY_CHECK. The comment explicitly states that current_actor_should_exit_ is intentionally not reset, explains the terminal nature of the exit flag, and covers the race scenario described in the review comment. This directly addresses the requested action (add a defensive assert or comment documenting the invariant). The root cause \u2014 lack of documentation making the intentional omission self-evident \u2014 is resolved by placing the comment in the IsActorTask() branch where a future reader comparing the two branches will immediately see the explanation. No unrelated changes were made."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a defensive assert or explanatory comment in the IsActorTask() branch of SetCurrentTask documenting that current_actor_should_exit_ is intentionally not reset there because the exit flag is terminal once set.",
+        "explicit_targets": [
+          "SetCurrentTask",
+          "current_actor_should_exit_",
+          "IsActorTask"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "If Exit() races with a newly dispatched task, subsequent actor method tasks will permanently see the exit flag as true with no documented invariant explaining why that is intentional.",
+        "out_of_scope": [
+          "Adding a way to cancel or reset a pending exit",
+          "Moving the current_actor_should_exit_ = false reset out of IsActorCreationTask()",
+          "Changing Exit() to be synchronous",
+          "Adding the assert/comment anywhere other than the IsActorTask() branch of SetCurrentTask"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/ray/core_worker/context.cc\n+++ b/src/ray/core_worker/context.cc\n@@ -305,6 +305,11 @@\n     root_detached_actor_id_ = task_spec.RootDetachedActorId();\n   } else if (task_spec.IsActorTask()) {\n     RAY_CHECK(current_actor_id_ == task_spec.ActorId());\n+    // NOTE: current_actor_should_exit_ is intentionally NOT reset here.\n+    // Once exit_actor() sets this flag, the exit is terminal: the actor\n+    // must exit and there is no programmatic way to cancel a pending exit.\n+    // Any actor method task dispatched after exit_actor() was called will\n+    // still observe the flag as true.\n   } else {\n     RAY_CHECK(false);\n   }\n",
+      "written": [
+        "src/ray/core_worker/context.cc"
+      ],
+      "tokens": {
+        "input_tokens": 6492,
+        "output_tokens": 992,
+        "cache_creation_input_tokens": 25302,
+        "cache_read_input_tokens": 172543
+      },
+      "seconds": 271.6
+    },
+    {
+      "finding_index": 2,
+      "file": "src/ray/core_worker/core_worker.cc",
+      "line": 3158,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff unconditionally registers a RunFnPeriodically callback on the existing signal_checker that polls GetCurrentActorShouldExit(), and removes that check from the conditional check_signals lambda. This directly hoists the actor-exit check outside the if (options_.check_signals) guard as requested, fixes the root cause (the check is now always polled regardless of check_signals configuration), and stays within scope (reuses the same PeriodicalRunner, doesn't touch check_signals semantics, Exit() arguments, or any other component listed as out-of-scope)."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Hoist the GetCurrentActorShouldExit() check outside the if (options_.check_signals) guard so actor exit triggered by exit_actor() works even when check_signals is not configured.",
+        "explicit_targets": [
+          "GetCurrentActorShouldExit",
+          "options_.check_signals",
+          "RunTaskExecutionLoop"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When check_signals is not configured (e.g. non-Python workers or test harnesses that disable signal handling), background async tasks calling exit_actor() never cause the actor to exit because the GetCurrentActorShouldExit() periodic check is gated behind the check_signals guard.",
+        "out_of_scope": [
+          "changing the check_signals callback itself",
+          "adding a separate PeriodicalRunner for the actor-exit check",
+          "modifying the Exit() call arguments",
+          "altering the execute_task finally-block exit path",
+          "changing GetCurrentActorShouldExit() or SetCurrentActorShouldExit() signatures"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/ray/core_worker/core_worker.cc\n+++ b/src/ray/core_worker/core_worker.cc\n@@ -3154,15 +3154,20 @@\n \n void CoreWorker::RunTaskExecutionLoop() {\n   auto signal_checker = PeriodicalRunner::Create(task_execution_service_);\n+  signal_checker->RunFnPeriodically(\n+      [this] {\n+        if (worker_context_.GetCurrentActorShouldExit()) {\n+          Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n+               \"User requested to exit the actor.\",\n+               nullptr);\n+        }\n+      },\n+      10,\n+      \"CoreWorker.CheckActorShouldExit\");\n   if (options_.check_signals) {\n     signal_checker->RunFnPeriodically(\n         [this] {\n           /// The overhead of this is only a single digit microsecond.\n-          if (worker_context_.GetCurrentActorShouldExit()) {\n-            Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n-                 \"User requested to exit the actor.\",\n-                 nullptr);\n-          }\n           auto status = options_.check_signals();\n           if (status.IsIntentionalSystemExit()) {\n             Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n",
+      "written": [
+        "src/ray/core_worker/core_worker.cc"
+      ],
+      "tokens": {
+        "input_tokens": 6638,
+        "output_tokens": 1936,
+        "cache_creation_input_tokens": 4799,
+        "cache_read_input_tokens": 6760
+      },
+      "seconds": 54.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 54330,
+    "output_tokens": 8085,
+    "cache_creation_input_tokens": 112511,
+    "cache_read_input_tokens": 832733
+  },
+  "diff": "diff --git a/python/ray/_raylet.pyx b/python/ray/_raylet.pyx\nindex b7bb982761..5939cb890a 100644\n--- a/python/ray/_raylet.pyx\n+++ b/python/ray/_raylet.pyx\n@@ -1887,6 +1887,7 @@ cdef void execute_task(\n             with core_worker.profile_event(b\"task:execute\"):\n                 task_exception = True\n                 task_exception_instance = None\n+                asyncio_actor_exit_handled = False\n                 try:\n                     if debugger_breakpoint != b\"\":\n                         ray.util.pdb.set_trace(\n@@ -1969,6 +1970,7 @@ cdef void execute_task(\n                          .debugger_breakpoint) = b\"\"\n                     task_exception = False\n                 except AsyncioActorExit as e:\n+                    asyncio_actor_exit_handled = True\n                     exit_current_actor_if_asyncio()\n                 except Exception as e:\n                     is_retryable_error[0] = determine_if_retryable(\n@@ -1992,8 +1994,16 @@ cdef void execute_task(\n                     # Record the end of the task log.\n                     worker.record_task_log_end(task_id, attempt_number)\n                     if task_exception_instance is not None:\n+                        # NOTE: If exit_actor() was also called concurrently\n+                        # (e.g. from a background async task), the\n+                        # get_current_actor_should_exit() check below is never\n+                        # reached. In that case the actor will still exit, but\n+                        # via the periodic signal checker in\n+                        # RunTaskExecutionLoop rather than here. Callers of\n+                        # this failing task will only see task_exception_instance;\n+                        # the actor exit happens silently in the background.\n                         raise task_exception_instance\n-                    if core_worker.get_current_actor_should_exit():\n+                    if not asyncio_actor_exit_handled and core_worker.get_current_actor_should_exit():\n                         raise_sys_exit_with_custom_error_message(\"exit_actor() is called.\")\n \n                 if (returns[0].size() == 1\n@@ -4677,8 +4687,7 @@ cdef class CoreWorker:\n                 .CurrentActorIsAsync())\n \n     def set_current_actor_should_exit(self):\n-        return (CCoreWorkerProcess.GetCoreWorker().GetWorkerContext()\n-                .SetCurrentActorShouldExit())\n+        CCoreWorkerProcess.GetCoreWorker().GetWorkerContext().SetCurrentActorShouldExit()\n \n     def get_current_actor_should_exit(self):\n         return (CCoreWorkerProcess.GetCoreWorker().GetWorkerContext()\ndiff --git a/python/ray/actor.py b/python/ray/actor.py\nindex 08144e7615..efa3d098a2 100644\n--- a/python/ray/actor.py\n+++ b/python/ray/actor.py\n@@ -1772,9 +1772,10 @@ def exit_actor():\n     API if you'd like to kill an actor using actor handle.\n \n     When this API is called, an exception is raised and the actor\n-    will exit immediately. For asyncio actors, there may be a short\n-    delay before the actor exits if the API is called from a background\n-    task.\n+    will exit immediately. For asyncio actors, there may be a delay\n+    of up to 10 ms before the actor exits if the API is called from a\n+    background task (the periodic check in ``RunTaskExecutionLoop`` runs\n+    every 10 ms).\n     Any queued methods will fail. Any ``atexit``\n     handlers installed in the actor will be run.\n \ndiff --git a/src/ray/core_worker/context.cc b/src/ray/core_worker/context.cc\nindex d931851f40..bf10235142 100644\n--- a/src/ray/core_worker/context.cc\n+++ b/src/ray/core_worker/context.cc\n@@ -305,6 +305,11 @@ void WorkerContext::SetCurrentTask(const TaskSpecification &task_spec) {\n     root_detached_actor_id_ = task_spec.RootDetachedActorId();\n   } else if (task_spec.IsActorTask()) {\n     RAY_CHECK(current_actor_id_ == task_spec.ActorId());\n+    // NOTE: current_actor_should_exit_ is intentionally NOT reset here.\n+    // Once exit_actor() sets this flag, the exit is terminal: the actor\n+    // must exit and there is no programmatic way to cancel a pending exit.\n+    // Any actor method task dispatched after exit_actor() was called will\n+    // still observe the flag as true.\n   } else {\n     RAY_CHECK(false);\n   }\ndiff --git a/src/ray/core_worker/core_worker.cc b/src/ray/core_worker/core_worker.cc\nindex 61bd0c1b6f..a0238401b1 100644\n--- a/src/ray/core_worker/core_worker.cc\n+++ b/src/ray/core_worker/core_worker.cc\n@@ -3154,15 +3154,20 @@ std::unique_ptr<worker::ProfileEvent> CoreWorker::CreateProfileEvent(\n \n void CoreWorker::RunTaskExecutionLoop() {\n   auto signal_checker = PeriodicalRunner::Create(task_execution_service_);\n+  signal_checker->RunFnPeriodically(\n+      [this] {\n+        if (worker_context_.GetCurrentActorShouldExit()) {\n+          Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n+               \"User requested to exit the actor.\",\n+               nullptr);\n+        }\n+      },\n+      10,\n+      \"CoreWorker.CheckActorShouldExit\");\n   if (options_.check_signals) {\n     signal_checker->RunFnPeriodically(\n         [this] {\n           /// The overhead of this is only a single digit microsecond.\n-          if (worker_context_.GetCurrentActorShouldExit()) {\n-            Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n-                 \"User requested to exit the actor.\",\n-                 nullptr);\n-          }\n           auto status = options_.check_signals();\n           if (status.IsIntentionalSystemExit()) {\n             Exit(rpc::WorkerExitType::INTENDED_USER_EXIT,\n",
+  "test_results": [
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev/::test_async_exit_actor_test_is_not_left_commented_out FAILED     [100%]\n\n=================================== FAILURES ===================================\n_____________ test_async_exit_actor_test_is_not_left_commented_out _____________\ntest_review_comment_1.py:36: in test_async_exit_actor_test_is_not_left_commented_out\n    assert (\nE   AssertionError: Found the RayActorError assertion still commented out in `test_exit_actor_async_actor_raise_immediately`; it should be uncommented.\nE   assert '# with pyte...as exc_info:' not in '    temp_fi...ists()\\n\\n\\n'\nE     '# with pytest.rais...Error) as exc_info:' is contained here:\nE           temp_file_atexit = tmp_path / \"atexit.log\"\nE           temp_file_after_exit_actor = tmp_path / \"after_exit_actor.log\"\nE           assert not temp_file_atexit.exists()\nE           assert not temp_file_after_exit_actor.exists()\nE       \nE           @ray.remote...\nE     \nE     ...Full output truncated (37 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev/::test_async_exit_actor_test_is_not_left_commented_out - Assert...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 1123.5,
+  "log": [
+    "09:37:56 history: harvest failed (HTTPStatusError: Server error '500 Internal Server Error' for url 'https://api.github.com/repos/ray-project/ray/pulls/49733/comments?per_page=100'\nFor more information check: https://developer.mozilla.org/en-US/docs/W); running without it",
+    "09:37:57 repo map [jedi]: 3 symbols, 0 defs, 0 refs",
+    "09:37:57 precedents: []",
+    "09:38:07 intent: style \u2014 Remove the misleading `return` from `set_current_actor_should_exit` (since `SetCurrentActorShouldExit()` is a C++ void function that always evaluates to None in Cython), or add a comment explaining why the return is intentional.",
+    "09:38:11   tool read_file: {\"path\": \"python/ray/_raylet.pyx\", \"start_line\": 4676, \"end_line\": 4692}",
+    "09:38:20   tool submit: accepted",
+    "09:38:28 repo map [jedi]: 2 symbols, 1 defs, 0 refs",
+    "09:38:28 precedents: []",
+    "09:38:42 intent: fix_bug \u2014 Guard the `get_current_actor_should_exit()` check in the finally block so it is skipped when the preceding `except AsyncioActorExit` branch already handled the exit (i.e., already raised or stored a SystemExit), preventing a double SystemExit from being raised.",
+    "09:38:46   tool read_file: {\"path\": \"python/ray/_raylet.pyx\", \"start_line\": 1880, \"end_line\": 2010}",
+    "09:39:00   tool search_code: {\"pattern\": \"def exit_current_actor_if_asyncio\"}",
+    "09:39:00   tool search_code: {\"pattern\": \"raise_sys_exit_with_custom_error_message\"}",
+    "09:39:02   tool read_file: {\"path\": \"python/ray/_raylet.pyx\", \"start_line\": 1769, \"end_line\": 1785}",
+    "09:39:16   tool read_file: {\"path\": \"python/ray/_raylet.pyx\", \"start_line\": 1886, \"end_line\": 1898}",
+    "09:39:30   tool submit: accepted",
+    "09:39:37 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "09:39:37 precedents: []",
+    "09:39:47 intent: style \u2014 Add a code comment in the finally block explaining the fallback path where task_exception_instance is not None and get_current_actor_should_exit() is True simultaneously, so that the get_current_actor_should_exit() check is unreachable and the actor exits via the periodic signal checker in RunTaskExecutionLoop instead.",
+    "09:39:50   tool read_file: {\"path\": \"python/ray/_raylet.pyx\", \"start_line\": 1980, \"end_line\": 2010}",
+    "09:40:02   tool submit: accepted",
+    "09:40:09 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "09:40:09 precedents: []",
+    "09:40:17 intent: style \u2014 Update the docstring for `exit_actor` to document the concrete upper bound of the delay (10 ms, from the hardcoded interval passed to `RunFnPeriodically` in `RunTaskExecutionLoop`) instead of leaving it unquantified.",
+    "09:40:21   tool search_code: {\"pattern\": \"RunFnPeriodically\"}",
+    "09:40:21   tool read_file: {\"path\": \"python/ray/actor.py\", \"start_line\": 1767, \"end_line\": 1795}",
+    "09:40:24   tool search_code: {\"pattern\": \"RunTaskExecutionLoop\"}",
+    "09:40:26   tool read_file: {\"path\": \"src/ray/core_worker/core_worker.cc\", \"start_line\": 3155, \"end_line\": 3175}",
+    "09:40:27   tool read_file: {\"path\": \"src/ray/core_worker/core_worker.cc\", \"start_line\": 3175, \"end_line\": 3190}",
+    "09:40:39   tool submit: accepted",
+    "09:40:46 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "09:40:46 precedents: []",
+    "09:40:54 intent: fix_bug \u2014 Restore the commented-out verification assertions in `test_exit_actor_async_actor_raise_immediately` so the test actually validates async actor raise-immediately behavior instead of silently swallowing all exceptions.",
+    "09:40:57   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 963, \"end_line\": 1030}",
+    "09:41:09   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:41:17   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:41:29   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:41:51   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 995, \"end_line\": 1020}",
+    "09:42:03   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:42:16   tool search_code: {\"pattern\": \"except Exception:\"}",
+    "09:42:19   tool search_code: {\"pattern\": \"except Exception:.*test_actor_failures\"}",
+    "09:42:20   tool search_code: {\"pattern\": \"except Exception\"}",
+    "09:42:57   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:43:23   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:43:38   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:wait_for_condition: reviewer asked for `wait_for_condition` but the fix does not add it\n- introduces:assert not temp_file_after_exit_actor.exists(): reviewer asked for `assert not temp_file_after_exit_actor.exists()` but the fix does not add it\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:44:04   tool search_code: {\"pattern\": \"test_actor_failures.*except\"}",
+    "09:44:05   tool search_code: {\"pattern\": \"except Exception\"}",
+    "09:44:36   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 976, \"end_line\": 1019}",
+    "09:45:01   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:45:14 repo map [jedi]: 3 symbols, 1 defs, 12 refs",
+    "09:45:14 precedents: []",
+    "09:45:21 intent: fix_bug \u2014 Replace the bare `except Exception: pass` in `test_exit_actor_async_actor_raise_immediately` with an assertion that the caught exception is `ray.exceptions.RayActorError`.",
+    "09:45:24   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 976, \"end_line\": 1030}",
+    "09:45:35   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:45:41   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:45:44   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 997, \"end_line\": 1004}",
+    "09:45:50   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:45:53   tool search_code: {\"pattern\": \"except Exception:\\\\n        pass\"}",
+    "09:45:55   tool search_code: {\"pattern\": \"except Exception:\"}",
+    "09:45:57   tool search_code: {\"pattern\": \"except Exception\"}",
+    "09:46:05   tool search_code: {\"pattern\": \"ray.get\\\\(a.exit.remote\\\\(\\\\)\\\\)\"}",
+    "09:46:07   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 995, \"end_line\": 1005}",
+    "09:46:20   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 994, \"end_line\": 1012}",
+    "09:46:32   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:46:59   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:47:14   tool search_code: {\"pattern\": \"except Exception\"}",
+    "09:47:18   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 970, \"end_line\": 990}",
+    "09:47:19   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 990, \"end_line\": 1020}",
+    "09:47:51   tool read_file: {\"path\": \"python/ray/tests/test_actor_failures.py\", \"start_line\": 994, \"end_line\": 1018}",
+    "09:48:02   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:48:45   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:except Exception: pass: reviewer asked to remove/replace `except Exception: pass` but the fix keeps it",
+    "09:49:02 repo map [jedi]: 2 symbols, 0 defs, 0 refs",
+    "09:49:02 precedents: []",
+    "09:49:11 intent: add_handling \u2014 Add a defensive assert or explanatory comment in the IsActorTask() branch of SetCurrentTask documenting that current_actor_should_exit_ is intentionally not reset there because the exit flag is terminal once set.",
+    "09:49:14   tool read_file: {\"path\": \"src/ray/core_worker/context.cc\", \"start_line\": 285, \"end_line\": 315}",
+    "09:49:26   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/ray/core_worker/context.cc: `old` text not found; it must match exactly once (include surrounding lines)",
+    "09:49:31   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/ray/core_worker/context.cc: `old` text not found; it must match exactly once (include surrounding lines)",
+    "09:49:37   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/ray/core_worker/context.cc: `old` text not found; it must match exactly once (include surrounding lines)",
+    "09:49:39   tool search_code: {\"pattern\": \"IsActorTask\\\\(\\\\)\"}",
+    "09:49:41   tool read_file: {\"path\": \"src/ray/core_worker/context.cc\", \"start_line\": 304, \"end_line\": 312}",
+    "09:49:49   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/ray/core_worker/context.cc: `old` text not found; it must match exactly once (include surrounding lines)",
+    "09:50:06   tool search_code: {\"pattern\": \"    } else if \\\\(task_spec\\\\.IsActorTask\\\\(\\\\)\\\\)\"}",
+    "09:50:08   tool search_code: {\"pattern\": \"IsActorTask.*RAY_CHECK.*ActorId\"}",
+    "09:50:10   tool search_code: {\"pattern\": \"current_actor_id_ == task_spec.ActorId\"}",
+    "09:50:20   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/ray/core_worker/context.cc: `old` text not found; it must match exactly once (include surrounding lines)",
+    "09:51:19   tool read_file: {\"path\": \"src/ray/core_worker/context.cc\", \"start_line\": 303, \"end_line\": 313}",
+    "09:51:38   tool search_code: {\"pattern\": \"IsActorTask.*\\\\{\"}",
+    "09:51:48   tool read_file: {\"path\": \"src/ray/core_worker/context.cc\", \"start_line\": 270, \"end_line\": 295}",
+    "09:53:00   tool read_file: {\"path\": \"src/ray/core_worker/context.cc\", \"start_line\": 278, \"end_line\": 315}",
+    "09:53:26   tool submit: accepted",
+    "09:53:33 repo map [jedi]: 2 symbols, 1 defs, 0 refs",
+    "09:53:33 precedents: []",
+    "09:53:43 intent: fix_bug \u2014 Hoist the GetCurrentActorShouldExit() check outside the if (options_.check_signals) guard so actor exit triggered by exit_actor() works even when check_signals is not configured.",
+    "09:53:47   tool read_file: {\"path\": \"src/ray/core_worker/core_worker.cc\", \"start_line\": 3155, \"end_line\": 3200}",
+    "09:54:02   tool submit: accepted"
+  ]
+}

@@ -1,0 +1,691 @@
+{
+  "instance_id": "keephq__keep-100@6a8be21",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 9,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 1,
+    "test_pass_rate": 0.5
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 29
+  },
+  "findings": [
+    {
+      "finding_index": 6,
+      "file": "keep/parser/tests_for_parser/",
+      "line": null,
+      "type": "warning",
+      "skipped": "file not in repository"
+    },
+    {
+      "finding_index": 2,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": 18,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:unittest.mock.patch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:unittest.mock",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `from unittest.mock import patch` and wraps the real network call in `test_parse_with_nonexistent_url` with `patch('keep.parser.parser.requests.get', side_effect=requests.exceptions.ConnectionError)`. This directly addresses the reviewer's request: (1) the real DNS/HTTP call is eliminated and replaced with a deterministic mock, (2) the root cause (live network dependency) is removed rather than masked \u2014 `ConnectionError` is now injected synthetically regardless of internet access, ISP behavior, or environment, (3) no other tests or unrelated code are touched. The patch target (`keep.parser.parser.requests.get`) correctly patches the name where it's used in the module under test, which is the right approach."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the real network call in `test_parse_with_nonexistent_url` with a `unittest.mock.patch` mock of `requests.get` so the test does not depend on external network behavior.",
+        "explicit_targets": [
+          "test_parse_with_nonexistent_url",
+          "requests.get"
+        ],
+        "must_introduce": [
+          "unittest.mock.patch",
+          "unittest.mock"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The test makes a real DNS/network call that is fragile: it requires internet access, can silently succeed when ISPs intercept NXDOMAIN, and may raise `requests.exceptions.Timeout` instead of `ConnectionError` in offline environments.",
+        "out_of_scope": [
+          "changing the exception type asserted in pytest.raises",
+          "modifying test_parse_with_nonexistent_file",
+          "adding a timeout parameter to requests.get",
+          "adding network-mark decorators (e.g. pytest.mark.network)"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -1,6 +1,7 @@\n # here we are going to create all needed tests for the parser.py parse function\n import pytest\n import requests\n+from unittest.mock import patch\n \n from keep.parser.parser import Parser\n \n@@ -15,8 +16,12 @@\n def test_parse_with_nonexistent_url():\n     self = Parser()\n     # Expected error when a given input does not describe an existing URL\n-    with pytest.raises(requests.exceptions.ConnectionError):\n-        self.parse('https://ThisWebsiteDoNotExist.com')\n+    with patch(\n+        'keep.parser.parser.requests.get',\n+        side_effect=requests.exceptions.ConnectionError,\n+    ):\n+        with pytest.raises(requests.exceptions.ConnectionError):\n+            self.parse('https://ThisWebsiteDoNotExist.com')\n \n \n \n",
+      "written": [
+        "keep/parser/tests_for_parser/test_parser.py"
+      ],
+      "tokens": {
+        "input_tokens": 6668,
+        "output_tokens": 914,
+        "cache_creation_input_tokens": 5712,
+        "cache_read_input_tokens": 19819
+      },
+      "seconds": 35.4
+    },
+    {
+      "finding_index": 1,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": 16,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:parser",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:self",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff renames `self` to `parser` in both `test_parse_with_nonexistent_url` (the explicitly flagged function) and `test_parse_with_nonexistent_file` (which has the identical issue). The reviewer's comment said \"same naming issue\" in reference to `test_parse_with_nonexistent_file`, so fixing both is appropriate and within scope. The root cause \u2014 using `self` as a local variable name for a `Parser()` instance \u2014 is fully removed by the rename. No test logic, assertions, exception types, or other unrelated code was changed."
+      },
+      "intent": {
+        "requested_action": "rename",
+        "directive": "Rename the local variable `self` to `parser` in `test_parse_with_nonexistent_url` (and by implication in `test_parse_with_nonexistent_file`, which has the same issue).",
+        "explicit_targets": [
+          "self",
+          "test_parse_with_nonexistent_url"
+        ],
+        "must_introduce": [
+          "parser"
+        ],
+        "must_remove": [
+          "self"
+        ],
+        "reported_symptom": "`self` is used as a local variable name for a `Parser()` instance, which shadows the conventional meaning of `self` as the instance reference in class methods.",
+        "out_of_scope": [
+          "changing the test logic or assertions",
+          "replacing requests.exceptions.ConnectionError with a different exception",
+          "adding or removing the unittest.mock.patch context manager",
+          "modifying the URL string passed to parser.parse",
+          "refactoring both test functions into a single parametrized test"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -7,21 +7,21 @@\n \n \n def test_parse_with_nonexistent_file():\n-    self = Parser()\n+    parser = Parser()\n     # Expected error when a given input does not describe an existing file\n     with pytest.raises(FileNotFoundError):\n-        self.parse('')\n+        parser.parse('')\n \n \n def test_parse_with_nonexistent_url():\n-    self = Parser()\n+    parser = Parser()\n     # Expected error when a given input does not describe an existing URL\n     with patch(\n         'keep.parser.parser.requests.get',\n         side_effect=requests.exceptions.ConnectionError,\n     ):\n         with pytest.raises(requests.exceptions.ConnectionError):\n-            self.parse('https://ThisWebsiteDoNotExist.com')\n+            parser.parse('https://ThisWebsiteDoNotExist.com')\n \n \n \n",
+      "written": [
+        "keep/parser/tests_for_parser/test_parser.py"
+      ],
+      "tokens": {
+        "input_tokens": 6371,
+        "output_tokens": 724,
+        "cache_creation_input_tokens": 4191,
+        "cache_read_input_tokens": 6808
+      },
+      "seconds": 27.7
+    },
+    {
+      "finding_index": 3,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": 12,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:/tmp/does_not_exist_abc123.yaml",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:''",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the requested change: it replaces the empty string `''` with `/tmp/does_not_exist_abc123.yaml` in `test_parse_with_nonexistent_file`. This directly addresses the root cause \u2014 the test was relying on implicit CPython behavior where `open('', 'r')` raises `FileNotFoundError`, rather than explicitly using a path that obviously doesn't exist. The new path clearly communicates the test's intent. No other tests or unrelated code are modified, keeping the change tightly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the empty string '' passed to parse() in test_parse_with_nonexistent_file with an explicitly non-existent file path such as /tmp/does_not_exist_abc123.yaml to make the test intent obvious and unambiguous.",
+        "explicit_targets": [
+          "test_parse_with_nonexistent_file",
+          "parser.parse"
+        ],
+        "must_introduce": [
+          "/tmp/does_not_exist_abc123.yaml"
+        ],
+        "must_remove": [
+          "''"
+        ],
+        "reported_symptom": "Passing an empty string '' to parse() relies on implicit CPython behavior where open('', 'r') raises FileNotFoundError, which is not obviously correct and obscures test intent.",
+        "out_of_scope": [
+          "changing the expected exception type from FileNotFoundError",
+          "refactoring other tests in the file",
+          "adding parametrize for multiple non-existent paths",
+          "using pytest tmp_path fixture instead of a hardcoded /tmp path"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -10,7 +10,7 @@\n     parser = Parser()\n     # Expected error when a given input does not describe an existing file\n     with pytest.raises(FileNotFoundError):\n-        parser.parse('')\n+        parser.parse('/tmp/does_not_exist_abc123.yaml')\n \n \n def test_parse_with_nonexistent_url():\n",
+      "written": [
+        "keep/parser/tests_for_parser/test_parser.py"
+      ],
+      "tokens": {
+        "input_tokens": 6224,
+        "output_tokens": 728,
+        "cache_creation_input_tokens": 4130,
+        "cache_read_input_tokens": 6782
+      },
+      "seconds": 24.5
+    },
+    {
+      "finding_index": 0,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": 9,
+      "type": "warning",
+      "accepted": true,
+      "no_change": true,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "no_change_explained",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_has_no_edits",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_missing:parser",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_present:self",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The author claims the rename from `self` to `parser` has already been applied to the working file, making no further code change necessary. If that is true \u2014 i.e., both test functions already use `parser` as the local variable name \u2014 then the reviewer's request is fully satisfied and \"no change needed\" is a correct conclusion. The author's reasoning directly matches the reviewer's intent (rename `self` \u2192 `parser`), does not mask any symptom, and introduces no unrequested changes. Without contradicting evidence in the diff or the file, the author's conclusion is valid."
+      },
+      "intent": {
+        "requested_action": "rename",
+        "directive": "Rename the local variable `self` to `parser` in both test functions in test_parser.py.",
+        "explicit_targets": [
+          "self"
+        ],
+        "must_introduce": [
+          "parser"
+        ],
+        "must_remove": [
+          "self"
+        ],
+        "reported_symptom": "Using `self` as a local variable name for a `Parser()` instance is misleading and unconventional, since `self` is reserved by convention for the first parameter of instance methods.",
+        "out_of_scope": [
+          "changing the test logic or assertions",
+          "renaming the test functions themselves",
+          "refactoring tests to use pytest fixtures",
+          "modifying imports"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "",
+      "tokens": {
+        "input_tokens": 5913,
+        "output_tokens": 588,
+        "cache_creation_input_tokens": 4015,
+        "cache_read_input_tokens": 6693
+      },
+      "seconds": 26.4
+    },
+    {
+      "finding_index": 4,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": null,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:pytest.fixture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:autouse=True",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:ContextManager.delete_instance",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces exactly what was requested: a `@pytest.fixture(autouse=True)` named `reset_context_manager` that calls `ContextManager.delete_instance()` both before (pre-yield) and after (post-yield) each test. This directly addresses the root cause \u2014 the singleton accumulating state across tests \u2014 by ensuring it is torn down and re-created fresh for every test. The necessary import of `ContextManager` is added, and no unrelated changes are made. The fix is appropriately scoped to the test file."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a `@pytest.fixture(autouse=True)` that calls `ContextManager.delete_instance()` (or equivalent reset) before/after each test to prevent singleton state from bleeding between tests.",
+        "explicit_targets": [
+          "ContextManager.get_instance",
+          "Parser.__init__"
+        ],
+        "must_introduce": [
+          "pytest.fixture",
+          "autouse=True",
+          "ContextManager.delete_instance"
+        ],
+        "must_remove": [],
+        "reported_symptom": "ContextManager singleton accumulates state across tests, making them order-dependent and non-isolated.",
+        "out_of_scope": [
+          "Refactoring Parser.__init__ to not call ContextManager.get_instance()",
+          "Mocking ContextManager in individual tests",
+          "Adding teardown to individual test functions instead of a shared fixture",
+          "Changing ContextManager to not be a singleton"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -3,7 +3,16 @@\n import requests\n from unittest.mock import patch\n \n+from keep.contextmanager.contextmanager import ContextManager\n from keep.parser.parser import Parser\n+\n+\n+@pytest.fixture(autouse=True)\n+def reset_context_manager():\n+    \"\"\"Reset the ContextManager singleton before and after each test to prevent state bleed.\"\"\"\n+    ContextManager.delete_instance()\n+    yield\n+    ContextManager.delete_instance()\n \n \n def test_parse_with_nonexistent_file():\n",
+      "written": [
+        "keep/parser/tests_for_parser/test_parser.py"
+      ],
+      "tokens": {
+        "input_tokens": 6045,
+        "output_tokens": 695,
+        "cache_creation_input_tokens": 4613,
+        "cache_read_input_tokens": 11686
+      },
+      "seconds": 29.1
+    },
+    {
+      "finding_index": 5,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": null,
+      "type": "suggestion",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 4159,
+        "output_tokens": 547,
+        "cache_creation_input_tokens": 36366,
+        "cache_read_input_tokens": 295061
+      },
+      "seconds": 489.1
+    },
+    {
+      "finding_index": 8,
+      "file": "keep/parser/tests_for_parser/test_parser.py",
+      "line": null,
+      "type": "suggestion",
+      "accepted": false,
+      "no_change": false,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:test_parse_with_valid_yaml",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:providers_file",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:ContextManager",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:ContextManager.delete_instance",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:reset_context_manager",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": false,
+        "fixes_root_cause": false,
+        "scope_ok": true,
+        "reasoning": "The diff adds four new test functions covering the happy path, invalid YAML, `providers_file`, and multi-alert scenarios, which directly addresses most of the stated coverage gaps. It also correctly adds the `yaml` import needed for `pytest.raises(yaml.YAMLError)`.\n\nHowever, the reviewer intent's `must_introduce` list explicitly requires both `ContextManager.delete_instance` and a `reset_context_manager` fixture \u2014 neither of which appears anywhere in the diff. The author's own explanation acknowledges this is a necessary part of the fix: \"because `Parser.__init__` calls `ContextManager.get_instance()` (a singleton), state accumulated in one test leaks into subsequent tests unless the singleton is explicitly reset around each test.\" Without the `reset_context_manager` fixture (typically an `autouse` pytest fixture that calls `ContextManager.delete_instance()` before or after each test), the new tests for `providers_file` and multi-alert parsing can produce unreliable results depending on execution order, since provider context from one test bleeds into the next. The root cause of test isolation failure \u2014 the leaking singleton \u2014 is left unaddressed. The diff is incomplete relative to the stated requirements."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Expand the test suite to cover the happy path (parsing a valid YAML alert file), invalid YAML content, the `providers_file` parameter, and multi-alert files, in addition to the existing failure-path edge cases.",
+        "explicit_targets": [
+          "test_parser.py",
+          "Parser.parse"
+        ],
+        "must_introduce": [
+          "test_parse_with_valid_yaml",
+          "providers_file",
+          "ContextManager",
+          "ContextManager.delete_instance",
+          "reset_context_manager"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The test suite only covers two failure-path edge cases (nonexistent file, nonexistent URL), leaving the happy path, invalid YAML content, providers_file parameter, and multi-alert files completely untested.",
+        "out_of_scope": [
+          "changing the Parser implementation itself",
+          "modifying pyproject.toml test configuration",
+          "renaming existing test functions",
+          "adding integration tests against a live backend"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -1,6 +1,7 @@\n # here we are going to create all needed tests for the parser.py parse function\n import pytest\n import requests\n+import yaml\n from unittest.mock import patch\n \n from keep.contextmanager.contextmanager import ContextManager\n@@ -33,4 +34,65 @@\n             parser.parse('https://ThisWebsiteDoNotExist.com')\n \n \n+def test_parse_with_valid_yaml(tmp_path):\n+    \"\"\"Happy path: parsing a minimal but valid single-alert YAML file returns one Alert.\"\"\"\n+    alert_file = tmp_path / \"test_alert.yaml\"\n+    alert_file.write_text(\n+        \"alert:\\n\"\n+        \"  id: test-alert\\n\"\n+        \"  description: A simple test alert\\n\"\n+    )\n+    parser = Parser()\n+    alerts = parser.parse(str(alert_file))\n+    assert len(alerts) == 1\n+    assert alerts[0].alert_id == \"test-alert\"\n \n+\n+def test_parse_with_invalid_yaml_content(tmp_path):\n+    \"\"\"Parsing a file with invalid YAML syntax raises yaml.YAMLError.\"\"\"\n+    bad_file = tmp_path / \"bad_alert.yaml\"\n+    bad_file.write_text(\": invalid: yaml: {content\\n\")\n+    parser = Parser()\n+    with pytest.raises(yaml.YAMLError):\n+        parser.parse(str(bad_file))\n+\n+\n+def test_parse_with_providers_file(tmp_path):\n+    \"\"\"The providers_file parameter is loaded and its entries appear in the providers context.\"\"\"\n+    alert_file = tmp_path / \"alert.yaml\"\n+    alert_file.write_text(\n+        \"alert:\\n\"\n+        \"  id: alert-with-providers\\n\"\n+        \"  description: Alert that uses a providers file\\n\"\n+    )\n+    providers_file = tmp_path / \"providers.yaml\"\n+    providers_file.write_text(\n+        \"my-test-provider:\\n\"\n+        \"  authentication:\\n\"\n+        \"    api_key: secret123\\n\"\n+    )\n+    parser = Parser()\n+    alerts = parser.parse(str(alert_file), providers_file=str(providers_file))\n+    assert len(alerts) == 1\n+    context = ContextManager.get_instance()\n+    assert \"my-test-provider\" in context.providers_context\n+\n+\n+def test_parse_with_multi_alert_yaml(tmp_path):\n+    \"\"\"A YAML file with an 'alerts' (plural) key returns one Alert per entry.\"\"\"\n+    alert_file = tmp_path / \"multi_alert.yaml\"\n+    alert_file.write_text(\n+        \"alerts:\\n\"\n+        \"  - id: first-alert\\n\"\n+        \"    description: First test alert\\n\"\n+        \"  - id: second-alert\\n\"\n+        \"    description: Second test alert\\n\"\n+    )\n+    parser = Parser()\n+    alerts = parser.parse(str(alert_file))\n+    assert len(alerts) == 2\n+    alert_ids = {a.alert_id for a in alerts}\n+    assert alert_ids == {\"first-alert\", \"second-alert\"}\n+\n+\n+\n",
+      "tokens": {
+        "input_tokens": 9497,
+        "output_tokens": 3219,
+        "cache_creation_input_tokens": 24895,
+        "cache_read_input_tokens": 174997
+      },
+      "seconds": 176.9
+    },
+    {
+      "finding_index": 7,
+      "file": "pyproject.toml",
+      "line": null,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:[tool.pytest.ini_options]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:testpaths",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly what was requested: a `[tool.pytest.ini_options]` section with `testpaths = [\"keep/parser/tests_for_parser\"]` in pyproject.toml. This directly addresses the reviewer's directive and matches the example given in the review comment. It fixes the root cause by explicitly constraining pytest's discovery to the known tests directory, preventing it from scanning the entire project tree including the `keep/` source package. The change is minimal and scoped only to what was requested \u2014 no addopts for coverage, no version pinning changes, no directory moves, and no removal of dev dependencies."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a [tool.pytest.ini_options] section to pyproject.toml with testpaths set to the tests directory so pytest does not scan the entire project tree.",
+        "explicit_targets": [
+          "[tool.pytest.ini_options]",
+          "testpaths"
+        ],
+        "must_introduce": [
+          "[tool.pytest.ini_options]",
+          "testpaths"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Running pytest without testpaths configured causes it to scan the entire project tree, including the keep/ source package, which may be unexpectedly slow or pick up non-test files.",
+        "out_of_scope": [
+          "adding addopts for coverage reporting",
+          "moving tests to a different directory",
+          "removing pytest or coverage from dev dependencies",
+          "pinning pytest/coverage to different versions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -4,6 +4,9 @@\n description = \"Alerting. for developers, by developers.\"\n authors = [\"Paladin Data inc.\"]\n readme = \"README.md\"\n+\n+[tool.pytest.ini_options]\n+testpaths = [\"keep/parser/tests_for_parser\"]\n \n [tool.poetry.dependencies]\n python = \"^3.11\"\n",
+      "written": [
+        "pyproject.toml"
+      ],
+      "tokens": {
+        "input_tokens": 5797,
+        "output_tokens": 778,
+        "cache_creation_input_tokens": 5351,
+        "cache_read_input_tokens": 18329
+      },
+      "seconds": 32.5
+    }
+  ],
+  "usage": {
+    "input_tokens": 50674,
+    "output_tokens": 8193,
+    "cache_creation_input_tokens": 89273,
+    "cache_read_input_tokens": 540175
+  },
+  "diff": "diff --git a/keep/parser/tests_for_parser/test_parser.py b/keep/parser/tests_for_parser/test_parser.py\nindex 2a976a00..f3b70458 100644\n--- a/keep/parser/tests_for_parser/test_parser.py\n+++ b/keep/parser/tests_for_parser/test_parser.py\n@@ -1,22 +1,36 @@\n # here we are going to create all needed tests for the parser.py parse function\n import pytest\n import requests\n+from unittest.mock import patch\n \n+from keep.contextmanager.contextmanager import ContextManager\n from keep.parser.parser import Parser\n \n \n+@pytest.fixture(autouse=True)\n+def reset_context_manager():\n+    \"\"\"Reset the ContextManager singleton before and after each test to prevent state bleed.\"\"\"\n+    ContextManager.delete_instance()\n+    yield\n+    ContextManager.delete_instance()\n+\n+\n def test_parse_with_nonexistent_file():\n-    self = Parser()\n+    parser = Parser()\n     # Expected error when a given input does not describe an existing file\n     with pytest.raises(FileNotFoundError):\n-        self.parse('')\n+        parser.parse('/tmp/does_not_exist_abc123.yaml')\n \n \n def test_parse_with_nonexistent_url():\n-    self = Parser()\n+    parser = Parser()\n     # Expected error when a given input does not describe an existing URL\n-    with pytest.raises(requests.exceptions.ConnectionError):\n-        self.parse('https://ThisWebsiteDoNotExist.com')\n+    with patch(\n+        'keep.parser.parser.requests.get',\n+        side_effect=requests.exceptions.ConnectionError,\n+    ):\n+        with pytest.raises(requests.exceptions.ConnectionError):\n+            parser.parse('https://ThisWebsiteDoNotExist.com')\n \n \n \ndiff --git a/pyproject.toml b/pyproject.toml\nindex 5ae41466..0bc464ee 100644\n--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -5,6 +5,9 @@ description = \"Alerting. for developers, by developers.\"\n authors = [\"Paladin Data inc.\"]\n readme = \"README.md\"\n \n+[tool.pytest.ini_options]\n+testpaths = [\"keep/parser/tests_for_parser\"]\n+\n [tool.poetry.dependencies]\n python = \"^3.11\"\n click = \"^8.1.3\"\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 2 items\n\n../dev::test_parser_tests_file_removed_after_review FAILED               [ 50%]\n\n=================================== FAILURES ===================================\n_________________ test_parser_tests_file_removed_after_review __________________\ntest_review_comment_0.py:11: in test_parser_tests_file_removed_after_review\n    assert not os.path.exists(path), (\nE   AssertionError: Expected the parser tests file to be removed in the corrected ('after') version. It still exists, which indicates the repository is still in the 'before' state.\nE   assert not True\nE    +  where True = <function exists at 0x7ffffef1f9c0>('/workspace/keep/parser/tests_for_parser/test_parser.py')\nE    +    where <function exists at 0x7ffffef1f9c0> = <module 'posixpath' (frozen)>.exists\nE    +      where <module 'posixpath' (frozen)> = os.path\n=========================== short test summary info ============================\nFAILED ../dev::test_parser_tests_file_removed_after_review - AssertionError: ...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.01s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_parser_tests_file_removed_or_no_longer_uses_self_assignment PASSED [100%]\n\n============================== 1 passed in 0.01s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 1,
+  "num_tests_passed": 1,
+  "test_pass_rate": 0.5,
+  "seconds": 913.6,
+  "log": [
+    "18:02:18 history: 29 threads from PRs merged before 2023-04-02",
+    "18:02:18 repo map [jedi]: 5 symbols, 0 defs, 0 refs",
+    "18:02:18 precedents: [(69, 10.454), (54, 7.653), (69, 7.187), (70, 5.887)]",
+    "18:02:26 intent: fix_bug \u2014 Replace the real network call in `test_parse_with_nonexistent_url` with a `unittest.mock.patch` mock of `requests.get` so the test does not depend on external network behavior.",
+    "18:02:29   tool find_definition: {\"symbol\": \"keep.parser.parser.Parser.parse\"}",
+    "18:02:29   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:02:31   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 1, \"end_line\": 60}",
+    "18:02:32   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 60, \"end_line\": 90}",
+    "18:02:45   tool submit: accepted",
+    "18:02:54 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "18:02:54 precedents: [(54, 6.004), (70, 2.893), (70, 2.669), (4, 2.039)]",
+    "18:03:01 intent: rename \u2014 Rename the local variable `self` to `parser` in `test_parse_with_nonexistent_url` (and by implication in `test_parse_with_nonexistent_file`, which has the same issue).",
+    "18:03:04   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 27}",
+    "18:03:15   tool submit: accepted",
+    "18:03:21 repo map [jedi]: 3 symbols, 0 defs, 0 refs",
+    "18:03:21 precedents: [(54, 16.916), (69, 7.412), (4, 4.431)]",
+    "18:03:29 intent: fix_bug \u2014 Replace the empty string '' passed to parse() in test_parse_with_nonexistent_file with an explicitly non-existent file path such as /tmp/does_not_exist_abc123.yaml to make the test intent obvious and unambiguous.",
+    "18:03:33   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:03:40   tool submit: accepted",
+    "18:03:46 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "18:03:46 precedents: [(54, 12.748), (4, 6.055), (69, 4.953)]",
+    "18:03:52 intent: rename \u2014 Rename the local variable `self` to `parser` in both test functions in test_parser.py.",
+    "18:03:55   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:04:06   tool submit: accepted",
+    "18:04:12 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:04:12 precedents: [(69, 9.899), (69, 9.642), (69, 8.5), (69, 5.991)]",
+    "18:04:20 intent: add_handling \u2014 Add a `@pytest.fixture(autouse=True)` that calls `ContextManager.delete_instance()` (or equivalent reset) before/after each test to prevent singleton state from bleeding between tests.",
+    "18:04:22   tool find_definition: {\"symbol\": \"ContextManager\"}",
+    "18:04:23   tool find_definition: {\"symbol\": \"ContextManager.delete_instance\"}",
+    "18:04:24   tool read_file: {\"path\": \"keep/contextmanager/contextmanager.py\", \"start_line\": 17, \"end_line\": 50}",
+    "18:04:25   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:04:35   tool submit: accepted",
+    "18:04:41 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:04:41 precedents: [(54, 7.492), (69, 4.169), (69, 2.826), (69, 2.699)]",
+    "18:04:48 intent: refactor \u2014 Move the test file from the nested `keep/parser/tests_for_parser/` directory to a top-level `tests/` (or `tests/parser/`) directory to separate test code from production source code.",
+    "18:04:52   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:04:53   tool search_code: {\"pattern\": \"tests_for_parser\"}",
+    "18:04:54   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 22, \"end_line\": 40}",
+    "18:05:09   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: test_parser.py: file not found",
+    "18:05:43   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:keep/parser/tests_for_parser/test_parser.py: reviewer asked to remove/replace `keep/parser/tests_for_parser/test_parser.py` but the fix keeps it\n- removes:keep/parser/tests_for_parser/: reviewer asked to remove/replace `keep/parser/tests_for_parser/` but the fix keeps it",
+    "18:05:52   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:tests/parser/test_parser.py: reviewer asked for `tests/parser/test_parser.py` but the fix does not add it\n- removes:keep/parser/tests_for_parser/test_parser.py: reviewer asked to remove/replace `keep/parser/tests_for_parser/test_parser.py` but the fix keeps it\n- removes:keep/parser/tests_for_parser/: reviewer asked to remove/replace `keep/parser/tests_for_parser/` but the fix keeps it",
+    "18:06:25   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: test_parser.py: file not found",
+    "18:07:14   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 36}",
+    "18:07:47   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:tests/parser/test_parser.py: reviewer asked for `tests/parser/test_parser.py` but the fix does not add it\n- removes:keep/parser/tests_for_parser/test_parser.py: reviewer asked to remove/replace `keep/parser/tests_for_parser/test_parser.py` but the fix keeps it\n- removes:keep/parser/tests_for_parser/: reviewer asked to remove/replace `keep/parser/tests_for_parser/` but the fix keeps it",
+    "18:08:31   tool search_code: {\"pattern\": \"tests/.*test_\"}",
+    "18:08:31   tool search_code: {\"pattern\": \"^def test_\"}",
+    "18:09:19   tool search_code: {\"pattern\": \"tests/parser\"}",
+    "18:09:19   tool search_code: {\"pattern\": \"testpaths\"}",
+    "18:09:28   tool search_code: {\"pattern\": \"^import pytest\"}",
+    "18:09:28   tool search_code: {\"pattern\": \"pytest.ini|setup.cfg|pyproject.toml\"}",
+    "18:09:48   tool search_code: {\"pattern\": \"__init__.py\"}",
+    "18:09:57   tool search_review_history: {\"query\": \"move test file from source package to top-level tests directory\"}",
+    "18:11:00   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: test_parser.py: file not found",
+    "18:11:20   tool search_code: {\"pattern\": \"^# Tests\"}",
+    "18:11:21   tool search_code: {\"pattern\": \"conftest\"}",
+    "18:12:24   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:tests/parser/test_parser.py: reviewer asked for `tests/parser/test_parser.py` but the fix does not add it\n- removes:keep/parser/tests_for_parser/test_parser.py: reviewer asked to remove/replace `keep/parser/tests_for_parser/test_parser.py` but the fix keeps it\n- removes:keep/parser/tests_for_parser/: reviewer asked to remove/replace `keep/parser/tests_for_parser/` but the fix keeps it",
+    "18:12:50 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "18:12:50 precedents: [(54, 25.26), (70, 6.357)]",
+    "18:12:59 intent: add_handling \u2014 Expand the test suite to cover the happy path (parsing a valid YAML alert file), invalid YAML content, the `providers_file` parameter, and multi-alert files, in addition to the existing failure-path edge cases.",
+    "18:13:02   tool find_definition: {\"symbol\": \"Parser\"}",
+    "18:13:02   tool find_definition: {\"symbol\": \"ContextManager\"}",
+    "18:13:04   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 1, \"end_line\": 120}",
+    "18:13:05   tool read_file: {\"path\": \"keep/contextmanager/contextmanager.py\", \"start_line\": 1, \"end_line\": 60}",
+    "18:13:07   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 120, \"end_line\": 200}",
+    "18:13:07   tool search_code: {\"pattern\": \"\\\\.yaml$\"}",
+    "18:13:10   tool search_code: {\"pattern\": \"examples.*yaml|alert.*example|test.*yaml\"}",
+    "18:13:10   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 22}",
+    "18:13:12   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 22, \"end_line\": 40}",
+    "18:13:13   tool read_file: {\"path\": \"examples/alerts/db_disk_space.yml\", \"start_line\": 1, \"end_line\": 50}",
+    "18:13:28   tool find_definition: {\"symbol\": \"Alert\"}",
+    "18:13:30   tool read_file: {\"path\": \"keep/alert/alert.py\", \"start_line\": 1, \"end_line\": 40}",
+    "18:13:33   tool find_definition: {\"symbol\": \"StateManager\"}",
+    "18:13:37   tool read_file: {\"path\": \"keep/statemanager/statemanager.py\", \"start_line\": 1, \"end_line\": 40}",
+    "18:14:09   tool submit: accepted",
+    "18:14:32 judge rejected attempt 1: The diff correctly adds tests for the happy path, invalid YAML content, the providers_file parameter, and multi-alert files \u2014 all four coverage gaps identified. However, the reviewer's intent explicitly lists `ContextManager.delete_instance` and `reset_context_manager` as required introductions. Neither appears anywhere in the diff. Without a per-test teardown that resets the ContextManager singleton (via something like a `reset_context_manager` fixture calling `ContextManager.delete_instance`), state can leak across tests: a provider registered in `test_parse_with_providers_file` may still be present when `test_parse_with_valid_yaml` or other tests run, making assertions unreliable. Because two of the five `must_introduce` items are absent, the fix is incomplete and does not fully address the root cause of the test-isolation problem the reviewer anticipated. Scope is clean \u2014 no unrequested changes were made.",
+    "18:14:34   tool find_definition: {\"symbol\": \"Parser\"}",
+    "18:14:35   tool find_definition: {\"symbol\": \"ContextManager\"}",
+    "18:14:36   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 1, \"end_line\": 100}",
+    "18:14:37   tool read_file: {\"path\": \"keep/contextmanager/contextmanager.py\", \"start_line\": 1, \"end_line\": 80}",
+    "18:14:39   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 100, \"end_line\": 180}",
+    "18:14:39   tool search_code: {\"pattern\": \"\\\\.yaml\"}",
+    "18:14:40   tool search_code: {\"pattern\": \"examples/alerts\"}",
+    "18:14:41   tool read_file: {\"path\": \"keep/parser/tests_for_parser/test_parser.py\", \"start_line\": 1, \"end_line\": 50}",
+    "18:14:46   tool search_code: {\"pattern\": \"db_disk_space\"}",
+    "18:14:47   tool read_file: {\"path\": \"examples/alerts/db_disk_space.yml\", \"start_line\": 1, \"end_line\": 50}",
+    "18:14:49   tool search_code: {\"pattern\": \"alerts:\"}",
+    "18:14:50   tool read_file: {\"path\": \"examples/alerts/db_disk_space_several_alerts_in_one_yaml.yml\", \"start_line\": 1, \"end_line\": 50}",
+    "18:14:58   tool read_file: {\"path\": \"keep/parser/parser.py\", \"start_line\": 180, \"end_line\": 260}",
+    "18:15:32   tool submit: accepted",
+    "18:15:47 judge rejected attempt 2: The diff adds four new test functions covering the happy path, invalid YAML, `providers_file`, and multi-alert scenarios, which directly addresses most of the stated coverage gaps. It also correctly adds the `yaml` import needed for `pytest.raises(yaml.YAMLError)`.\n\nHowever, the reviewer intent's `must_introduce` list explicitly requires both `ContextManager.delete_instance` and a `reset_context_manager` fixture \u2014 neither of which appears anywhere in the diff. The author's own explanation acknowledges this is a necessary part of the fix: \"because `Parser.__init__` calls `ContextManager.get_instance()` (a singleton), state accumulated in one test leaks into subsequent tests unless the singleton is explicitly reset around each test.\" Without the `reset_context_manager` fixture (typically an `autouse` pytest fixture that calls `ContextManager.delete_instance()` before or after each test), the new tests for `providers_file` and multi-alert parsing can produce unreliable results depending on execution order, since provider context from one test bleeds into the next. The root cause of test isolation failure \u2014 the leaking singleton \u2014 is left unaddressed. The diff is incomplete relative to the stated requirements.",
+    "18:15:47 repo map [jedi]: 2 symbols, 0 defs, 0 refs",
+    "18:15:47 precedents: [(54, 10.485), (69, 7.59), (69, 6.807), (70, 6.205)]",
+    "18:15:54 intent: add_handling \u2014 Add a [tool.pytest.ini_options] section to pyproject.toml with testpaths set to the tests directory so pytest does not scan the entire project tree.",
+    "18:15:57   tool read_file: {\"path\": \"pyproject.toml\", \"start_line\": 1, \"end_line\": 55}",
+    "18:16:05   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near pyproject.toml:1 or in a file defining its symbols",
+    "18:16:09   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near pyproject.toml:1 or in a file defining its symbols",
+    "18:16:14   tool submit: accepted"
+  ]
+}

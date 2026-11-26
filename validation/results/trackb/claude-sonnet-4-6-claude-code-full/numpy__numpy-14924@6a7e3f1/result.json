@@ -1,0 +1,557 @@
+{
+  "instance_id": "numpy__numpy-14924@6a7e3f1",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 7,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 115
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "numpy/random/_generator.pyx",
+      "line": 4170,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:val_data[i + k - 1]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:val_data[i+j+1]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the one-line change requested: it replaces `val_data[i+j+1]` with `val_data[i + k - 1]`. This directly addresses the root cause \u2014 the index expression `i+j+1` was semantically wrong and relied on the uninitialized C-level variable `j` when k==1. Using `i + k - 1` expresses the correct intent (last element of the k-sized slice starting at i) for all k >= 1, without special-casing or masking the symptom. No other lines are touched, so the change is properly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace `val_data[i+j+1] = acc` with `val_data[i + k - 1] = acc` so the last element write is correct for all k >= 1, including k==1 where `j` is uninitialized.",
+        "explicit_targets": [
+          "val_data[i+j+1]",
+          "val_data[i + k - 1]"
+        ],
+        "must_introduce": [
+          "val_data[i + k - 1]"
+        ],
+        "must_remove": [
+          "val_data[i+j+1]"
+        ],
+        "reported_symptom": "When k==1, the loop `for j in range(k-1)` does not execute, leaving the C-level variable `j` uninitialized; `val_data[i+j+1]` then writes to an undefined memory offset instead of `val_data[i+0]`, causing a buffer overflow / undefined behavior.",
+        "out_of_scope": [
+          "changing the loop bounds of `for j in range(k-1)`",
+          "adding a special-case branch for k==1",
+          "changing the type of `j`",
+          "modifying the non-small-alpha else branch",
+          "adding a guard `if k >= 1`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/numpy/random/_generator.pyx\n+++ b/numpy/random/_generator.pyx\n@@ -4167,7 +4167,7 @@\n                                                           alpha_data[j],\n                                                           alpha_csum_data[j+1])\n                         acc *= (1. - val_data[i+j])\n-                    val_data[i+j+1] = acc\n+                    val_data[i + k - 1] = acc\n                     i = i + k\n \n         # Non-small alpha case: Perform unit normalisation of a sum of gamma random variates\n",
+      "written": [
+        "numpy/random/_generator.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 7959,
+        "output_tokens": 829,
+        "cache_creation_input_tokens": 6323,
+        "cache_read_input_tokens": 8853
+      },
+      "seconds": 36.8
+    },
+    {
+      "finding_index": 3,
+      "file": "numpy/random/_generator.pyx",
+      "line": 4161,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:alpha_arr.min()",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:DBL_MIN",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:alpha_arr.max() < 1.0",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff exactly does what was requested: (1) it removes `alpha_arr.max() < 1.0`, (2) it introduces `alpha_arr.min()` as the operand, and (3) it imports and uses `DBL_MIN` as the precision floor reference, forming the condition `alpha_arr.min() < 1e2 * DBL_MIN`. This directly addresses the root cause \u2014 the condition now triggers stick-breaking only when the smallest alpha is near the floating-point underflow floor, rather than the arbitrary 1.0 boundary. The import of `DBL_MIN` from `libc.float` is the minimal ancillary change required. No out-of-scope logic (stick-breaking internals, gamma-normalisation branch, alpha_csum computation, type/shape of alpha_arr) was touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the branch condition `alpha_arr.max() < 1.0` with a threshold based on the minimum alpha value compared against a floating-point precision floor (a small multiple of `DBL_MIN`), so the stick-breaking path is triggered by underflow risk rather than the arbitrary value 1.0.",
+        "explicit_targets": [
+          "alpha_arr.max() < 1.0"
+        ],
+        "must_introduce": [
+          "alpha_arr.min()",
+          "DBL_MIN"
+        ],
+        "must_remove": [
+          "alpha_arr.max() < 1.0"
+        ],
+        "reported_symptom": "For alpha vectors like [1e-9, 1.5] the max is \u2265 1.0 so the gamma path is taken, but the gamma sample for the tiny component can underflow to 0.0 and pin that component at zero; conversely, perfectly stable alpha values like 0.5 needlessly use the slower stick-breaking path.",
+        "out_of_scope": [
+          "switching the stick-breaking algorithm itself",
+          "changing how alpha_csum is computed",
+          "altering the gamma-normalisation branch logic",
+          "adding new test cases for the threshold value",
+          "changing the type or shape of alpha_arr"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/numpy/random/_generator.pyx\n+++ b/numpy/random/_generator.pyx\n@@ -12,6 +12,7 @@\n from numpy.core.multiarray import normalize_axis_index\n \n from libc cimport string\n+from libc.float cimport DBL_MIN\n from libc.stdint cimport (uint8_t, uint16_t, uint32_t, uint64_t,\n                           int32_t, int64_t, INT64_MAX, SIZE_MAX)\n from ._bounded_integers cimport (_rand_bool, _rand_int32, _rand_int64,\n@@ -4158,7 +4159,9 @@\n         totsize = np.PyArray_SIZE(val_arr)\n \n         # Small alpha case: Use stick-breaking approach with beta random variates\n-        if alpha_arr.max() < 1.0:\n+        # Trigger when the smallest alpha is near the floating-point underflow floor,\n+        # i.e. gamma sampling for that component would produce exactly 0.0.\n+        if alpha_arr.min() < 1e2 * DBL_MIN:\n             with self.lock, nogil:\n                 while i < totsize:\n                     acc = 1.\n",
+      "written": [
+        "numpy/random/_generator.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 8990,
+        "output_tokens": 1200,
+        "cache_creation_input_tokens": 12018,
+        "cache_read_input_tokens": 28711
+      },
+      "seconds": 106.3
+    },
+    {
+      "finding_index": 2,
+      "file": "numpy/random/_generator.pyx",
+      "line": 4140,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer asked to move all three alpha_csum-related lines (alpha_csum, alpha_csum_arr, alpha_csum_data) inside the branch where they are actually used, so they are not executed on every call. The diff does exactly that \u2014 it removes all four lines from the unconditional section and re-inserts them inside the `if alpha_arr.min() < 1e2 * DBL_MIN:` branch, right before the `with self.lock, nogil:` block where alpha_csum_data is consumed. The reviewer named the branch condition as `if alpha_arr.max() < 1.0` (possibly referencing a different code version or a logical description), but the actual relevant branch in this code is `if alpha_arr.min() < 1e2 * DBL_MIN:`, and that is where alpha_csum_data is referenced \u2014 placing the computation there is correct. The root cause (unconditional execution of a reverse-cumsum and two array conversions that are unused in the common case) is eliminated. No unrelated lines were touched."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the alpha_csum computation (and its associated array conversion) inside the `if alpha_arr.max() < 1.0` branch so it is not executed on every call.",
+        "explicit_targets": [
+          "alpha_csum",
+          "alpha_csum_arr",
+          "alpha_csum_data"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "For the common case where all alpha >= 1.0, computing alpha_csum unconditionally adds pure overhead (a reverse, cumsum, reverse, and two array conversions) that is never used.",
+        "out_of_scope": [
+          "removing or renaming alpha_csum_arr or alpha_csum_data",
+          "changing the cumsum logic itself",
+          "caching or memoizing alpha_csum across calls",
+          "moving the alpha_arr.max() check earlier",
+          "changing the else branch"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/numpy/random/_generator.pyx\n+++ b/numpy/random/_generator.pyx\n@@ -4138,11 +4138,6 @@\n             raise ValueError('alpha <= 0')\n         alpha_data = <double*>np.PyArray_DATA(alpha_arr)\n \n-        alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n-        alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n-            alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n-        alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n-\n         if size is None:\n             shape = (k,)\n         else:\n@@ -4162,6 +4157,10 @@\n         # Trigger when the smallest alpha is near the floating-point underflow floor,\n         # i.e. gamma sampling for that component would produce exactly 0.0.\n         if alpha_arr.min() < 1e2 * DBL_MIN:\n+            alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n+            alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n+                alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n+            alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n             with self.lock, nogil:\n                 while i < totsize:\n                     acc = 1.\n",
+      "written": [
+        "numpy/random/_generator.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 9573,
+        "output_tokens": 1473,
+        "cache_creation_input_tokens": 7927,
+        "cache_read_input_tokens": 9701
+      },
+      "seconds": 51.3
+    },
+    {
+      "finding_index": 1,
+      "file": "numpy/random/mtrand.pyx",
+      "line": 4104,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:invacc",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly targets `mtrand.pyx` as requested: it removes the `invacc` variable (both its declaration and its use), and introduces the same stick-breaking beta-variate branch for small alpha that was added to `_generator.pyx`. The root cause \u2014 `invacc = 1/acc` raising `ZeroDivisionError` when all gamma samples underflow to 0.0 \u2014 is eliminated entirely rather than masked: the small-alpha path avoids gamma sampling altogether by using `legacy_beta`, and the large-alpha path replaces `* invacc` with direct `/ acc` where underflow to zero is not a concern. The threshold `1e2 * DBL_MIN` mirrors the approach in `_generator.pyx`. The only additions beyond the fix itself are the `DBL_MIN` import (needed for the threshold) and the `alpha_csum` working array (needed by the stick-breaking algorithm), both of which are strictly required by the fix. No unrelated code is changed."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Apply the same small-alpha stick-breaking fix that was added to `_generator.pyx` to the legacy `dirichlet` implementation in `mtrand.pyx` so it no longer raises `ZeroDivisionError` for small alpha parameters.",
+        "explicit_targets": [
+          "mtrand.pyx",
+          "invacc"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "invacc"
+        ],
+        "reported_symptom": "ZeroDivisionError: float division raised by legacy np.random.dirichlet when alpha parameters are small, because acc can be zero and invacc = 1/acc causes division by zero.",
+        "out_of_scope": [
+          "adding tests only for Generator (tests for the legacy mtrand path may also be needed but were not explicitly requested)",
+          "refactoring shared logic between _generator.pyx and mtrand.pyx into a common helper",
+          "deprecating the legacy interface",
+          "changing the gamma-normalization path for large alpha in mtrand.pyx"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/numpy/random/mtrand.pyx\n+++ b/numpy/random/mtrand.pyx\n@@ -11,6 +11,7 @@\n cimport numpy as np\n \n from libc cimport string\n+from libc.float cimport DBL_MIN\n from libc.stdint cimport int64_t, uint64_t\n from ._bounded_integers cimport (_rand_bool, _rand_int32, _rand_int64,\n          _rand_int16, _rand_int8, _rand_uint64, _rand_uint32, _rand_uint16,\n@@ -4068,10 +4069,11 @@\n         # return val\n \n         cdef np.npy_intp k, totsize, i, j\n-        cdef np.ndarray alpha_arr, val_arr\n+        cdef np.ndarray alpha_arr, val_arr, alpha_csum_arr\n         cdef double *alpha_data\n+        cdef double *alpha_csum_data\n         cdef double *val_data\n-        cdef double  acc, invacc\n+        cdef double acc\n \n         k = len(alpha)\n         alpha_arr = <np.ndarray>np.PyArray_FROM_OTF(\n@@ -4094,17 +4096,38 @@\n \n         i = 0\n         totsize = np.PyArray_SIZE(val_arr)\n-        with self.lock, nogil:\n-            while i < totsize:\n-                acc = 0.0\n-                for j in range(k):\n-                    val_data[i+j] = legacy_standard_gamma(&self._aug_state,\n-                                                          alpha_data[j])\n-                    acc = acc + val_data[i + j]\n-                invacc = 1/acc\n-                for j in range(k):\n-                    val_data[i + j] = val_data[i + j] * invacc\n-                i = i + k\n+\n+        # Small alpha case: Use stick-breaking approach with beta random variates\n+        # Trigger when the smallest alpha is near the floating-point underflow floor,\n+        # i.e. gamma sampling for that component would produce exactly 0.0.\n+        if alpha_arr.min() < 1e2 * DBL_MIN:\n+            alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n+            alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n+                alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n+            alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n+            with self.lock, nogil:\n+                while i < totsize:\n+                    acc = 1.\n+                    for j in range(k-1):\n+                        val_data[i+j] = acc * legacy_beta(&self._aug_state,\n+                                                          alpha_data[j],\n+                                                          alpha_csum_data[j+1])\n+                        acc *= (1. - val_data[i+j])\n+                    val_data[i + k - 1] = acc\n+                    i = i + k\n+\n+        # Non-small alpha case: Perform unit normalisation of a sum of gamma random variates\n+        else:\n+            with self.lock, nogil:\n+                while i < totsize:\n+                    acc = 0.0\n+                    for j in range(k):\n+                        val_data[i+j] = legacy_standard_gamma(&self._aug_state,\n+                                                              alpha_data[j])\n+                        acc = acc + val_data[i + j]\n+                    for j in range(k):\n+                        val_data[i + j] = val_data[i + j] / acc\n+                    i = i + k\n \n         return diric\n \n",
+      "written": [
+        "numpy/random/mtrand.pyx"
+      ],
+      "tokens": {
+        "input_tokens": 7926,
+        "output_tokens": 1667,
+        "cache_creation_input_tokens": 21740,
+        "cache_read_input_tokens": 172505
+      },
+      "seconds": 142.6
+    },
+    {
+      "finding_index": 5,
+      "file": "numpy/random/tests/test_generator_mt19937.py",
+      "line": 1066,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:assert_array_almost_equal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:expected",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly targets `test_dirichlet_small_alpha` and removes both the hard-coded `expected` array and the `assert_array_almost_equal` call \u2014 exactly what the reviewer required. In their place it adds three property-based assertions: row sums equal 1.0 (with tight rtol), all values in [0,1], and the dominant component close to 1 (atol=1e-6). This eliminates the root cause (platform-/seed-dependent bit-exact comparison) rather than merely loosening the tolerance. No other tests or implementation files are touched, keeping the change tightly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the hard-coded expected array and exact-equality assertion in `test_dirichlet_small_alpha` with checks that verify statistical properties of the output: each row sums to 1.0, all values are in [0, 1], and the dominant component is close to 1.",
+        "explicit_targets": [
+          "test_dirichlet_small_alpha"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "assert_array_almost_equal",
+          "expected"
+        ],
+        "reported_symptom": "The test hard-codes bit-exact expected values ([1., 0.] with decimal=15) that depend on seed, platform math library, and stick-breaking algorithm ordering, making it brittle across platforms.",
+        "out_of_scope": [
+          "changing eps value or alpha construction",
+          "adding parametrize for different alpha sizes",
+          "changing the size argument (3, 2)",
+          "modifying test_beta_small_a_and_b",
+          "altering the implementation in _generator.pyx"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/numpy/random/tests/test_generator_mt19937.py\n+++ b/numpy/random/tests/test_generator_mt19937.py\n@@ -1068,23 +1068,15 @@\n         alpha = eps * np.array([1., 1.0e-3])\n         random = Generator(MT19937(self.seed))\n         actual = random.dirichlet(alpha, size=(3, 2))\n-        expected = np.array([\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ],\n-\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ],\n-\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ]\n-        ])\n-        assert_array_almost_equal(actual, expected, decimal=15)\n+        # Verify statistical properties rather than exact bit patterns:\n+        # 1) Each sample row must sum to 1.0\n+        assert_allclose(actual.sum(axis=-1), np.ones((3, 2)), rtol=1e-14)\n+        # 2) All values must lie in [0, 1]\n+        assert_(np.all(actual >= 0.0))\n+        assert_(np.all(actual <= 1.0))\n+        # 3) The dominant component (index 0, alpha[0] >> alpha[1]) should be\n+        #    very close to 1 for all samples\n+        assert_allclose(actual[..., 0], np.ones((3, 2)), atol=1e-6)\n \n     def test_exponential(self):\n         random = Generator(MT19937(self.seed))\n",
+      "written": [
+        "numpy/random/tests/test_generator_mt19937.py"
+      ],
+      "tokens": {
+        "input_tokens": 8133,
+        "output_tokens": 755,
+        "cache_creation_input_tokens": 6559,
+        "cache_read_input_tokens": 16046
+      },
+      "seconds": 38.7
+    },
+    {
+      "finding_index": 4,
+      "file": "numpy/random/tests/test_generator_mt19937.py",
+      "line": 991,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 6491,
+        "output_tokens": 724,
+        "cache_creation_input_tokens": 27075,
+        "cache_read_input_tokens": 288361
+      },
+      "seconds": 221.9
+    },
+    {
+      "finding_index": 6,
+      "file": "numpy/random/tests/test_generator_mt19937.py",
+      "line": 990,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:assert actual == 1.",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly targets both problems the reviewer identified: (1) it removes `assert actual == 1.` and replaces it with `assert_allclose(..., atol=1e-3)`, eliminating the exact floating-point equality, and (2) it draws 5 samples instead of 1, giving marginally broader coverage. It also adds an explicit NaN check which is a reasonable addition for a \"small a/b\" edge case. The changes are confined entirely to `test_beta_small_a_and_b`; no other tests, eps values, or implementation files are touched, so scope is clean. While 5 samples is still a modest increase and falls short of a full distributional check, it unambiguously moves beyond single-sample coverage and the reviewer intent acknowledged the fix approach is ambiguous. The author's reasoning for not doing a shallow single-sample `assert_allclose` is sound and consistent with the reviewer's concern about single-sample insufficiency."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Replace the single-sample exact-equality assertion in `test_beta_small_a_and_b` with broader statistical coverage of the small-alpha beta distribution behavior.",
+        "explicit_targets": [
+          "test_beta_small_a_and_b",
+          "assert actual == 1."
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "assert actual == 1."
+        ],
+        "reported_symptom": "The test only checks a single sample from a single seed for a stochastic function using exact equality, providing no statistical correctness guarantee beyond not crashing.",
+        "out_of_scope": [
+          "changing the eps values or the a/b parameter choices",
+          "modifying test_dirichlet_small_alpha",
+          "removing the test entirely",
+          "adding statistical tests to test_beta (the existing non-small test)",
+          "changing the beta implementation in _generator.pyx"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer identifies two distinct problems (exact equality on a single sample, and no statistical correctness coverage) but does not prescribe a concrete fix. Should the test be expanded to draw many samples and validate distributional properties (e.g. mean/variance via assert_allclose), or is the reviewer only asking for a tolerance-based assertion (e.g. assert_array_almost_equal) that still uses the same seed/single-sample approach?"
+      },
+      "diff": "--- a/numpy/random/tests/test_generator_mt19937.py\n+++ b/numpy/random/tests/test_generator_mt19937.py\n@@ -993,8 +993,13 @@\n         b = eps * 1.0e-3\n \n         random = Generator(MT19937(self.seed))\n-        actual = random.beta(a, b)\n-        assert actual == 1.\n+        # Draw several samples to verify the distribution is statistically\n+        # correct (no NaN, values in [0,1], concentrated near 1 since a >> b)\n+        actual = random.beta(a, b, size=5)\n+        assert not np.any(np.isnan(actual)), \"beta returned NaN for small a/b\"\n+        # With a/(a+b) ~ 0.999, floating-point saturation pushes all\n+        # samples to 1.0; allow a small absolute tolerance.\n+        assert_allclose(actual, np.ones(5), atol=1e-3)\n \n     def test_binomial(self):\n         random = Generator(MT19937(self.seed))\n",
+      "written": [
+        "numpy/random/tests/test_generator_mt19937.py"
+      ],
+      "tokens": {
+        "input_tokens": 8391,
+        "output_tokens": 1879,
+        "cache_creation_input_tokens": 9622,
+        "cache_read_input_tokens": 19591
+      },
+      "seconds": 103.4
+    }
+  ],
+  "usage": {
+    "input_tokens": 57463,
+    "output_tokens": 8527,
+    "cache_creation_input_tokens": 91264,
+    "cache_read_input_tokens": 543768
+  },
+  "diff": "diff --git a/numpy/random/_generator.pyx b/numpy/random/_generator.pyx\nindex 584bb42d83..f32b87235e 100644\n--- a/numpy/random/_generator.pyx\n+++ b/numpy/random/_generator.pyx\n@@ -12,6 +12,7 @@ cimport numpy as np\n from numpy.core.multiarray import normalize_axis_index\n \n from libc cimport string\n+from libc.float cimport DBL_MIN\n from libc.stdint cimport (uint8_t, uint16_t, uint32_t, uint64_t,\n                           int32_t, int64_t, INT64_MAX, SIZE_MAX)\n from ._bounded_integers cimport (_rand_bool, _rand_int32, _rand_int64,\n@@ -4137,11 +4138,6 @@ cdef class Generator:\n             raise ValueError('alpha <= 0')\n         alpha_data = <double*>np.PyArray_DATA(alpha_arr)\n \n-        alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n-        alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n-            alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n-        alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n-\n         if size is None:\n             shape = (k,)\n         else:\n@@ -4158,7 +4154,13 @@ cdef class Generator:\n         totsize = np.PyArray_SIZE(val_arr)\n \n         # Small alpha case: Use stick-breaking approach with beta random variates\n-        if alpha_arr.max() < 1.0:\n+        # Trigger when the smallest alpha is near the floating-point underflow floor,\n+        # i.e. gamma sampling for that component would produce exactly 0.0.\n+        if alpha_arr.min() < 1e2 * DBL_MIN:\n+            alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n+            alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n+                alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n+            alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n             with self.lock, nogil:\n                 while i < totsize:\n                     acc = 1.\n@@ -4167,7 +4169,7 @@ cdef class Generator:\n                                                           alpha_data[j],\n                                                           alpha_csum_data[j+1])\n                         acc *= (1. - val_data[i+j])\n-                    val_data[i+j+1] = acc\n+                    val_data[i + k - 1] = acc\n                     i = i + k\n \n         # Non-small alpha case: Perform unit normalisation of a sum of gamma random variates\ndiff --git a/numpy/random/mtrand.pyx b/numpy/random/mtrand.pyx\nindex b216072824..a83b6a9cd5 100644\n--- a/numpy/random/mtrand.pyx\n+++ b/numpy/random/mtrand.pyx\n@@ -11,6 +11,7 @@ cimport cython\n cimport numpy as np\n \n from libc cimport string\n+from libc.float cimport DBL_MIN\n from libc.stdint cimport int64_t, uint64_t\n from ._bounded_integers cimport (_rand_bool, _rand_int32, _rand_int64,\n          _rand_int16, _rand_int8, _rand_uint64, _rand_uint32, _rand_uint16,\n@@ -4068,10 +4069,11 @@ cdef class RandomState:\n         # return val\n \n         cdef np.npy_intp k, totsize, i, j\n-        cdef np.ndarray alpha_arr, val_arr\n+        cdef np.ndarray alpha_arr, val_arr, alpha_csum_arr\n         cdef double *alpha_data\n+        cdef double *alpha_csum_data\n         cdef double *val_data\n-        cdef double  acc, invacc\n+        cdef double acc\n \n         k = len(alpha)\n         alpha_arr = <np.ndarray>np.PyArray_FROM_OTF(\n@@ -4094,17 +4096,38 @@ cdef class RandomState:\n \n         i = 0\n         totsize = np.PyArray_SIZE(val_arr)\n-        with self.lock, nogil:\n-            while i < totsize:\n-                acc = 0.0\n-                for j in range(k):\n-                    val_data[i+j] = legacy_standard_gamma(&self._aug_state,\n-                                                          alpha_data[j])\n-                    acc = acc + val_data[i + j]\n-                invacc = 1/acc\n-                for j in range(k):\n-                    val_data[i + j] = val_data[i + j] * invacc\n-                i = i + k\n+\n+        # Small alpha case: Use stick-breaking approach with beta random variates\n+        # Trigger when the smallest alpha is near the floating-point underflow floor,\n+        # i.e. gamma sampling for that component would produce exactly 0.0.\n+        if alpha_arr.min() < 1e2 * DBL_MIN:\n+            alpha_csum = np.ascontiguousarray(np.cumsum(alpha[::-1])[::-1])\n+            alpha_csum_arr = <np.ndarray>np.PyArray_FROM_OTF(\n+                alpha_csum, np.NPY_DOUBLE, np.NPY_ALIGNED | np.NPY_ARRAY_C_CONTIGUOUS)\n+            alpha_csum_data = <double*>np.PyArray_DATA(alpha_csum_arr)\n+            with self.lock, nogil:\n+                while i < totsize:\n+                    acc = 1.\n+                    for j in range(k-1):\n+                        val_data[i+j] = acc * legacy_beta(&self._aug_state,\n+                                                          alpha_data[j],\n+                                                          alpha_csum_data[j+1])\n+                        acc *= (1. - val_data[i+j])\n+                    val_data[i + k - 1] = acc\n+                    i = i + k\n+\n+        # Non-small alpha case: Perform unit normalisation of a sum of gamma random variates\n+        else:\n+            with self.lock, nogil:\n+                while i < totsize:\n+                    acc = 0.0\n+                    for j in range(k):\n+                        val_data[i+j] = legacy_standard_gamma(&self._aug_state,\n+                                                              alpha_data[j])\n+                        acc = acc + val_data[i + j]\n+                    for j in range(k):\n+                        val_data[i + j] = val_data[i + j] / acc\n+                    i = i + k\n \n         return diric\n \ndiff --git a/numpy/random/tests/test_generator_mt19937.py b/numpy/random/tests/test_generator_mt19937.py\nindex 3bf96ff89c..471094e2a3 100644\n--- a/numpy/random/tests/test_generator_mt19937.py\n+++ b/numpy/random/tests/test_generator_mt19937.py\n@@ -993,8 +993,13 @@ class TestRandomDist(object):\n         b = eps * 1.0e-3\n \n         random = Generator(MT19937(self.seed))\n-        actual = random.beta(a, b)\n-        assert actual == 1.\n+        # Draw several samples to verify the distribution is statistically\n+        # correct (no NaN, values in [0,1], concentrated near 1 since a >> b)\n+        actual = random.beta(a, b, size=5)\n+        assert not np.any(np.isnan(actual)), \"beta returned NaN for small a/b\"\n+        # With a/(a+b) ~ 0.999, floating-point saturation pushes all\n+        # samples to 1.0; allow a small absolute tolerance.\n+        assert_allclose(actual, np.ones(5), atol=1e-3)\n \n     def test_binomial(self):\n         random = Generator(MT19937(self.seed))\n@@ -1068,23 +1073,15 @@ class TestRandomDist(object):\n         alpha = eps * np.array([1., 1.0e-3])\n         random = Generator(MT19937(self.seed))\n         actual = random.dirichlet(alpha, size=(3, 2))\n-        expected = np.array([\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ],\n-\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ],\n-\n-            [\n-                [1., 0.],\n-                [1., 0.]\n-            ]\n-        ])\n-        assert_array_almost_equal(actual, expected, decimal=15)\n+        # Verify statistical properties rather than exact bit patterns:\n+        # 1) Each sample row must sum to 1.0\n+        assert_allclose(actual.sum(axis=-1), np.ones((3, 2)), rtol=1e-14)\n+        # 2) All values must lie in [0, 1]\n+        assert_(np.all(actual >= 0.0))\n+        assert_(np.all(actual <= 1.0))\n+        # 3) The dominant component (index 0, alpha[0] >> alpha[1]) should be\n+        #    very close to 1 for all samples\n+        assert_allclose(actual[..., 0], np.ones((3, 2)), atol=1e-6)\n \n     def test_exponential(self):\n         random = Generator(MT19937(self.seed))\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "cal variable and update accumulator with (1 - v). Missing pattern: '\\\\bv\\\\s*=\\\\s*random_beta\\\\s*\\\\('\nE   assert None\nE    +  where None = <function search at 0x7ffffee2e160>('\\\\bv\\\\s*=\\\\s*random_beta\\\\s*\\\\(', '#!python\\n#cython: wraparound=False, nonecheck=False, boundscheck=False, cdivision=True, language_level=3\\nimport operator\\nimport warnings\\n\\nfrom cpython.pycapsule cimport PyCapsule_IsValid, PyCapsule_GetPointer\\nfrom cpython cimport (Py_INCREF, PyFloat_AsDouble)\\n\\ncimport cython\\nimport numpy as np\\ncimport numpy as np\\nfrom numpy.core.multiarray import normalize_axis_index\\n\\nfrom libc cimport string\\nfrom libc.float cimport DBL_MIN\\nfrom libc.stdint cimport (uint8_t, uint16_t, uint32_t, uint64_t,\\n                          int32_t, int64_t, INT64_MAX, SIZE_MAX)\\nfrom ._bounded_integers cimport (_rand_bool, _rand_int32, _rand_int64,\\n         _rand_int16, _rand_int8, _rand_uint64, _rand_uint32, _rand_uint16,\\n         _rand_uint8, _gen_mask)\\nfrom ._bounded_integers import _integers_types\\nfrom ._pcg64 import PCG64\\nfrom ._bit_generator cimport bitgen_t\\nfrom ._common cimport (POISSON_LAM_MAX, CONS_POSITIVE, CONS_NONE,\\n            CONS_NON_NEGATIVE, CONS_BOUNDED_0_1, CONS_BOUNDED_GT_0_1,\\n            CONS_GT_1, CONS_POSITIVE_NOT_NAN, CONS_POISSON,\\n            double_fill, cont, kahan_sum, cont_broadcast_3, float_fill, cont_f,\\n            check_array_constraint, check_con...nerator (PCG64).\\n\\n    Parameters\\n    ----------\\n    seed : {None, int, array_like[ints], SeedSequence, BitGenerator, Generator}, optional\\n        A seed to initialize the `BitGenerator`. If None, then fresh,\\n        unpredictable entropy will be pulled from the OS. If an ``int`` or\\n        ``array_like[ints]`` is passed, then it will be passed to\\n        `SeedSequence` to derive the initial `BitGenerator` state. One may also\\n        pass in a`SeedSequence` instance\\n        Additionally, when passed a `BitGenerator`, it will be wrapped by\\n        `Generator`. If passed a `Generator`, it will be returned unaltered.\\n\\n    Notes\\n    -----\\n    When ``seed`` is omitted or ``None``, a new `BitGenerator` and `Generator` will\\n    be instantiated each time. This function does not manage a default global\\n    instance.\\n    \"\"\"\\n    if _check_bit_generator(seed):\\n        # We were passed a BitGenerator, so just wrap it up.\\n        return Generator(seed)\\n    elif isinstance(seed, Generator):\\n        # Pass through a Generator.\\n        return seed\\n    # Otherwise we need to instantiate a new BitGenerator and Generator as\\n    # normal.\\n    return Generator(PCG64(seed))\\n')\nE    +    where <function search at 0x7ffffee2e160> = re.search\n=========================== short test summary info ============================\nFAILED ../dev::test_dirichlet_stick_breaking_uses_saved_beta_variate - Assert...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 831.6,
+  "log": [
+    "23:11:14 history: 115 threads from PRs merged before 2019-11-17",
+    "23:11:19 repo map [jedi]: 8 symbols, 3 defs, 11 refs",
+    "23:11:19 precedents: [(14745, 15.846), (14608, 13.359), (14723, 11.813), (14662, 11.51)]",
+    "23:11:28 intent: fix_bug \u2014 Replace `val_data[i+j+1] = acc` with `val_data[i + k - 1] = acc` so the last element write is correct for all k >= 1, including k==1 where `j` is uninitialized.",
+    "23:11:34   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4158, \"end_line\": 4175}",
+    "23:11:45   tool submit: accepted",
+    "23:11:52 repo map [jedi]: 2 symbols, 0 defs, 7 refs",
+    "23:11:52 precedents: [(14674, 27.074), (14636, 24.643), (14608, 21.404), (14608, 20.484)]",
+    "23:12:05 intent: fix_bug \u2014 Replace the branch condition `alpha_arr.max() < 1.0` with a threshold based on the minimum alpha value compared against a floating-point precision floor (a small multiple of `DBL_MIN`), so the stick-breaking path is triggered by underflow risk rather than the arbitrary value 1.0.",
+    "23:12:07   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4120, \"end_line\": 4200}",
+    "23:12:16   tool search_code: {\"pattern\": \"DBL_MIN\\\\|float_info\\\\|libc.float\"}",
+    "23:12:16   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 1, \"end_line\": 40}",
+    "23:12:59   tool search_code: {\"pattern\": \"from libc\"}",
+    "23:13:28   tool submit: accepted",
+    "23:13:37 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "23:13:37 precedents: [(14745, 14.044), (14699, 12.47), (14674, 11.679), (14723, 11.496)]",
+    "23:13:45 intent: refactor \u2014 Move the alpha_csum computation (and its associated array conversion) inside the `if alpha_arr.max() < 1.0` branch so it is not executed on every call.",
+    "23:13:48   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4124, \"end_line\": 4200}",
+    "23:14:10   tool submit: accepted",
+    "23:14:30 repo map [jedi]: 3 symbols, 1 defs, 4 refs",
+    "23:14:30 precedents: [(14608, 40.002), (14608, 31.525), (14608, 31.028), (14608, 21.741)]",
+    "23:14:40 intent: fix_bug \u2014 Apply the same small-alpha stick-breaking fix that was added to `_generator.pyx` to the legacy `dirichlet` implementation in `mtrand.pyx` so it no longer raises `ZeroDivisionError` for small alpha parameters.",
+    "23:14:43   tool read_file: {\"path\": \"numpy/random/mtrand.pyx\", \"start_line\": 4050, \"end_line\": 4115}",
+    "23:14:44   tool search_code: {\"pattern\": \"stick.breaking\\\\|small_alpha\\\\|alpha\\\\.max\\\\(\\\\)\"}",
+    "23:14:46   tool search_code: {\"pattern\": \"alpha_max\\\\|stick_break\\\\|invacc\\\\|alpha\\\\.max\"}",
+    "23:14:47   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 1, \"end_line\": 50}",
+    "23:14:48   tool search_code: {\"pattern\": \"dirichlet\"}",
+    "23:14:50   tool search_code: {\"pattern\": \"def dirichlet\"}",
+    "23:14:51   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4029, \"end_line\": 4160}",
+    "23:14:53   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4160, \"end_line\": 4220}",
+    "23:14:58   tool read_file: {\"path\": \"numpy/random/mtrand.pyx\", \"start_line\": 1, \"end_line\": 50}",
+    "23:15:00   tool search_code: {\"pattern\": \"legacy_standard_gamma\\\\|legacy_beta\\\\|random_beta\"}",
+    "23:15:01   tool read_file: {\"path\": \"numpy/random/mtrand.pyx\", \"start_line\": 50, \"end_line\": 150}",
+    "23:15:17   tool read_file: {\"path\": \"numpy/random/mtrand.pyx\", \"start_line\": 13, \"end_line\": 20}",
+    "23:15:50   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: numpy/random/mtrand.pyx: `old` text not found; it must match exactly once (include surrounding lines)",
+    "23:15:53   tool read_file: {\"path\": \"numpy/random/mtrand.pyx\", \"start_line\": 4095, \"end_line\": 4111}",
+    "23:16:11   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:invacc: reviewer asked to remove/replace `invacc` but the fix keeps it",
+    "23:16:35   tool submit: accepted",
+    "23:16:52 repo map [jedi]: 2 symbols, 0 defs, 2 refs",
+    "23:16:52 precedents: [(14901, 22.162), (14693, 22.118), (14674, 17.638), (14608, 15.718)]",
+    "23:17:01 intent: fix_bug \u2014 Replace the hard-coded expected array and exact-equality assertion in `test_dirichlet_small_alpha` with checks that verify statistical properties of the output: each row sums to 1.0, all values are in [0, 1], and the dominant component is close to 1.",
+    "23:17:06   tool read_file: {\"path\": \"numpy/random/tests/test_generator_mt19937.py\", \"start_line\": 1063, \"end_line\": 1100}",
+    "23:17:09   tool read_file: {\"path\": \"numpy/random/tests/test_generator_mt19937.py\", \"start_line\": 1, \"end_line\": 20}",
+    "23:17:23   tool submit: accepted",
+    "23:17:33 repo map [jedi]: 1 symbols, 0 defs, 2 refs",
+    "23:17:33 precedents: [(14693, 20.088), (14699, 15.07), (14674, 13.629), (14596, 12.843)]",
+    "23:17:41 intent: fix_bug \u2014 Investigate and fix the severe performance regression in `random_beta` for very small a/b parameters (up to 200\u00d7 slower at eps=1e-12) that the stick-breaking Dirichlet branch exposes.",
+    "23:17:46   tool search_code: {\"pattern\": \"random_beta\"}",
+    "23:17:46   tool find_definition: {\"symbol\": \"random_beta\"}",
+    "23:17:48   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 409, \"end_line\": 450}",
+    "23:17:49   tool read_file: {\"path\": \"numpy/random/_generator.pyx\", \"start_line\": 4140, \"end_line\": 4200}",
+    "23:18:17   tool search_code: {\"pattern\": \"random_standard_gamma\"}",
+    "23:18:19   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 225, \"end_line\": 270}",
+    "23:19:57   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 409, \"end_line\": 442}",
+    "23:20:31   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: numpy/random/src/distributions/distributions.c: `old` text not found; it must match exactly once (include surrounding lines)",
+    "23:20:33   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 412, \"end_line\": 436}",
+    "23:20:43   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: numpy/random/src/distributions/distributions.c: `old` text not found; it must match exactly once (include surrounding lines)",
+    "23:20:45   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 416, \"end_line\": 441}",
+    "23:20:56   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: numpy/random/src/distributions/distributions.c: `old` text not found; it must match exactly once (include surrounding lines)",
+    "23:20:58   tool search_code: {\"pattern\": \"Reject if both U and V are 0.0\"}",
+    "23:21:00   tool search_code: {\"pattern\": \"return exp\\\\(logX - log\\\\(exp\\\\(logX\\\\)\"}",
+    "23:21:03   tool search_code: {\"pattern\": \"XpY > 0\\\\.0\\\\)\"}",
+    "23:21:04   tool read_file: {\"path\": \"numpy/random/src/distributions/distributions.c\", \"start_line\": 422, \"end_line\": 436}",
+    "23:21:12 repo map [jedi]: 2 symbols, 0 defs, 2 refs",
+    "23:21:12 precedents: [(14693, 24.933), (14699, 18.24), (14636, 14.993), (14608, 14.393)]",
+    "23:21:35 intent: add_handling \u2014 Replace the single-sample exact-equality assertion in `test_beta_small_a_and_b` with broader statistical coverage of the small-alpha beta distribution behavior.",
+    "23:22:02   tool read_file: {\"path\": \"numpy/random/tests/test_generator_mt19937.py\", \"start_line\": 981, \"end_line\": 1010}",
+    "23:22:03   tool search_code: {\"pattern\": \"assert_array_almost_equal|assert_allclose\"}",
+    "23:22:06   tool read_file: {\"path\": \"numpy/random/tests/test_generator_mt19937.py\", \"start_line\": 1, \"end_line\": 20}",
+    "23:22:41   tool submit: accepted"
+  ]
+}

@@ -1,0 +1,381 @@
+{
+  "instance_id": "sqlfluff__sqlfluff-865@9e69af8",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 1,
+    "test_pass_rate": 0.5
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 110
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "src/sqlfluff/core/dialects/ansi_keywords.py",
+      "line": 22,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:SET",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly addresses all three dimensions:\n\n1. **addresses_request**: `SET` is explicitly removed from `ansi_reserved_keywords` in `ansi_keywords.py`, which is exactly what the reviewer asked for. The keyword is now back to being unreserved (it was already in `ansi_unreserved_keywords`, just not shown in the diff, but its absence from reserved is restored).\n\n2. **fixes_root_cause**: Rather than masking the symptom by reserving `SET` globally, the fix targets the actual root cause: `AliasedTableReferenceSegment` allowed implicit (no-`AS`) aliases, so `UPDATE my_table SET \u2026` would have `SET` consumed as a table alias. By replacing `Ref(\"AliasedTableReferenceSegment\")` with an inline `Sequence` using `TableReferenceSegment` + an optional `AS`-prefixed alias, the UPDATE grammar now requires the `AS` keyword for aliasing. This is a surgical, UPDATE-only change that resolves the ambiguity without affecting any other context where `SET` might appear as an identifier.\n\n3. **scope_ok**: The changes are minimal and confined to exactly the two places needed: the keyword list (`ansi_keywords.py`) and the UPDATE statement grammar (`dialect_ansi.py`). No other dialects, keyword lists, or test fixtures are touched beyond what the fix requires."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Revert `SET` from reserved back to unreserved keywords and fix the optional-alias parser for UPDATE statements in a more targeted way that does not prevent `SET` from being used as an identifier elsewhere.",
+        "explicit_targets": [
+          "ansi_reserved_keywords",
+          "ansi_unreserved_keywords",
+          "SET"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "SET"
+        ],
+        "reported_symptom": "Making `SET` globally reserved prevents it from being used as a table name, column name, or alias (e.g. `SELECT set FROM my_table` or `CREATE TABLE set (id INT)`) and may introduce regressions across dialects.",
+        "out_of_scope": [
+          "Moving other UPDATE-related keywords to reserved",
+          "Changing the reserved keyword list for other dialects",
+          "Modifying test fixtures beyond what is needed for the targeted fix"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/dialects/ansi_keywords.py\n+++ b/src/sqlfluff/core/dialects/ansi_keywords.py\n@@ -19,7 +19,6 @@\n PARTITION\n ORDER\n ROWS\n-SET\n \"\"\"\n \n ansi_unreserved_keywords = \"\"\"ABORT\n--- a/src/sqlfluff/core/dialects/dialect_ansi.py\n+++ b/src/sqlfluff/core/dialects/dialect_ansi.py\n@@ -2205,7 +2205,14 @@\n     match_grammar = StartsWith(\"UPDATE\")\n     parse_grammar = Sequence(\n         \"UPDATE\",\n-        Ref(\"AliasedTableReferenceSegment\"),\n+        Sequence(\n+            Ref(\"TableReferenceSegment\"),\n+            Sequence(\n+                Ref.keyword(\"AS\"),\n+                Ref(\"SingleIdentifierGrammar\"),\n+                optional=True,\n+            ),\n+        ),\n         Ref(\"SetClauseListSegment\"),\n         Ref(\"FromClauseSegment\", optional=True),\n         Ref(\"WhereClauseSegment\", optional=True),\n",
+      "written": [
+        "src/sqlfluff/core/dialects/ansi_keywords.py",
+        "src/sqlfluff/core/dialects/dialect_ansi.py"
+      ],
+      "tokens": {
+        "input_tokens": 6908,
+        "output_tokens": 1510,
+        "cache_creation_input_tokens": 17107,
+        "cache_read_input_tokens": 129137
+      },
+      "seconds": 159.5
+    },
+    {
+      "finding_index": 1,
+      "file": "src/sqlfluff/core/dialects/dialect_ansi.py",
+      "line": 2208,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:TableReferenceSegment",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:SingleIdentifierGrammar",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:AliasedTableReferenceSegment",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested:\n\n1. **addresses_request**: In `UpdateStatementSegment.parse_grammar`, the `Ref(\"AliasedTableReferenceSegment\")` (which was the original wrapped call before the intermediate `Sequence` was introduced) is replaced with an inline `Ref(\"TableReferenceSegment\")` plus an optional `Sequence(Ref.keyword(\"AS\"), Ref(\"SingleIdentifierGrammar\"), optional=True)` as siblings under the outer `Sequence`. Both `TableReferenceSegment` and `SingleIdentifierGrammar` are introduced, and `AliasedTableReferenceSegment` is removed \u2014 matching all three `must_introduce`/`must_remove` directives.\n\n2. **fixes_root_cause**: The root cause was that `AliasedTableReferenceSegment` had `type = \"table_reference\"` and wrapped an inner `TableReferenceSegment` (also `type = \"table_reference\"`), causing `recursive_crawl(\"table_reference\")` to return both nodes. By removing the `AliasedTableReferenceSegment` class entirely and inlining the alias grammar directly as a flat `Sequence`, there is no longer a competing outer `table_reference`-typed node \u2014 the crawl will find only the inner `TableReferenceSegment` whose `.raw` is just the table name.\n\n3. **scope_ok**: The diff only touches two things: (a) the `AliasedTableReferenceSegment` class definition (deleted) and (b) `UpdateStatementSegment.parse_grammar` (restructured). No other segments, methods, or dialects are modified. The first hunk's context lines confirm that `AliasedObjectReferenceSegment` is left intact (the closing `)` that remains in the diff belongs to its `Sequence`). No out-of-scope items (e.g., `recursive_crawl`, `get_table_references`, Exasol dialect) are touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace `Ref(\"AliasedTableReferenceSegment\")` in `UpdateStatementSegment.parse_grammar` with an inline `Sequence` of `TableReferenceSegment` plus an optional `AS`-alias, to avoid a doubly-nested `table_reference > table_reference` structure that causes `recursive_crawl(\"table_reference\")` to return the alias-bearing outer node as a raw table-reference string.",
+        "explicit_targets": [
+          "AliasedTableReferenceSegment",
+          "UpdateStatementSegment",
+          "parse_grammar"
+        ],
+        "must_introduce": [
+          "TableReferenceSegment",
+          "SingleIdentifierGrammar"
+        ],
+        "must_remove": [
+          "AliasedTableReferenceSegment"
+        ],
+        "reported_symptom": "`recursive_crawl(\"table_reference\")` returns both the outer `AliasedTableReferenceSegment` (whose `.raw` includes the alias, e.g. `\"my_table AS tttd\"`) and the inner `TableReferenceSegment` (e.g. `\"my_table\"`), producing wrong results in table-reference analysis.",
+        "out_of_scope": [
+          "Changing the type attribute of AliasedTableReferenceSegment globally",
+          "Modifying recursive_crawl or get_table_references",
+          "Fixing AliasedTableReferenceSegment for other statement types that already use it",
+          "Adding or removing FromClauseSegment support"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/dialects/dialect_ansi.py\n+++ b/src/sqlfluff/core/dialects/dialect_ansi.py\n@@ -598,16 +598,6 @@\n     type = \"object_reference\"\n     match_grammar = Sequence(\n         Ref(\"ObjectReferenceSegment\"), Ref(\"AliasExpressionSegment\")\n-    )\n-\n-\n-@ansi_dialect.segment()\n-class AliasedTableReferenceSegment(BaseSegment):\n-    \"\"\"A reference to a table with an `AS` clause.\"\"\"\n-\n-    type = \"table_reference\"\n-    match_grammar = Sequence(\n-        Ref(\"TableReferenceSegment\"), Ref(\"AliasExpressionSegment\", optional=True)\n     )\n \n \n@@ -2205,13 +2195,11 @@\n     match_grammar = StartsWith(\"UPDATE\")\n     parse_grammar = Sequence(\n         \"UPDATE\",\n+        Ref(\"TableReferenceSegment\"),\n         Sequence(\n-            Ref(\"TableReferenceSegment\"),\n-            Sequence(\n-                Ref.keyword(\"AS\"),\n-                Ref(\"SingleIdentifierGrammar\"),\n-                optional=True,\n-            ),\n+            Ref.keyword(\"AS\"),\n+            Ref(\"SingleIdentifierGrammar\"),\n+            optional=True,\n         ),\n         Ref(\"SetClauseListSegment\"),\n         Ref(\"FromClauseSegment\", optional=True),\n",
+      "written": [
+        "src/sqlfluff/core/dialects/dialect_ansi.py"
+      ],
+      "tokens": {
+        "input_tokens": 9339,
+        "output_tokens": 2239,
+        "cache_creation_input_tokens": 32309,
+        "cache_read_input_tokens": 248241
+      },
+      "seconds": 400.5
+    },
+    {
+      "finding_index": 2,
+      "file": "src/sqlfluff/core/dialects/dialect_ansi.py",
+      "line": 605,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 6557,
+        "output_tokens": 1326,
+        "cache_creation_input_tokens": 16533,
+        "cache_read_input_tokens": 238447
+      },
+      "seconds": 77.0
+    },
+    {
+      "finding_index": 3,
+      "file": "test/fixtures/parser/ansi/update_with_from_clause.sql",
+      "line": null,
+      "type": "suggestion",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 4692,
+        "output_tokens": 1044,
+        "cache_creation_input_tokens": 11915,
+        "cache_read_input_tokens": 179353
+      },
+      "seconds": 54.9
+    },
+    {
+      "finding_index": 4,
+      "file": "test/fixtures/parser/ansi/update_with_from_clause.yml",
+      "line": 5,
+      "type": "info",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 6593,
+        "output_tokens": 864,
+        "cache_creation_input_tokens": 19785,
+        "cache_read_input_tokens": 264802
+      },
+      "seconds": 125.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 34089,
+    "output_tokens": 6983,
+    "cache_creation_input_tokens": 97649,
+    "cache_read_input_tokens": 1059980
+  },
+  "diff": "diff --git a/src/sqlfluff/core/dialects/ansi_keywords.py b/src/sqlfluff/core/dialects/ansi_keywords.py\nindex 11c7882e4..802bda8c1 100644\n--- a/src/sqlfluff/core/dialects/ansi_keywords.py\n+++ b/src/sqlfluff/core/dialects/ansi_keywords.py\n@@ -19,7 +19,6 @@ RESPECT\n PARTITION\n ORDER\n ROWS\n-SET\n \"\"\"\n \n ansi_unreserved_keywords = \"\"\"ABORT\ndiff --git a/src/sqlfluff/core/dialects/dialect_ansi.py b/src/sqlfluff/core/dialects/dialect_ansi.py\nindex 08f12df03..e82a7f952 100644\n--- a/src/sqlfluff/core/dialects/dialect_ansi.py\n+++ b/src/sqlfluff/core/dialects/dialect_ansi.py\n@@ -601,16 +601,6 @@ class AliasedObjectReferenceSegment(BaseSegment):\n     )\n \n \n-@ansi_dialect.segment()\n-class AliasedTableReferenceSegment(BaseSegment):\n-    \"\"\"A reference to a table with an `AS` clause.\"\"\"\n-\n-    type = \"table_reference\"\n-    match_grammar = Sequence(\n-        Ref(\"TableReferenceSegment\"), Ref(\"AliasExpressionSegment\", optional=True)\n-    )\n-\n-\n @ansi_dialect.segment()\n class AliasExpressionSegment(BaseSegment):\n     \"\"\"A reference to an object with an `AS` clause.\n@@ -2205,7 +2195,12 @@ class UpdateStatementSegment(BaseSegment):\n     match_grammar = StartsWith(\"UPDATE\")\n     parse_grammar = Sequence(\n         \"UPDATE\",\n-        Ref(\"AliasedTableReferenceSegment\"),\n+        Ref(\"TableReferenceSegment\"),\n+        Sequence(\n+            Ref.keyword(\"AS\"),\n+            Ref(\"SingleIdentifierGrammar\"),\n+            optional=True,\n+        ),\n         Ref(\"SetClauseListSegment\"),\n         Ref(\"FromClauseSegment\", optional=True),\n         Ref(\"WhereClauseSegment\", optional=True),\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_update_fixture_has_single_table_reference_level FAILED      [100%]\n\n=================================== FAILURES ===================================\n_____________ test_update_fixture_has_single_table_reference_level _____________\ntest_review_comment_0.py:24: in test_update_fixture_has_single_table_reference_level\n    assert not nested_pattern.search(source), (\nE   AssertionError: Fixture contains a nested 'table_reference' mapping under 'table_reference', which is the style issue mentioned in the review. Expected a single 'table_reference:' level with 'identifier: table_name' directly beneath it.\nE   assert not <re.Match object; span=(63, 111), match='      table_reference:\\n        table_reference:\\>\nE    +  where <re.Match object; span=(63, 111), match='      table_reference:\\n        table_reference:\\> = <built-in method search of re.Pattern object at 0x555555b6a820>(\"file:\\n  statement:\\n    update_statement:\\n      keyword: UPDATE\\n      table_reference:\\n        table_reference:\\n          identifier: table_name\\n      set_clause_list:\\n      - keyword: SET\\n      - set_clause:\\n        - column_reference:\\n            identifier: column1\\n        - comparison_operator: '='\\n        - column_reference:\\n            identifier: value1\\n      - comma: ','\\n      - set_clause:\\n        - column_reference:\\n            identifier: column2\\n        - comparison_operator: '='\\n        - column_reference:\\n            identifier: value2\\n      where_clause:\\n        keyword: WHERE\\n        expression:\\n          column_reference:\\n            identifier: a\\n          comparison_operator: '='\\n          literal: '1'\\n  statement_terminator: ;\\n\")\nE    +    where <built-in method search of re.Pattern object at 0x555555b6a820> = re.compile('(?m)^[ \\\\t]*table_reference:\\\\s*\\\\n[ \\\\t]*table_reference:\\\\s*\\\\n', re.MULTILINE).search\n=========================== short test summary info ============================\nFAILED ../dev::test_update_fixture_has_single_table_reference_level - Asserti...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.45s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "se_context=ctx)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/match_wrapper.py:56: in wrapped_match_method\n    m = func(self_cls, segments, parse_context=parse_context)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/segments/base.py:430: in match\n    m = cls.match_grammar.match(segments=segments, parse_context=ctx)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/match_wrapper.py:56: in wrapped_match_method\n    m = func(self_cls, segments, parse_context=parse_context)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/grammar/sequence.py:112: in match\n    elem_match = elem.match(mid_seg, parse_context=ctx)\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/match_wrapper.py:56: in wrapped_match_method\n    m = func(self_cls, segments, parse_context=parse_context)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/grammar/base.py:731: in match\n    elem = self._get_elem(dialect=parse_context.dialect)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/parser/grammar/base.py:711: in _get_elem\n    return dialect.ref(self._get_ref())\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nsrc/sqlfluff/core/dialects/base.py:176: in ref\n    raise RuntimeError(\nE   RuntimeError: Grammar refers to 'SetKeywordSegment' which was not found in the ansi dialect\n=============================== warnings summary ===============================\n../usr/local/lib/python3.11/site-packages/benchit/prettytable.py:74\n  /usr/local/lib/python3.11/site-packages/benchit/prettytable.py:74: DeprecationWarning: invalid escape sequence '\\['\n    _re = re.compile(\"\\033\\[[0-9;]*m\")\n\n../usr/local/lib/python3.11/site-packages/benchit/prettytable.py:800\n  /usr/local/lib/python3.11/site-packages/benchit/prettytable.py:800: DeprecationWarning: invalid escape sequence '\\{'\n    self.vertical_char = random.choice(\"~!@#$%^&*()_+|-=\\{}[];':\\\",./;<>?\")\n\n../usr/local/lib/python3.11/site-packages/benchit/prettytable.py:801\n  /usr/local/lib/python3.11/site-packages/benchit/prettytable.py:801: DeprecationWarning: invalid escape sequence '\\{'\n    self.horizontal_char = random.choice(\"~!@#$%^&*()_+|-=\\{}[];':\\\",./;<>?\")\n\n../usr/local/lib/python3.11/site-packages/benchit/prettytable.py:802\n  /usr/local/lib/python3.11/site-packages/benchit/prettytable.py:802: DeprecationWarning: invalid escape sequence '\\{'\n    self.junction_char = random.choice(\"~!@#$%^&*()_+|-=\\{}[];':\\\",./;<>?\")\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_update_statement_uses_table_reference_segment_when_no_alias\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n======================== 1 failed, 4 warnings in 0.77s =========================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 953.1,
+  "log": [
+    "15:56:44 history: 110 threads from PRs merged before 2021-03-14",
+    "15:56:44 repo map [jedi]: 1 symbols, 1 defs, 2 refs",
+    "15:56:44 precedents: [(728, 35.592), (779, 31.715), (722, 28.957), (722, 28.432)]",
+    "15:56:54 intent: fix_bug \u2014 Revert `SET` from reserved back to unreserved keywords and fix the optional-alias parser for UPDATE statements in a more targeted way that does not prevent `SET` from being used as an identifier elsewhere.",
+    "15:56:59   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/ansi_keywords.py\", \"start_line\": 1, \"end_line\": 35}",
+    "15:57:00   tool search_code: {\"pattern\": \"UpdateStatementSegment|update_statement\"}",
+    "15:57:02   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2198, \"end_line\": 2260}",
+    "15:57:02   tool search_code: {\"pattern\": \"AliasExpressionSegment|optional.*alias|alias.*optional\"}",
+    "15:57:04   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 595, \"end_line\": 640}",
+    "15:57:29   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2195, \"end_line\": 2215}",
+    "15:57:30   tool search_code: {\"pattern\": \"SingleIdentifierGrammar\"}",
+    "15:57:37   tool search_code: {\"pattern\": \"SESSION_USER|SETOF\"}",
+    "15:57:39   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/ansi_keywords.py\", \"start_line\": 667, \"end_line\": 676}",
+    "15:57:55   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/sqlfluff/core/dialects/ansi_keywords.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "15:57:57   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/ansi_keywords.py\", \"start_line\": 17, \"end_line\": 26}",
+    "15:58:04   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:SET: reviewer asked to remove/replace `SET` but the fix keeps it",
+    "15:58:09   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/ansi_keywords.py\", \"start_line\": 3, \"end_line\": 25}",
+    "15:58:45   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 130, \"end_line\": 160}",
+    "15:59:09   tool submit: accepted",
+    "15:59:24 repo map [jedi]: 5 symbols, 5 defs, 12 refs",
+    "15:59:24 precedents: [(779, 55.595), (791, 54.056), (859, 47.302), (791, 39.062)]",
+    "15:59:38 intent: fix_bug \u2014 Replace `Ref(\"AliasedTableReferenceSegment\")` in `UpdateStatementSegment.parse_grammar` with an inline `Sequence` of `TableReferenceSegment` plus an optional `AS`-alias, to avoid a doubly-nested `table_reference > table_reference` structure that causes `recursive_crawl(\"table_reference\")` to return the alias-bearing outer node as a raw table-reference string.",
+    "15:59:51   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2196, \"end_line\": 2225}",
+    "15:59:52   tool find_definition: {\"symbol\": \"AliasedTableReferenceSegment\"}",
+    "16:00:05   tool submit: Submission rejected \u2014 revise and resubmit:\n- no_change_but_present:AliasedTableReferenceSegment: reviewer asked to remove `AliasedTableReferenceSegment`, which src/sqlfluff/core/dialects/dialect_ansi.py still contains",
+    "16:00:18   tool find_references: {\"symbol\": \"AliasedTableReferenceSegment\"}",
+    "16:00:19   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 600, \"end_line\": 625}",
+    "16:00:24   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\"}",
+    "16:01:01   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1318, \"end_line\": 1340}",
+    "16:01:01   tool search_code: {\"pattern\": \"class AliasedTableReferenceSegment\"}",
+    "16:01:32   tool search_code: {\"pattern\": \"Ref\\\\(\\\"AliasedTableReferenceSegment\\\"\\\\)\"}",
+    "16:01:55   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/sqlfluff/core/dialects/dialect_ansi.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "16:02:20   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1370, \"end_line\": 1415}",
+    "16:02:48   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 595, \"end_line\": 615}",
+    "16:02:48   tool search_review_history: {\"query\": \"AliasedTableReferenceSegment table_reference double nested\"}",
+    "16:03:22   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near src/sqlfluff/core/dialects/dialect_ansi.py:2208 or in a file defining its symbols\n- introduces:TableReferenceSegment: reviewer asked for `TableReferenceSegment` but the fix does not add it",
+    "16:03:47   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: src/sqlfluff/core/dialects/dialect_ansi.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "16:04:11   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2204, \"end_line\": 2222}",
+    "16:04:30   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2185, \"end_line\": 2210}",
+    "16:05:44   tool submit: accepted",
+    "16:06:04 repo map [jedi]: 4 symbols, 3 defs, 12 refs",
+    "16:06:04 precedents: [(779, 59.03), (791, 50.83), (859, 43.553), (728, 42.017)]",
+    "16:06:20 intent: fix_bug \u2014 Change `AliasedTableReferenceSegment.type` from `\"table_reference\"` to a distinct value so it no longer collides with its child `TableReferenceSegment` during `recursive_crawl` and cannot be mistakenly cast to `ObjectReferenceSegment`.",
+    "16:06:22   tool find_definition: {\"symbol\": \"AliasedTableReferenceSegment\"}",
+    "16:06:24   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\"}",
+    "16:06:27   tool search_code: {\"pattern\": \"class AliasedTableReferenceSegment\"}",
+    "16:06:28   tool search_code: {\"pattern\": \"AliasedTableReference\"}",
+    "16:06:30   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 590, \"end_line\": 640}",
+    "16:06:34   tool search_code: {\"pattern\": \"table_reference.*type\"}",
+    "16:06:34   tool search_code: {\"pattern\": \"class.*TableReference\"}",
+    "16:06:36   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 525, \"end_line\": 595}",
+    "16:06:39   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\\\\|type = \\\"table_reference\\\"\"}",
+    "16:06:40   tool search_code: {\"pattern\": \"type = \\\"table_reference\\\"\"}",
+    "16:06:43   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2195, \"end_line\": 2225}",
+    "16:06:59   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2185, \"end_line\": 2215}",
+    "16:07:00   tool search_code: {\"pattern\": \"AliasedTable\"}",
+    "16:07:04   tool search_code: {\"pattern\": \"class AliasedTableReferenceSegment\\\\|AliasedTableReferenceSegment.*type\"}",
+    "16:07:05   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1315, \"end_line\": 1340}",
+    "16:07:06   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment.*BaseSegment\\\\|BaseSegment.*AliasedTableReference\"}",
+    "16:07:07   tool search_code: {\"pattern\": \"def AliasedTableReference\\\\|AliasedTableReferenceSegment\\\\(\"}",
+    "16:07:09   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1370, \"end_line\": 1420}",
+    "16:07:10   tool search_code: {\"pattern\": \"exasol.*AliasedTableReference\\\\|@exasol.*segment.*\\\\nclass AliasedTable\"}",
+    "16:07:11   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1520, \"end_line\": 1550}",
+    "16:07:12   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\"}",
+    "16:07:14   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\"}",
+    "16:07:16   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment.*Sequence\\\\|TableReferenceSegment.*AliasExpression\"}",
+    "16:07:18   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1, \"end_line\": 40}",
+    "16:07:20   tool search_code: {\"pattern\": \"class.*AliasedTable\"}",
+    "16:07:21 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "16:07:21 precedents: [(779, 25.545), (732, 25.523), (722, 24.332), (722, 24.004)]",
+    "16:07:31 intent: add_handling \u2014 Add a BigQuery-dialect test fixture for UPDATE with a FROM clause that uses backtick-quoted table references (e.g., `my_project.my_table.my_table` AS alias) to confirm the bug fix covers the actual failing case and guards against regressions.",
+    "16:07:35   tool read_file: {\"path\": \"test/fixtures/parser/ansi/update_with_from_clause.sql\", \"start_line\": 1, \"end_line\": 8}",
+    "16:07:36   tool read_file: {\"path\": \"test/fixtures/parser/ansi/update_with_from_clause.yml\", \"start_line\": 1, \"end_line\": 100}",
+    "16:07:37   tool search_code: {\"pattern\": \"test/fixtures/parser/bigquery\"}",
+    "16:07:38   tool search_code: {\"pattern\": \"backtick.*bigquery.*fixture\\\\|bigquery.*backtick.*fixture\"}",
+    "16:07:39   tool search_code: {\"pattern\": \"bigquery.*update\\\\|update.*bigquery\"}",
+    "16:07:40   tool search_code: {\"pattern\": \"quoted_identifier\\\\|backtick_quoted\"}",
+    "16:07:41   tool search_code: {\"pattern\": \"quoted_identifier\"}",
+    "16:07:41   tool search_code: {\"pattern\": \"bigquery.*\\\\.yml\\\\|\\\\.yml.*bigquery\"}",
+    "16:07:43   tool search_code: {\"pattern\": \"select_clause.*bigquery\\\\|bigquery.*select_clause\"}",
+    "16:07:43   tool find_definition: {\"symbol\": \"quoted_identifier\"}",
+    "16:07:45   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_bigquery.py\", \"start_line\": 155, \"end_line\": 185}",
+    "16:07:46   tool search_code: {\"pattern\": \"bigquery.*select.*\\\\.sql\"}",
+    "16:07:48   tool search_code: {\"pattern\": \"quoted_identifier.*back_quote\\\\|back_quote.*quoted_identifier\"}",
+    "16:07:48   tool search_code: {\"pattern\": \"bigquery.*fixture\\\\|fixture.*bigquery\"}",
+    "16:07:50   tool search_code: {\"pattern\": \"test/fixtures/parser.*bigquery\"}",
+    "16:07:51   tool search_code: {\"pattern\": \"bigquery_dialect.*UpdateStatementSegment\\\\|UpdateStatementSegment.*bigquery\"}",
+    "16:07:52   tool search_code: {\"pattern\": \"UpdateStatementSegment\"}",
+    "16:07:53   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2188, \"end_line\": 2240}",
+    "16:07:56   tool search_code: {\"pattern\": \"quoted_identifier.*back_quote\\\\|back_quote\"}",
+    "16:07:57   tool search_code: {\"pattern\": \"bigquery.*\\\\.sql\\\\|\\\\.sql.*bigquery\"}",
+    "16:07:58   tool search_code: {\"pattern\": \"quoted_identifier\"}",
+    "16:08:00   tool search_code: {\"pattern\": \"conftest.*parser\\\\|parser.*conftest\"}",
+    "16:08:00   tool search_code: {\"pattern\": \"test_dialects\\\\|parse_fixture\"}",
+    "16:08:02   tool search_code: {\"pattern\": \"fixtures/parser\"}",
+    "16:08:03   tool read_file: {\"path\": \"test/core/dialects/dialects_test.py\", \"start_line\": 1, \"end_line\": 70}",
+    "16:08:05   tool search_code: {\"pattern\": \"make_dialect_path\\\\|get_parse_fixtures\"}",
+    "16:08:06   tool find_definition: {\"symbol\": \"make_dialect_path\"}",
+    "16:08:08   tool read_file: {\"path\": \"test/core/dialects/parse_fixtures.py\", \"start_line\": 1, \"end_line\": 75}",
+    "16:08:13   tool search_code: {\"pattern\": \"bigquery.*update\\\\|my_project.*my_dataset\"}",
+    "16:08:13   tool search_code: {\"pattern\": \"quoted_identifier.*update\\\\|update.*quoted_identifier\"}",
+    "16:08:14   tool search_code: {\"pattern\": \"ansi_keywords.*update\\\\|update_with_table\"}",
+    "16:08:15   tool read_file: {\"path\": \"test/fixtures/parser/ansi/update_with_table_alias.sql\", \"start_line\": 1, \"end_line\": 10}",
+    "16:08:16 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "16:08:16 precedents: [(732, 13.901), (779, 12.801), (732, 12.445), (705, 12.214)]",
+    "16:08:25 intent: change_type \u2014 Replace the nested `table_reference > table_reference` parse-tree structure with a distinct segment type (e.g. `aliased_table_reference`) to avoid ambiguity with the inner `table_reference` node.",
+    "16:08:31   tool find_definition: {\"symbol\": \"AliasedTableReferenceSegment\"}",
+    "16:08:31   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment\"}",
+    "16:08:33   tool search_code: {\"pattern\": \"class AliasedTableReferenceSegment\"}",
+    "16:08:34   tool search_code: {\"pattern\": \"UpdateStatementSegment\"}",
+    "16:08:35   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2188, \"end_line\": 2240}",
+    "16:08:42   tool read_file: {\"path\": \"test/fixtures/parser/ansi/update_with_from_clause.yml\", \"start_line\": 1, \"end_line\": 37}",
+    "16:08:43   tool read_file: {\"path\": \"test/fixtures/parser/ansi/update_with_table_alias.yml\", \"start_line\": 1, \"end_line\": 40}",
+    "16:08:49   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1307, \"end_line\": 1360}",
+    "16:08:49   tool search_code: {\"pattern\": \"aliased_table_reference\"}",
+    "16:08:51   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1370, \"end_line\": 1420}",
+    "16:08:52   tool search_code: {\"pattern\": \"class AliasedTableReferenceSegment\"}",
+    "16:08:53   tool search_code: {\"pattern\": \"AliasedTableReference\"}",
+    "16:08:55   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment.*type\"}",
+    "16:08:56   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2180, \"end_line\": 2210}",
+    "16:09:03   tool search_code: {\"pattern\": \"type = \\\"table_reference\\\"\"}",
+    "16:09:04   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 525, \"end_line\": 560}",
+    "16:09:16   tool search_code: {\"pattern\": \"Aliased.*Segment\"}",
+    "16:09:17   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 595, \"end_line\": 640}",
+    "16:09:27   tool search_code: {\"pattern\": \"AliasedTableReference.*=\"}",
+    "16:09:27   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_exasol.py\", \"start_line\": 1520, \"end_line\": 1560}",
+    "16:09:29   tool search_code: {\"pattern\": \"AliasedTableReferenceSegment.*Sequence\\\\|Sequence.*AliasedTableReference\"}",
+    "16:09:30   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 580, \"end_line\": 605}",
+    "16:09:38   tool search_code: {\"pattern\": \"class.*TableReference.*Segment\"}",
+    "16:09:40   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2185, \"end_line\": 2215}",
+    "16:09:55   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 563, \"end_line\": 595}",
+    "16:09:58   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2155, \"end_line\": 2190}",
+    "16:10:20   tool search_code: {\"pattern\": \"AliasedTableRef\"}",
+    "16:10:20   tool read_file: {\"path\": \"src/sqlfluff/core/dialects/dialect_ansi.py\", \"start_line\": 2196, \"end_line\": 2208}"
+  ]
+}

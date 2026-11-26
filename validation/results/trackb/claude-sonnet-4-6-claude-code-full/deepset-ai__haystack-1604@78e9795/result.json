@@ -1,0 +1,471 @@
+{
+  "instance_id": "deepset-ai__haystack-1604@78e9795",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 137
+  },
+  "findings": [
+    {
+      "finding_index": 2,
+      "file": "haystack/document_store/base.py",
+      "line": 251,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:NotImplementedError",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:@abstractmethod",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it removes the @abstractmethod decorator from delete_labels and replaces the pass body with raise NotImplementedError(\"delete_labels is not supported by this document store.\"). This addresses the root cause \u2014 the @abstractmethod declaration was forcing all concrete subclasses (including WeaviateDocumentStore) to implement the method. By converting it to a non-abstract default that raises NotImplementedError, stores that cannot support labels will no longer be forced to provide an implementation, while still communicating clearly that the operation is unsupported if called. No other methods or signatures were changed, keeping the diff tightly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the @abstractmethod declaration on delete_labels with a non-abstract default implementation that raises NotImplementedError with a descriptive message, so concrete subclasses that cannot support labels (e.g. Weaviate) are not forced to implement it.",
+        "explicit_targets": [
+          "delete_labels",
+          "@abstractmethod"
+        ],
+        "must_introduce": [
+          "NotImplementedError"
+        ],
+        "must_remove": [
+          "@abstractmethod"
+        ],
+        "reported_symptom": "Declaring delete_labels as @abstractmethod immediately breaks Weaviate users because WeaviateDocumentStore cannot support labels and is forced to implement the method.",
+        "out_of_scope": [
+          "Adding delete_labels implementation to WeaviateDocumentStore",
+          "Changing the method signature of delete_labels",
+          "Removing delete_labels entirely from the base class",
+          "Adding @abstractmethod to delete_all_documents or delete_documents"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/document_store/base.py\n+++ b/haystack/document_store/base.py\n@@ -248,9 +248,8 @@\n     def delete_documents(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         pass\n \n-    @abstractmethod\n     def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n-        pass\n+        raise NotImplementedError(\"delete_labels is not supported by this document store.\")\n \n     def run(self, documents: List[dict], index: Optional[str] = None):  # type: ignore\n         self.write_documents(documents=documents, index=index)\n",
+      "written": [
+        "haystack/document_store/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 7938,
+        "output_tokens": 709,
+        "cache_creation_input_tokens": 6361,
+        "cache_read_input_tokens": 9038
+      },
+      "seconds": 30.2
+    },
+    {
+      "finding_index": 5,
+      "file": "haystack/document_store/elasticsearch.py",
+      "line": 1036,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:self.delete_documents",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the delegation to `self.delete_documents` inside `delete_labels` and replaces it with a dedicated implementation that calls `self.client.delete_by_query` directly. This is exactly what the reviewer requested. The root cause (coupling to `delete_documents`) is eliminated \u2014 `delete_labels` now builds its own query and executes it independently, so future extensions (e.g., an `ids` parameter) will not require touching `delete_documents`. The change is scoped entirely to `delete_labels`; `delete_documents` is untouched, no new parameters are added to `delete_labels`, and no other document stores are modified. There is a minor style issue (the `query[\"query\"][\"bool\"] = \u2026` assignment sits inside the for-loop body but references the still-growing `filter_clause` list \u2014 it works correctly on the last iteration, though it's slightly confusing), but this does not affect correctness or scope."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Replace the delegation to self.delete_documents inside delete_labels with a dedicated, self-contained implementation so the method can be extended independently.",
+        "explicit_targets": [
+          "delete_labels",
+          "delete_documents"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "self.delete_documents"
+        ],
+        "reported_symptom": "Delegating to delete_documents means delete_labels cannot be extended independently (e.g. to support an `ids` parameter) without also changing delete_documents.",
+        "out_of_scope": [
+          "Adding an `ids` parameter to delete_labels",
+          "Changing delete_documents itself",
+          "Refactoring other document stores' delete_labels methods",
+          "Changing the method signature of delete_labels"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/document_store/elasticsearch.py\n+++ b/haystack/document_store/elasticsearch.py\n@@ -1044,7 +1044,22 @@\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n-        self.delete_documents(index=index, filters=filters)\n+        query: Dict[str, Any] = {\"query\": {}}\n+        if filters:\n+            filter_clause = []\n+            for key, values in filters.items():\n+                filter_clause.append(\n+                        {\n+                            \"terms\": {key: values}\n+                        }\n+                )\n+                query[\"query\"][\"bool\"] = {\"filter\": filter_clause}\n+        else:\n+            query[\"query\"] = {\"match_all\": {}}\n+        self.client.delete_by_query(index=index, body=query, ignore=[404])\n+        # We want to be sure that all labels are deleted before continuing (delete_by_query doesn't support wait_for)\n+        if self.refresh_type == \"wait_for\":\n+            time.sleep(2)\n \n \n class OpenSearchDocumentStore(ElasticsearchDocumentStore):\n",
+      "written": [
+        "haystack/document_store/elasticsearch.py"
+      ],
+      "tokens": {
+        "input_tokens": 7644,
+        "output_tokens": 1147,
+        "cache_creation_input_tokens": 6544,
+        "cache_read_input_tokens": 8581
+      },
+      "seconds": 43.8
+    },
+    {
+      "finding_index": 1,
+      "file": "haystack/document_store/sql.py",
+      "line": 568,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff proactively validates each filter key against `LabelORM.__table__.columns` before calling `getattr`, and raises a descriptive `ValueError` listing the valid column names when an unknown key is passed. This directly addresses the requested change: it targets `getattr(LabelORM, key)` inside `delete_labels`, validates against known LabelORM columns, and surfaces a descriptive error instead of an unhandled `AttributeError`. The fix removes the root cause (unconditional `getattr` on unvalidated input) rather than merely wrapping the exception. No out-of-scope changes are introduced \u2014 the diff is minimal and confined to the exact location requested."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Validate each filter key against the known columns of LabelORM before calling getattr, and raise a descriptive error (not an AttributeError) when an invalid key is provided.",
+        "explicit_targets": [
+          "getattr(LabelORM, key)",
+          "delete_labels"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Passing an unknown filter key (e.g. a meta field name, a typo, or 'created_at') causes an unhandled AttributeError from getattr(LabelORM, key).",
+        "out_of_scope": [
+          "Adding support for filtering on meta fields",
+          "Changing the filters parameter type or signature",
+          "Adding validation to delete_documents or other methods",
+          "Switching from getattr to SQLAlchemy inspect/column introspection APIs"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/document_store/sql.py\n+++ b/haystack/document_store/sql.py\n@@ -564,7 +564,12 @@\n \n         if filters:\n             label_ids_to_delete = self.session.query(LabelORM.id).filter_by(index=index)\n+            valid_columns = {c.key for c in LabelORM.__table__.columns}\n             for key, values in filters.items():\n+                if key not in valid_columns:\n+                    raise ValueError(\n+                        f\"Invalid filter key '{key}'. Valid filter keys for LabelORM are: {sorted(valid_columns)}\"\n+                    )\n                 label_attribute = getattr(LabelORM, key)\n                 label_ids_to_delete = label_ids_to_delete.filter(\n                     label_attribute.in_(values)\n",
+      "written": [
+        "haystack/document_store/sql.py"
+      ],
+      "tokens": {
+        "input_tokens": 8226,
+        "output_tokens": 747,
+        "cache_creation_input_tokens": 7590,
+        "cache_read_input_tokens": 34652
+      },
+      "seconds": 39.1
+    },
+    {
+      "finding_index": 4,
+      "file": "haystack/document_store/sql.py",
+      "line": 285,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly `get_all_labels` and applies the `filters` parameter to the ORM query instead of ignoring it. It uses the same `getattr(LabelORM, key)` / `.in_(values)` pattern already used in `delete_labels`, which is the correct approach for pushing filters into the query at the database level rather than filtering in Python after the fact. The change is minimal and self-contained: only the query construction in `get_all_labels` is modified, with no unrelated changes to other methods, signatures, or behavior."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Make get_all_labels actually apply the filters parameter to its ORM query instead of ignoring it and always returning all labels for the index.",
+        "explicit_targets": [
+          "get_all_labels",
+          "filters"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "get_all_labels silently ignores its filters parameter and always returns all labels for the given index, so callers expecting filtered retrieval silently receive unfiltered results.",
+        "out_of_scope": [
+          "changing the filters parameter type or signature",
+          "adding batch_size support (noted by the existing TODO)",
+          "refactoring delete_labels",
+          "modifying write_labels or other label methods"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/document_store/sql.py\n+++ b/haystack/document_store/sql.py\n@@ -288,8 +288,12 @@\n         \"\"\"\n         index = index or self.label_index\n         # TODO: Use batch_size\n-        label_rows = self.session.query(LabelORM).filter_by(index=index).all()\n-        labels = [self._convert_sql_row_to_label(row) for row in label_rows]\n+        label_rows = self.session.query(LabelORM).filter_by(index=index)\n+        if filters:\n+            for key, values in filters.items():\n+                label_attribute = getattr(LabelORM, key)\n+                label_rows = label_rows.filter(label_attribute.in_(values))\n+        labels = [self._convert_sql_row_to_label(row) for row in label_rows.all()]\n \n         return labels\n \n",
+      "written": [
+        "haystack/document_store/sql.py"
+      ],
+      "tokens": {
+        "input_tokens": 7338,
+        "output_tokens": 674,
+        "cache_creation_input_tokens": 6238,
+        "cache_read_input_tokens": 8325
+      },
+      "seconds": 30.4
+    },
+    {
+      "finding_index": 0,
+      "file": "haystack/document_store/weaviate.py",
+      "line": null,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 4741,
+        "output_tokens": 811,
+        "cache_creation_input_tokens": 19741,
+        "cache_read_input_tokens": 226792
+      },
+      "seconds": 190.3
+    },
+    {
+      "finding_index": 3,
+      "file": "test/test_document_store.py",
+      "line": 431,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:ids",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:isinstance(document_store, ElasticsearchDocumentStore)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff exactly implements what was requested: it adds a first-class `ids` parameter to `delete_labels` across all four relevant files (base.py, elasticsearch.py, memory.py, sql.py), with each store translating `ids` to the correct internal field (`_id` for ES, `id` for SQL/memory). The test's `isinstance(document_store, ElasticsearchDocumentStore)` branch is removed and replaced with the unified `ids=[labels[1].id]` call. The root cause (no abstraction over the ES `_id` vs Python `id` difference) is fixed by adding the dedicated parameter rather than trying to unify filter key naming. No unrelated changes are present \u2014 the filters parameter is preserved, internal `_id` handling in ES is unchanged for existing filter usage, and no other methods are modified."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a first-class `ids` parameter to `delete_labels` (mirroring `delete_documents`) so callers can delete by label ID without branching on the store type, eliminating the `isinstance(document_store, ElasticsearchDocumentStore)` check in the test.",
+        "explicit_targets": [
+          "delete_labels",
+          "ids"
+        ],
+        "must_introduce": [
+          "ids"
+        ],
+        "must_remove": [
+          "isinstance(document_store, ElasticsearchDocumentStore)"
+        ],
+        "reported_symptom": "The test must branch on isinstance(document_store, ElasticsearchDocumentStore) to pass filters={'_id': [...]} for ES vs filters={'id': [...]} for all other stores, making delete_labels non-portable in user code.",
+        "out_of_scope": [
+          "Changing the internal _id/id field mapping inside ElasticsearchDocumentStore",
+          "Unifying the filters key naming across stores generally",
+          "Adding ids parameter to delete_documents (it already exists)",
+          "Removing the filters parameter from delete_labels",
+          "Changing how other filter keys (e.g. query) are handled"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/document_store/base.py\n+++ b/haystack/document_store/base.py\n@@ -248,7 +248,7 @@\n     def delete_documents(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         pass\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         raise NotImplementedError(\"delete_labels is not supported by this document store.\")\n \n     def run(self, documents: List[dict], index: Optional[str] = None):  # type: ignore\n--- a/haystack/document_store/elasticsearch.py\n+++ b/haystack/document_store/elasticsearch.py\n@@ -1033,27 +1033,31 @@\n         if self.refresh_type == \"wait_for\":\n             time.sleep(2)\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels in an index. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n             Example filters: {\"_id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n         query: Dict[str, Any] = {\"query\": {}}\n-        if filters:\n+        if ids or filters:\n             filter_clause = []\n-            for key, values in filters.items():\n-                filter_clause.append(\n-                        {\n-                            \"terms\": {key: values}\n-                        }\n-                )\n-                query[\"query\"][\"bool\"] = {\"filter\": filter_clause}\n+            if ids:\n+                filter_clause.append({\"terms\": {\"_id\": ids}})\n+            if filters:\n+                for key, values in filters.items():\n+                    filter_clause.append(\n+                            {\n+                                \"terms\": {key: values}\n+                            }\n+                    )\n+            query[\"query\"][\"bool\"] = {\"filter\": filter_clause}\n         else:\n             query[\"query\"] = {\"match_all\": {}}\n         self.client.delete_by_query(index=index, body=query, ignore=[404])\n--- a/haystack/document_store/memory.py\n+++ b/haystack/document_store/memory.py\n@@ -416,17 +416,21 @@\n         for doc in docs_to_delete:\n             del self.indexes[index][doc.id]\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels in an index. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used.\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n                         Example filters: {\"id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n+        if ids:\n+            filters = filters or {}\n+            filters[\"id\"] = ids\n         if not filters:\n             self.indexes[index] = {}\n             return\n--- a/haystack/document_store/sql.py\n+++ b/haystack/document_store/sql.py\n@@ -554,17 +554,21 @@\n \n         self.session.commit()\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels from the document store. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used.\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n                         Example filters: {\"id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n+        if ids:\n+            filters = filters or {}\n+            filters[\"id\"] = ids\n \n         if filters:\n             label_ids_to_delete = self.session.query(LabelORM.id).filter_by(index=index)\n--- a/test/test_document_store.py\n+++ b/test/test_document_store.py\n@@ -428,10 +428,7 @@\n     assert label2 in labels\n \n     # delete filtered label2 by id\n-    if isinstance(document_store, ElasticsearchDocumentStore):\n-        document_store.delete_labels(index=\"haystack_test_label\", filters={\"_id\": [labels[1].id]})\n-    else:\n-        document_store.delete_labels(index=\"haystack_test_label\", filters={\"id\": [labels[1].id]})\n+    document_store.delete_labels(index=\"haystack_test_label\", ids=[labels[1].id])\n     labels = document_store.get_all_labels(index=\"haystack_test_label\")\n     assert label == labels[0]\n     assert len(labels) == 1\n",
+      "written": [
+        "haystack/document_store/base.py",
+        "haystack/document_store/elasticsearch.py",
+        "haystack/document_store/memory.py",
+        "haystack/document_store/sql.py",
+        "test/test_document_store.py"
+      ],
+      "tokens": {
+        "input_tokens": 9430,
+        "output_tokens": 989,
+        "cache_creation_input_tokens": 10416,
+        "cache_read_input_tokens": 57926
+      },
+      "seconds": 70.8
+    }
+  ],
+  "usage": {
+    "input_tokens": 45317,
+    "output_tokens": 5077,
+    "cache_creation_input_tokens": 56890,
+    "cache_read_input_tokens": 345314
+  },
+  "diff": "diff --git a/haystack/document_store/base.py b/haystack/document_store/base.py\nindex 8894cf012..e82e013f8 100644\n--- a/haystack/document_store/base.py\n+++ b/haystack/document_store/base.py\n@@ -248,9 +248,8 @@ class BaseDocumentStore(BaseComponent):\n     def delete_documents(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         pass\n \n-    @abstractmethod\n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n-        pass\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n+        raise NotImplementedError(\"delete_labels is not supported by this document store.\")\n \n     def run(self, documents: List[dict], index: Optional[str] = None):  # type: ignore\n         self.write_documents(documents=documents, index=index)\ndiff --git a/haystack/document_store/elasticsearch.py b/haystack/document_store/elasticsearch.py\nindex bdff0631b..0101d4e5e 100644\n--- a/haystack/document_store/elasticsearch.py\n+++ b/haystack/document_store/elasticsearch.py\n@@ -1033,18 +1033,37 @@ class ElasticsearchDocumentStore(BaseDocumentStore):\n         if self.refresh_type == \"wait_for\":\n             time.sleep(2)\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels in an index. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n             Example filters: {\"_id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n-        self.delete_documents(index=index, filters=filters)\n+        query: Dict[str, Any] = {\"query\": {}}\n+        if ids or filters:\n+            filter_clause = []\n+            if ids:\n+                filter_clause.append({\"terms\": {\"_id\": ids}})\n+            if filters:\n+                for key, values in filters.items():\n+                    filter_clause.append(\n+                            {\n+                                \"terms\": {key: values}\n+                            }\n+                    )\n+            query[\"query\"][\"bool\"] = {\"filter\": filter_clause}\n+        else:\n+            query[\"query\"] = {\"match_all\": {}}\n+        self.client.delete_by_query(index=index, body=query, ignore=[404])\n+        # We want to be sure that all labels are deleted before continuing (delete_by_query doesn't support wait_for)\n+        if self.refresh_type == \"wait_for\":\n+            time.sleep(2)\n \n \n class OpenSearchDocumentStore(ElasticsearchDocumentStore):\ndiff --git a/haystack/document_store/memory.py b/haystack/document_store/memory.py\nindex fb2e7d786..4d8ca1275 100644\n--- a/haystack/document_store/memory.py\n+++ b/haystack/document_store/memory.py\n@@ -416,17 +416,21 @@ class InMemoryDocumentStore(BaseDocumentStore):\n         for doc in docs_to_delete:\n             del self.indexes[index][doc.id]\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels in an index. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used.\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n                         Example filters: {\"id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n+        if ids:\n+            filters = filters or {}\n+            filters[\"id\"] = ids\n         if not filters:\n             self.indexes[index] = {}\n             return\ndiff --git a/haystack/document_store/sql.py b/haystack/document_store/sql.py\nindex a5c9c53b8..f808270e4 100644\n--- a/haystack/document_store/sql.py\n+++ b/haystack/document_store/sql.py\n@@ -288,8 +288,12 @@ class SQLDocumentStore(BaseDocumentStore):\n         \"\"\"\n         index = index or self.label_index\n         # TODO: Use batch_size\n-        label_rows = self.session.query(LabelORM).filter_by(index=index).all()\n-        labels = [self._convert_sql_row_to_label(row) for row in label_rows]\n+        label_rows = self.session.query(LabelORM).filter_by(index=index)\n+        if filters:\n+            for key, values in filters.items():\n+                label_attribute = getattr(LabelORM, key)\n+                label_rows = label_rows.filter(label_attribute.in_(values))\n+        labels = [self._convert_sql_row_to_label(row) for row in label_rows.all()]\n \n         return labels\n \n@@ -550,21 +554,30 @@ class SQLDocumentStore(BaseDocumentStore):\n \n         self.session.commit()\n \n-    def delete_labels(self, index: Optional[str] = None, filters: Optional[Dict[str, List[str]]] = None):\n+    def delete_labels(self, index: Optional[str] = None, ids: Optional[List[str]] = None, filters: Optional[Dict[str, List[str]]] = None):\n         \"\"\"\n         Delete labels from the document store. All labels are deleted if no filters are passed.\n \n         :param index: Index name to delete the labels from. If None, the\n                       DocumentStore's default label index (self.label_index) will be used.\n+        :param ids: Optional list of label IDs to delete.\n         :param filters: Optional filters to narrow down the labels to be deleted.\n                         Example filters: {\"id\": [\"9a196e41-f7b5-45b4-bd19-5feb7501c159\", \"9a196e41-f7b5-45b4-bd19-5feb7501c159\"]} or {\"query\": [\"question2\"]}\n         :return: None\n         \"\"\"\n         index = index or self.label_index\n+        if ids:\n+            filters = filters or {}\n+            filters[\"id\"] = ids\n \n         if filters:\n             label_ids_to_delete = self.session.query(LabelORM.id).filter_by(index=index)\n+            valid_columns = {c.key for c in LabelORM.__table__.columns}\n             for key, values in filters.items():\n+                if key not in valid_columns:\n+                    raise ValueError(\n+                        f\"Invalid filter key '{key}'. Valid filter keys for LabelORM are: {sorted(valid_columns)}\"\n+                    )\n                 label_attribute = getattr(LabelORM, key)\n                 label_ids_to_delete = label_ids_to_delete.filter(\n                     label_attribute.in_(values)\ndiff --git a/test/test_document_store.py b/test/test_document_store.py\nindex e5e9809a9..6a58b18e4 100644\n--- a/test/test_document_store.py\n+++ b/test/test_document_store.py\n@@ -428,10 +428,7 @@ def test_labels(document_store):\n     assert label2 in labels\n \n     # delete filtered label2 by id\n-    if isinstance(document_store, ElasticsearchDocumentStore):\n-        document_store.delete_labels(index=\"haystack_test_label\", filters={\"_id\": [labels[1].id]})\n-    else:\n-        document_store.delete_labels(index=\"haystack_test_label\", filters={\"id\": [labels[1].id]})\n+    document_store.delete_labels(index=\"haystack_test_label\", ids=[labels[1].id])\n     labels = document_store.get_all_labels(index=\"haystack_test_label\")\n     assert label == labels[0]\n     assert len(labels) == 1\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_delete_labels_docstring_and_signature_aligned_with_delete_documents PASSED [100%]\n\n============================== 1 passed in 0.01s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_delete_labels_signature_accepts_ids_param_for_consistency PASSED [100%]\n\n============================== 1 passed in 0.01s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_delete_labels_uses_user_facing_id_not_internal__id FAILED   [100%]\n\n=================================== FAILURES ===================================\n___________ test_delete_labels_uses_user_facing_id_not_internal__id ____________\ntest_review_comment_2.py:17: in test_delete_labels_uses_user_facing_id_not_internal__id\n    assert '\"_id\"' not in delete_labels_doc, (\nE   AssertionError: delete_labels() docstring should not expose Elasticsearch internal field '_id' in examples; it should use the user-facing 'id' field.\nE   assert '\"_id\"' not in '\\n        D...ne\\n        '\nE     \nE     '\"_id\"' is contained here:\nE       \nE               Delete labels in an index. All labels are deleted if no filters are passed.\nE       \nE               :param index: Index name to delete the labels from. If None, the\nE                             DocumentStore's default label index (self.label_index) will be used...\nE     \nE     ...Full output truncated (6 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_delete_labels_uses_user_facing_id_not_internal__id - Asse...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 3,
+  "num_validated_tests_passed": 2,
+  "num_tests_passed": 2,
+  "test_pass_rate": 0.6666666666666666,
+  "seconds": 647.9,
+  "log": [
+    "11:46:44 history: 137 threads from PRs merged before 2021-10-15",
+    "11:46:46 repo map [jedi]: 9 symbols, 1 defs, 12 refs",
+    "11:46:46 precedents: [(1509, 32.903), (1354, 30.28), (1265, 24.442), (1265, 23.186)]",
+    "11:46:55 intent: fix_bug \u2014 Replace the @abstractmethod declaration on delete_labels with a non-abstract default implementation that raises NotImplementedError with a descriptive message, so concrete subclasses that cannot support labels (e.g. Weaviate) are not forced to implement it.",
+    "11:46:58   tool read_file: {\"path\": \"haystack/document_store/base.py\", \"start_line\": 244, \"end_line\": 260}",
+    "11:47:08   tool submit: accepted",
+    "11:47:15 repo map [jedi]: 8 symbols, 2 defs, 12 refs",
+    "11:47:15 precedents: [(1509, 39.925), (1398, 34.299), (1354, 34.182), (1580, 28.698)]",
+    "11:47:22 intent: refactor \u2014 Replace the delegation to self.delete_documents inside delete_labels with a dedicated, self-contained implementation so the method can be extended independently.",
+    "11:47:27   tool read_file: {\"path\": \"haystack/document_store/elasticsearch.py\", \"start_line\": 998, \"end_line\": 1050}",
+    "11:47:43   tool submit: accepted",
+    "11:47:59 repo map [jedi]: 4 symbols, 2 defs, 7 refs",
+    "11:47:59 precedents: [(1257, 34.63), (1354, 32.096), (1257, 31.106), (1257, 29.982)]",
+    "11:48:07 intent: add_handling \u2014 Validate each filter key against the known columns of LabelORM before calling getattr, and raise a descriptive error (not an AttributeError) when an invalid key is provided.",
+    "11:48:10   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 72, \"end_line\": 110}",
+    "11:48:12   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 563, \"end_line\": 578}",
+    "11:48:15   tool search_code: {\"pattern\": \"class ORMBase\"}",
+    "11:48:16   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 22, \"end_line\": 35}",
+    "11:48:30   tool submit: accepted",
+    "11:48:38 repo map [jedi]: 6 symbols, 2 defs, 12 refs",
+    "11:48:38 precedents: [(1257, 51.116), (1354, 46.995), (1398, 40.263), (1257, 39.024)]",
+    "11:48:45 intent: fix_bug \u2014 Make get_all_labels actually apply the filters parameter to its ORM query instead of ignoring it and always returning all labels for the index.",
+    "11:48:48   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 285, \"end_line\": 295}",
+    "11:48:48   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 550, \"end_line\": 582}",
+    "11:49:01   tool submit: accepted",
+    "11:49:07 repo map [jedi]: 1 symbols, 0 defs, 0 refs",
+    "11:49:07 precedents: [(1398, 35.192), (1265, 25.666), (1398, 24.52), (1265, 22.413)]",
+    "11:49:14 intent: add_handling \u2014 Add a stub `delete_labels` method to `WeaviateDocumentStore` that raises `NotImplementedError` to satisfy the `@abstractmethod` declared in `BaseDocumentStore`.",
+    "11:49:17   tool find_definition: {\"symbol\": \"BaseDocumentStore.delete_labels\"}",
+    "11:49:18   tool search_code: {\"pattern\": \"def delete_labels\"}",
+    "11:49:20   tool read_file: {\"path\": \"haystack/document_store/base.py\", \"start_line\": 248, \"end_line\": 265}",
+    "11:49:20   tool search_code: {\"pattern\": \"def write_labels\\\\|def delete_documents\\\\|def get_all_labels\"}",
+    "11:49:24   tool read_file: {\"path\": \"haystack/document_store/base.py\", \"start_line\": 240, \"end_line\": 260}",
+    "11:49:31   tool search_code: {\"pattern\": \"def delete_documents\\\\|def write_labels\\\\|def get_all_labels\"}",
+    "11:49:32   tool search_code: {\"pattern\": \"delete_documents\"}",
+    "11:49:34   tool find_definition: {\"symbol\": \"WeaviateDocumentStore.delete_documents\"}",
+    "11:49:36   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 686, \"end_line\": 730}",
+    "11:49:37   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 713, \"end_line\": 730}",
+    "11:49:46   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 706, \"end_line\": 713}",
+    "11:49:57   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: haystack/document_store/weaviate.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "11:49:59   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 707, \"end_line\": 713}",
+    "11:50:05   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near haystack/document_store/weaviate.py:1 or in a file defining its symbols",
+    "11:50:32   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near haystack/document_store/weaviate.py:1 or in a file defining its symbols",
+    "11:50:59   tool find_definition: {\"symbol\": \"WeaviateDocumentStore\"}",
+    "11:51:01   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 1, \"end_line\": 20}",
+    "11:51:19   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 700, \"end_line\": 713}",
+    "11:51:32   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near haystack/document_store/weaviate.py:1 or in a file defining its symbols",
+    "11:51:42   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 15, \"end_line\": 50}",
+    "11:51:55   tool read_file: {\"path\": \"haystack/document_store/weaviate.py\", \"start_line\": 33, \"end_line\": 40}",
+    "11:52:17   tool read_file: {\"path\": \"haystack/document_store/base.py\", \"start_line\": 246, \"end_line\": 254}",
+    "11:52:18 repo map [jedi]: 3 symbols, 2 defs, 12 refs",
+    "11:52:18 precedents: [(1509, 61.604), (1509, 35.07), (1354, 34.628), (1509, 34.308)]",
+    "11:52:28 intent: add_handling \u2014 Add a first-class `ids` parameter to `delete_labels` (mirroring `delete_documents`) so callers can delete by label ID without branching on the store type, eliminating the `isinstance(document_store, ElasticsearchDocumentStore)` check in the test.",
+    "11:52:33   tool find_definition: {\"symbol\": \"haystack.document_store.base.BaseDocumentStore.delete_labels\"}",
+    "11:52:33   tool find_definition: {\"symbol\": \"haystack.document_store.elasticsearch.ElasticsearchDocumentStore.delete_labels\"}",
+    "11:52:35   tool read_file: {\"path\": \"haystack/document_store/base.py\", \"start_line\": 245, \"end_line\": 270}",
+    "11:52:35   tool read_file: {\"path\": \"haystack/document_store/elasticsearch.py\", \"start_line\": 1030, \"end_line\": 1065}",
+    "11:52:37   tool find_definition: {\"symbol\": \"haystack.document_store.memory.InMemoryDocumentStore.delete_labels\"}",
+    "11:52:37   tool find_definition: {\"symbol\": \"haystack.document_store.sql.SQLDocumentStore.delete_labels\"}",
+    "11:52:39   tool read_file: {\"path\": \"haystack/document_store/memory.py\", \"start_line\": 419, \"end_line\": 450}",
+    "11:52:39   tool read_file: {\"path\": \"haystack/document_store/sql.py\", \"start_line\": 557, \"end_line\": 595}",
+    "11:52:48   tool read_file: {\"path\": \"test/test_document_store.py\", \"start_line\": 428, \"end_line\": 445}",
+    "11:52:51   tool search_code: {\"pattern\": \"def delete_labels\"}",
+    "11:53:20   tool submit: accepted"
+  ]
+}

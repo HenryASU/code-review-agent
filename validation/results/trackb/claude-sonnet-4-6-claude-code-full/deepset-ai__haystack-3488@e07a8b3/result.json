@@ -1,0 +1,726 @@
+{
+  "instance_id": "deepset-ai__haystack-3488@e07a8b3",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 9,
+  "num_tests": 6,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 6,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 115
+  },
+  "findings": [
+    {
+      "finding_index": 2,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 206,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the reported bug: it computes `num_leading_chars = len(text) - len(text.lstrip())` once before storing `meta[\"headlines\"]`, then subtracts that offset from each headline's `start_idx` (skipping `None` values, which correspond to table headlines). This correctly aligns all `start_idx` values to be relative to the stripped text that is used as the `Document` content. The fix is minimal and targeted \u2014 it doesn't alter the `text.strip()` call, doesn't touch trailing whitespace handling, doesn't modify `level` fields, and doesn't refactor the collection loop. The root cause (offsets recorded against pre-strip text) is eliminated rather than masked."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Adjust each headline's `start_idx` to be relative to the stripped text by subtracting the number of leading characters removed by `text.strip()`, or by computing `start_idx` values after the strip is applied.",
+        "explicit_targets": [
+          "start_idx",
+          "headlines",
+          "text.strip()"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "If `text` has leading whitespace (e.g., a leading `\\f` page-feed character) that is removed by `text.strip()`, all `start_idx` values stored in `headlines` are off by the number of stripped leading characters because they were recorded against the pre-strip `text`.",
+        "out_of_scope": [
+          "changing how trailing whitespace is handled",
+          "modifying the `level` field on headlines",
+          "altering the `text.strip()` call itself",
+          "changing how `start_idx` is set for table headlines (which are already set to `None`)",
+          "refactoring the headline collection loop"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -201,6 +201,10 @@\n \n         if self.extract_headlines:\n             meta = meta if meta else {}\n+            num_leading_chars = len(text) - len(text.lstrip())\n+            for headline in headlines:\n+                if headline[\"start_idx\"] is not None:\n+                    headline[\"start_idx\"] -= num_leading_chars\n             meta[\"headlines\"] = headlines\n \n         docs = tables + [Document(content=text.strip(), meta=meta, id_hash_keys=id_hash_keys)]\n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 8590,
+        "output_tokens": 843,
+        "cache_creation_input_tokens": 7515,
+        "cache_read_input_tokens": 10066
+      },
+      "seconds": 56.8
+    },
+    {
+      "finding_index": 1,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 203,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:copy.deepcopy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes `meta = meta if meta else {}` to `meta = copy.deepcopy(meta) if meta else {}` at the exact line in question. This directly implements the requested fix: instead of reusing the caller's dict (and later mutating it in-place with `meta[\"headlines\"] = headlines`), a deep copy is made first \u2014 consistent with how `_convert_table_element` already handles table meta. The root cause (in-place mutation of the caller's original dict) is eliminated, not masked. The change is minimal and touches only the targeted line, with no unrequested modifications elsewhere."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Deep-copy the caller's `meta` dict before adding `meta[\"headlines\"] = headlines` to avoid mutating the original dict across multiple `convert()` calls.",
+        "explicit_targets": [
+          "meta",
+          "meta[\"headlines\"]"
+        ],
+        "must_introduce": [
+          "copy.deepcopy"
+        ],
+        "must_remove": [],
+        "reported_symptom": "A caller who passes a `meta` dict and reuses it across multiple `convert()` calls may observe unexpected accumulated `\"headlines\"` state from previous calls because `meta` is mutated in-place.",
+        "out_of_scope": [
+          "changing how headlines are collected during page iteration",
+          "deep-copying the headlines list itself",
+          "modifying _convert_table_element's existing deepcopy logic",
+          "changing the extract_headlines condition check from self.extract_headlines to extract_headlines"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -200,7 +200,7 @@\n                 )\n \n         if self.extract_headlines:\n-            meta = meta if meta else {}\n+            meta = copy.deepcopy(meta) if meta else {}\n             num_leading_chars = len(text) - len(text.lstrip())\n             for headline in headlines:\n                 if headline[\"start_idx\"] is not None:\n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 8691,
+        "output_tokens": 789,
+        "cache_creation_input_tokens": 6703,
+        "cache_read_input_tokens": 9350
+      },
+      "seconds": 38.7
+    },
+    {
+      "finding_index": 0,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 202,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:extract_headlines",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:self.extract_headlines",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the one-character change requested: replacing `self.extract_headlines` with the locally-resolved `extract_headlines` variable at line 202. This directly fixes the root cause \u2014 the meta[\"headlines\"] write guard now respects per-call overrides, consistent with the loop guard at line 166. No other lines are touched, so the scope is clean."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace `self.extract_headlines` with the locally-resolved `extract_headlines` variable in the guard condition at line 202 so that per-call overrides passed to `convert()` are honoured when writing headlines into `meta`.",
+        "explicit_targets": [
+          "self.extract_headlines",
+          "extract_headlines"
+        ],
+        "must_introduce": [
+          "extract_headlines"
+        ],
+        "must_remove": [
+          "self.extract_headlines"
+        ],
+        "reported_symptom": "When a caller passes `convert(extract_headlines=False)` on an instance created with `extract_headlines=True`, the empty `headlines` list is still written into `meta[\"headlines\"]`; conversely, when the instance has `extract_headlines=False` but the call passes `True`, collected headlines are never surfaced into `meta`.",
+        "out_of_scope": [
+          "changing the resolution logic for extract_headlines earlier in the method",
+          "refactoring the _convert_table_element signature",
+          "altering how meta is deep-copied",
+          "changing the loop guard at line 166"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -199,7 +199,7 @@\n                     f\"been decoded in the correct text format.\"\n                 )\n \n-        if self.extract_headlines:\n+        if extract_headlines:\n             meta = copy.deepcopy(meta) if meta else {}\n             num_leading_chars = len(text) - len(text.lstrip())\n             for headline in headlines:\n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 9868,
+        "output_tokens": 690,
+        "cache_creation_input_tokens": 8000,
+        "cache_read_input_tokens": 10579
+      },
+      "seconds": 31.0
+    },
+    {
+      "finding_index": 5,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 184,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `text and` before `text[-1] != \"\\f\"`, which is precisely the guard requested. When `text` is an empty string, the short-circuit evaluation of `and` prevents `text[-1]` from ever being evaluated, eliminating the `IndexError`. This directly removes the root cause (unguarded index access on a potentially empty string) rather than masking it. The change is minimal and touches only the one expression identified in the review comment, with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Guard the `text[-1]` index access against an empty string so it does not raise `IndexError` when a page contains only table elements.",
+        "explicit_targets": [
+          "text[-1]"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "`text[-1]` raises `IndexError` when `text` is `\"\"` (i.e., a page contains only table elements, so no paragraph/heading/table-of-contents text was appended before the end-of-page `\\f` check).",
+        "out_of_scope": [
+          "changing the page-separator character `\\f`",
+          "restructuring the page-iteration loop",
+          "adding a default text value other than empty string",
+          "modifying headline extraction logic",
+          "changing how tables are processed"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -181,7 +181,7 @@\n                             id_hash_keys,\n                         )\n                         tables.append(table)\n-                if text[-1] != \"\\f\":\n+                if text and text[-1] != \"\\f\":\n                     text += \"\\f\"\n \n         if valid_languages:\n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 8970,
+        "output_tokens": 741,
+        "cache_creation_input_tokens": 6836,
+        "cache_read_input_tokens": 9669
+      },
+      "seconds": 31.2
+    },
+    {
+      "finding_index": 3,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 168,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:element.get(\"level\", 0)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:element[\"level\"]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the requested change: it replaces the unsafe `element[\"level\"]` direct key access with `element.get(\"level\", 0)`, using the exact default sentinel value (0) suggested in the review comment. This directly addresses the root cause (missing key raising a KeyError) rather than masking it with a try/except. No other changes are introduced \u2014 the fix is surgical and limited to the one identified line."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the direct key access `element[\"level\"]` with a safe `.get()` call that provides a default value when the \"level\" key is absent from a heading element.",
+        "explicit_targets": [
+          "element[\"level\"]",
+          "element.get(\"level\", 0)"
+        ],
+        "must_introduce": [
+          "element.get(\"level\", 0)"
+        ],
+        "must_remove": [
+          "element[\"level\"]"
+        ],
+        "reported_symptom": "A missing \"level\" key on a heading element raises a KeyError at runtime, since the Parsr API does not guarantee every \"heading\" element carries a \"level\" field.",
+        "out_of_scope": [
+          "changing the default sentinel value to something other than 0",
+          "adding a broader try/except around the headlines.append() block",
+          "validating or logging malformed heading elements",
+          "adding a None-check on element[\"type\"] before the heading branch",
+          "modifying the similar level access inside _convert_table_element"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -165,7 +165,7 @@\n                         if current_paragraph:\n                             if element[\"type\"] == \"heading\" and extract_headlines:\n                                 headlines.append(\n-                                    {\"headline\": current_paragraph, \"start_idx\": len(text), \"level\": element[\"level\"]}\n+                                    {\"headline\": current_paragraph, \"start_idx\": len(text), \"level\": element.get(\"level\", 0)}\n                                 )\n                             text += f\"{current_paragraph}\\n\\n\"\n \n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 10304,
+        "output_tokens": 720,
+        "cache_creation_input_tokens": 9251,
+        "cache_read_input_tokens": 21594
+      },
+      "seconds": 32.9
+    },
+    {
+      "finding_index": 4,
+      "file": "haystack/nodes/file_converter/parsr.py",
+      "line": 102,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:super().__init__(valid_languages=valid_languages)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes exactly the second `super().__init__(valid_languages=valid_languages)` call that was identified as problematic, leaving only the first call at line 75 which correctly passes both `valid_languages` and `id_hash_keys`. This directly addresses the requested change, eliminates the root cause (the redundant re-initialisation that could overwrite `id_hash_keys`), and makes no other changes beyond what was required."
+      },
+      "intent": {
+        "requested_action": "remove",
+        "directive": "Remove the second `super().__init__()` call at line 102 that re-initialises the parent with only `valid_languages`, leaving only the first call at line 75 which correctly passes both `valid_languages` and `id_hash_keys`.",
+        "explicit_targets": [
+          "super().__init__"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "super().__init__(valid_languages=valid_languages)"
+        ],
+        "reported_symptom": "The second `super().__init__()` call omits `id_hash_keys`, potentially overwriting the value set by the first call depending on `BaseConverter.__init__` internals.",
+        "out_of_scope": [
+          "Changing the first super().__init__() call at line 75",
+          "Modifying the arguments passed to the first super().__init__()",
+          "Refactoring how id_hash_keys is stored as an instance attribute",
+          "Changing the order of instance attribute assignments relative to super().__init__()"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -99,7 +99,6 @@\n         self.remove_table_of_contents = remove_table_of_contents\n         self.add_page_number = add_page_number\n         self.extract_headlines = extract_headlines\n-        super().__init__(valid_languages=valid_languages)\n \n     def convert(\n         self,\n",
+      "written": [
+        "haystack/nodes/file_converter/parsr.py"
+      ],
+      "tokens": {
+        "input_tokens": 8419,
+        "output_tokens": 662,
+        "cache_creation_input_tokens": 6992,
+        "cache_read_input_tokens": 9238
+      },
+      "seconds": 26.9
+    },
+    {
+      "finding_index": 7,
+      "file": "test/nodes/test_file_converter.py",
+      "line": 241,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:assert len(doc.meta[\"headlines\"]) == len(expectation)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff inserts `assert len(doc.meta[\"headlines\"]) == len(expectation)` immediately before the inner `zip(doc.meta[\"headlines\"], expectation)` loop, which is exactly what the review comment requested. This directly addresses the root cause: the silent truncation by `zip` is now prevented because any count mismatch will raise an AssertionError before the zip is ever evaluated. No other code was modified, so the change is properly scoped."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add an explicit length assertion before the inner zip so that a mismatch between the number of extracted headlines and expected headlines causes the test to fail.",
+        "explicit_targets": [
+          "zip(doc.meta[\"headlines\"], expectation)"
+        ],
+        "must_introduce": [
+          "assert len(doc.meta[\"headlines\"]) == len(expectation)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If Parsr returns extra headlines not listed in expected_headlines, the test silently passes without verifying them because zip truncates to the shorter iterable.",
+        "out_of_scope": [
+          "Adding a length assertion on the outer zip(docs, expected_headlines)",
+          "Replacing zip with enumerate",
+          "Changing expected_headlines data",
+          "Switching to assertEqual-style assertions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test/nodes/test_file_converter.py\n+++ b/test/nodes/test_file_converter.py\n@@ -238,6 +238,7 @@\n \n     docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\n     for doc, expectation in zip(docs, expected_headlines):\n+        assert len(doc.meta[\"headlines\"]) == len(expectation)\n         for extracted_headline, (expected_headline, expected_level) in zip(doc.meta[\"headlines\"], expectation):\n             # Check if correct headline and level is extracted\n             assert extracted_headline[\"headline\"] == expected_headline\n",
+      "written": [
+        "test/nodes/test_file_converter.py"
+      ],
+      "tokens": {
+        "input_tokens": 8025,
+        "output_tokens": 613,
+        "cache_creation_input_tokens": 6521,
+        "cache_read_input_tokens": 9153
+      },
+      "seconds": 31.5
+    },
+    {
+      "finding_index": 6,
+      "file": "test/nodes/test_file_converter.py",
+      "line": 240,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:assert len(docs) == len(expected_headlines)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff inserts exactly `assert len(docs) == len(expected_headlines)` on the line immediately before the outer `zip(docs, expected_headlines)` loop, which is precisely what the reviewer requested. This fixes the root cause: previously, if `docs` contained more elements than `expected_headlines`, the `zip` would silently truncate and the extra documents would never be verified. With this assertion in place, any mismatch in document count will cause the test to fail immediately, before the `zip` iteration begins. No other lines are added, removed, or modified, so the scope is clean."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a length-equality assertion before the outer `zip(docs, expected_headlines)` loop so that an unexpected number of returned documents causes the test to fail instead of being silently ignored.",
+        "explicit_targets": [
+          "zip(docs, expected_headlines)",
+          "assert len(docs) == len(expected_headlines)"
+        ],
+        "must_introduce": [
+          "assert len(docs) == len(expected_headlines)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If `docs` has more elements than `expected_headlines` (e.g. extra table documents with a `\"headlines\"` key), the outer `zip` silently truncates and those documents are never verified.",
+        "out_of_scope": [
+          "switching the outer zip to itertools.zip_longest",
+          "adding length assertions inside the inner zip loop",
+          "changing expected_headlines content",
+          "modifying the converter or production code"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test/nodes/test_file_converter.py\n+++ b/test/nodes/test_file_converter.py\n@@ -237,6 +237,7 @@\n     converter = ParsrConverter()\n \n     docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\n+    assert len(docs) == len(expected_headlines)\n     for doc, expectation in zip(docs, expected_headlines):\n         assert len(doc.meta[\"headlines\"]) == len(expectation)\n         for extracted_headline, (expected_headline, expected_level) in zip(doc.meta[\"headlines\"], expectation):\n",
+      "written": [
+        "test/nodes/test_file_converter.py"
+      ],
+      "tokens": {
+        "input_tokens": 8140,
+        "output_tokens": 747,
+        "cache_creation_input_tokens": 6635,
+        "cache_read_input_tokens": 8946
+      },
+      "seconds": 29.9
+    },
+    {
+      "finding_index": 8,
+      "file": "test/nodes/test_file_converter.py",
+      "line": 237,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:extract_headlines=False",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the two test cases the reviewer requested: (1) `test_parsr_converter_no_headline_extraction_constructor` \u2014 initialises `ParsrConverter(extract_headlines=False)` and asserts `\"headlines\" not in doc.meta`; (2) `test_parsr_converter_no_headline_extraction_per_call` \u2014 initialises with `extract_headlines=True` but calls `convert(extract_headlines=False)` and asserts the same, directly exposing the bug at line 202. Both assertions target the `\"headlines\"` key in `meta` as asked. No existing tests are modified, no production code is changed, and no unrelated parameters (e.g., `id_hash_keys`) are touched, keeping scope clean."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add test cases covering the `extract_headlines=False` path \u2014 both when the constructor is initialized with `extract_headlines=False` and when `convert(extract_headlines=False)` overrides an instance initialized with `extract_headlines=True` \u2014 asserting that `\"headlines\"` is absent from `meta` in both cases.",
+        "explicit_targets": [
+          "extract_headlines",
+          "convert",
+          "ParsrConverter",
+          "meta"
+        ],
+        "must_introduce": [
+          "extract_headlines=False"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When `convert(extract_headlines=False)` is called on a `ParsrConverter` instance initialized with `extract_headlines=True`, headlines are not suppressed (bug on line 202).",
+        "out_of_scope": [
+          "changing the existing positive headline extraction test",
+          "modifying the production bug at line 202 in parsr.py",
+          "adding tests for other converter parameters like `id_hash_keys`",
+          "adding tests for `extract_headlines=True` at the per-call level"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test/nodes/test_file_converter.py\n+++ b/test/nodes/test_file_converter.py\n@@ -252,6 +252,27 @@\n                 assert extracted_headline[\"headline\"] == doc.content[start_idx : start_idx + hl_len]\n \n \n+@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\n+def test_parsr_converter_no_headline_extraction_constructor():\n+    \"\"\"Headline extraction disabled at constructor level must not add 'headlines' to meta.\"\"\"\n+    converter = ParsrConverter(extract_headlines=False)\n+    docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\n+    for doc in docs:\n+        assert \"headlines\" not in doc.meta\n+\n+\n+@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\n+def test_parsr_converter_no_headline_extraction_per_call():\n+    \"\"\"Passing extract_headlines=False to convert() must suppress headlines even when the instance\n+    was initialised with extract_headlines=True (exposes the bug at parsr.py line 202).\"\"\"\n+    converter = ParsrConverter(extract_headlines=True)\n+    docs = converter.convert(\n+        file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()), extract_headlines=False\n+    )\n+    for doc in docs:\n+        assert \"headlines\" not in doc.meta\n+\n+\n def test_id_hash_keys_from_pipeline_params():\n     doc_path = SAMPLES_PATH / \"docs\" / \"doc_1.txt\"\n     meta_1 = {\"key\": \"a\"}\n",
+      "written": [
+        "test/nodes/test_file_converter.py"
+      ],
+      "tokens": {
+        "input_tokens": 9121,
+        "output_tokens": 1031,
+        "cache_creation_input_tokens": 18669,
+        "cache_read_input_tokens": 49488
+      },
+      "seconds": 120.7
+    }
+  ],
+  "usage": {
+    "input_tokens": 80128,
+    "output_tokens": 6836,
+    "cache_creation_input_tokens": 77122,
+    "cache_read_input_tokens": 138083
+  },
+  "diff": "diff --git a/haystack/nodes/file_converter/parsr.py b/haystack/nodes/file_converter/parsr.py\nindex 4186ed175..a8d09bcc7 100644\n--- a/haystack/nodes/file_converter/parsr.py\n+++ b/haystack/nodes/file_converter/parsr.py\n@@ -99,7 +99,6 @@ class ParsrConverter(BaseConverter):\n         self.remove_table_of_contents = remove_table_of_contents\n         self.add_page_number = add_page_number\n         self.extract_headlines = extract_headlines\n-        super().__init__(valid_languages=valid_languages)\n \n     def convert(\n         self,\n@@ -165,7 +164,7 @@ class ParsrConverter(BaseConverter):\n                         if current_paragraph:\n                             if element[\"type\"] == \"heading\" and extract_headlines:\n                                 headlines.append(\n-                                    {\"headline\": current_paragraph, \"start_idx\": len(text), \"level\": element[\"level\"]}\n+                                    {\"headline\": current_paragraph, \"start_idx\": len(text), \"level\": element.get(\"level\", 0)}\n                                 )\n                             text += f\"{current_paragraph}\\n\\n\"\n \n@@ -181,7 +180,7 @@ class ParsrConverter(BaseConverter):\n                             id_hash_keys,\n                         )\n                         tables.append(table)\n-                if text[-1] != \"\\f\":\n+                if text and text[-1] != \"\\f\":\n                     text += \"\\f\"\n \n         if valid_languages:\n@@ -199,8 +198,12 @@ class ParsrConverter(BaseConverter):\n                     f\"been decoded in the correct text format.\"\n                 )\n \n-        if self.extract_headlines:\n-            meta = meta if meta else {}\n+        if extract_headlines:\n+            meta = copy.deepcopy(meta) if meta else {}\n+            num_leading_chars = len(text) - len(text.lstrip())\n+            for headline in headlines:\n+                if headline[\"start_idx\"] is not None:\n+                    headline[\"start_idx\"] -= num_leading_chars\n             meta[\"headlines\"] = headlines\n \n         docs = tables + [Document(content=text.strip(), meta=meta, id_hash_keys=id_hash_keys)]\ndiff --git a/test/nodes/test_file_converter.py b/test/nodes/test_file_converter.py\nindex f579dd7c3..80b21f04b 100644\n--- a/test/nodes/test_file_converter.py\n+++ b/test/nodes/test_file_converter.py\n@@ -237,7 +237,9 @@ def test_parsr_converter_headline_extraction():\n     converter = ParsrConverter()\n \n     docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\n+    assert len(docs) == len(expected_headlines)\n     for doc, expectation in zip(docs, expected_headlines):\n+        assert len(doc.meta[\"headlines\"]) == len(expectation)\n         for extracted_headline, (expected_headline, expected_level) in zip(doc.meta[\"headlines\"], expectation):\n             # Check if correct headline and level is extracted\n             assert extracted_headline[\"headline\"] == expected_headline\n@@ -250,6 +252,27 @@ def test_parsr_converter_headline_extraction():\n                 assert extracted_headline[\"headline\"] == doc.content[start_idx : start_idx + hl_len]\n \n \n+@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\n+def test_parsr_converter_no_headline_extraction_constructor():\n+    \"\"\"Headline extraction disabled at constructor level must not add 'headlines' to meta.\"\"\"\n+    converter = ParsrConverter(extract_headlines=False)\n+    docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\n+    for doc in docs:\n+        assert \"headlines\" not in doc.meta\n+\n+\n+@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\n+def test_parsr_converter_no_headline_extraction_per_call():\n+    \"\"\"Passing extract_headlines=False to convert() must suppress headlines even when the instance\n+    was initialised with extract_headlines=True (exposes the bug at parsr.py line 202).\"\"\"\n+    converter = ParsrConverter(extract_headlines=True)\n+    docs = converter.convert(\n+        file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()), extract_headlines=False\n+    )\n+    for doc in docs:\n+        assert \"headlines\" not in doc.meta\n+\n+\n def test_id_hash_keys_from_pipeline_params():\n     doc_path = SAMPLES_PATH / \"docs\" / \"doc_1.txt\"\n     meta_1 = {\"key\": \"a\"}\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "t 'relevant_headlines = relevant_headlines[::-1]' in '# pylint: disable=missing-timeout\\n\\nfrom typing import Optional, Dict, List, Any\\n\\ntry:\\n    from typing import Literal\\nexcept ImportError:\\n    from typing_extensions import Literal  # type: ignore\\n\\nimport json\\nimport copy\\nimport logging\\nfrom pathlib import Path\\n\\nimport requests\\nimport pandas as pd\\n\\nfrom haystack.nodes.file_converter.base import BaseConverter\\nfrom haystack.schema import Document\\nfrom haystack.errors import HaystackError\\n\\n\\nlogger = logging.getLogger(__name__)\\n\\n\\nclass ParsrConverter(BaseConverter):\\n    \"\"\"\\n    File converter that makes use of the open-source Parsr tool by axa-group.\\n    (https://github.com/axa-group/Parsr).\\n    This Converter extracts both text and tables.\\n    Supported file formats are: PDF, DOCX\\n    \"\"\"\\n\\n    def __init__(\\n        self,\\n        parsr_url: str = \"http://localhost:3001\",\\n        extractor: Literal[\"pdfminer\", \"pdfjs\"] = \"pdfminer\",\\n        table_detection_mode: Literal[\"lattice\", \"stream\"] = \"lattice\",\\n        preceding_context_len: int = 3,\\n        following_context_len: int = 3,\\n        remove_page_headers: bool = False,\\n        remove_page_footers: bool = False,\\n        remove_table_of_cont...meta is not None:\\n            table_meta = copy.deepcopy(meta)\\n            table_meta[\"preceding_context\"] = preceding_context\\n            table_meta[\"following_context\"] = following_context\\n        else:\\n            table_meta = {\"preceding_context\": preceding_context, \"following_context\": following_context}\\n\\n        if self.add_page_number:\\n            table_meta[\"page\"] = page_idx + 1\\n\\n        if extract_headlines:\\n            relevant_headlines = []\\n            cur_lowest_headline_level = 1000\\n            for headline in reversed(headlines):\\n                if headline[\"level\"] < cur_lowest_headline_level:\\n                    headline_copy = copy.deepcopy(headline)\\n                    headline_copy[\"start_idx\"] = None\\n                    relevant_headlines.append(headline_copy)\\n                    cur_lowest_headline_level = headline_copy[\"level\"]\\n            relevant_headlines = list(reversed(relevant_headlines))\\n            table_meta[\"headlines\"] = relevant_headlines\\n\\n        table_df = pd.DataFrame(columns=table_list[0], data=table_list[1:])\\n        return Document(content=table_df, content_type=\"table\", meta=table_meta, id_hash_keys=id_hash_keys)\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_parsr_relevant_headlines_uses_slice_reverse_operator - As...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.13s ===============================\n\nWARNING:hatch_autorun:Haystack is generating the YAML schema for Pipelines validation. This only happens once, after installing the package.\nsys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "e = <function search at 0x7ffffee30e50>('if\\\\s+extract_headlines\\\\s*:\\\\s*\\\\n\\\\s*meta\\\\[\\\\s*[\\\\\"\\']headlines[\\\\\"\\']\\\\s*\\\\]\\\\s*=\\\\s*headlines', '# pylint: disable=missing-timeout\\n\\nfrom typing import Optional, Dict, List, Any\\n\\ntry:\\n    from typing import Literal\\nexcept ImportError:\\n    from typing_extensions import Literal  # type: ignore\\n\\nimport json\\nimport copy\\nimport logging\\nfrom pathlib import Path\\n\\nimport requests\\nimport pandas as pd\\n\\nfrom haystack.nodes.file_converter.base import BaseConverter\\nfrom haystack.schema import Document\\nfrom haystack.errors import HaystackError\\n\\n\\nlogger = logging.getLogger(__name__)\\n\\n\\nclass ParsrConverter(BaseConverter):\\n    \"\"\"\\n    File converter that makes use of the open-source Parsr tool by axa-group.\\n    (https://github.com/axa-group/Parsr).\\n    This Converter extracts both text and tables.\\n    Supported file formats are: PDF, DOCX\\n    \"\"\"\\n\\n    def __init__(\\n        self,\\n        parsr_url: str = \"http://localhost:3001\",\\n        extractor: Literal[\"pdfminer\", \"pdfjs\"] = \"pdfminer\",\\n        table_detection_mode: Literal[\"lattice\", \"stream\"] = \"lattice\",\\n        preceding_context_len: int = 3,\\n        following_context_len: int = 3,\\n        remove_page_headers: bool = False,\\n        remove_page_footers: bool = False,\\n        remove_table_of_cont...meta is not None:\\n            table_meta = copy.deepcopy(meta)\\n            table_meta[\"preceding_context\"] = preceding_context\\n            table_meta[\"following_context\"] = following_context\\n        else:\\n            table_meta = {\"preceding_context\": preceding_context, \"following_context\": following_context}\\n\\n        if self.add_page_number:\\n            table_meta[\"page\"] = page_idx + 1\\n\\n        if extract_headlines:\\n            relevant_headlines = []\\n            cur_lowest_headline_level = 1000\\n            for headline in reversed(headlines):\\n                if headline[\"level\"] < cur_lowest_headline_level:\\n                    headline_copy = copy.deepcopy(headline)\\n                    headline_copy[\"start_idx\"] = None\\n                    relevant_headlines.append(headline_copy)\\n                    cur_lowest_headline_level = headline_copy[\"level\"]\\n            relevant_headlines = list(reversed(relevant_headlines))\\n            table_meta[\"headlines\"] = relevant_headlines\\n\\n        table_df = pd.DataFrame(columns=table_list[0], data=table_list[1:])\\n        return Document(content=table_df, content_type=\"table\", meta=table_meta, id_hash_keys=id_hash_keys)\\n', flags=re.MULTILINE)\nE    +    where <function search at 0x7ffffee30e50> = re.search\nE    +    and   re.MULTILINE = re.MULTILINE\n=========================== short test summary info ============================\nFAILED ../dev::test_convert_uses_extract_headlines_param_not_self_extract_headlines\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "content=text.strip(), meta=meta, id_hash_keys=id_hash_keys)]\\n        return docs\\n\\n    def _get_paragraph_string(' = <built-in method replace of str object at 0x555555b599c0>('\\r\\n', '\\n')\nE    +    where <built-in method replace of str object at 0x555555b599c0> = '\\n\\n    def convert(\\n        self,\\n        file_path: Path,\\n        meta: Optional[Dict[str, Any]] = None,\\n        remove_numeric_tables: Optional[bool] = None,\\n        valid_languages: Optional[List[str]] = None,\\n        encoding: Optional[str] = \"utf-8\",\\n        id_hash_keys: Optional[List[str]] = None,\\n        extract_headlines: Optional[bool] = None,\\n    ) -> List[Document]:\\n        \"\"\"\\n        Extract text and tables from a PDF or DOCX using the open-source Parsr tool.\\n\\n        :param file_path: Path to the file you want to convert.\\n        :param meta: Optional dictionary with metadata that shall be attached to all resulting documents.\\n                     Can be any custom keys and values.\\n        :param remove_numeric_tables: Not applicable.\\n        :param valid_languages: Validate languages from a list of languages specified in the ISO 639-1\\n                                (https://en.wikipedia.org/wiki/ISO_639-1) format.\\n                                This option can be used to add test for encoding errors. If the extracted text is\\n                                not one of the valid languages, then it might likely be encoding error resulting\\n    ... table in tables:\\n                # Mainly needed for type checking\\n                if not isinstance(table.content, pd.DataFrame):\\n                    raise HaystackError(\"Document\\'s content field must be of type \\'pd.DataFrame\\'.\")\\n                for _, row in table.content.iterrows():\\n                    for _, cell in row.items():\\n                        file_text += f\" {cell}\"\\n            if not self.validate_language(file_text, valid_languages):\\n                logger.warning(\\n                    f\"The language for {file_path} is not one of {valid_languages}. The file may not have \"\\n                    f\"been decoded in the correct text format.\"\\n                )\\n\\n        if extract_headlines:\\n            meta = copy.deepcopy(meta) if meta else {}\\n            num_leading_chars = len(text) - len(text.lstrip())\\n            for headline in headlines:\\n                if headline[\"start_idx\"] is not None:\\n                    headline[\"start_idx\"] -= num_leading_chars\\n            meta[\"headlines\"] = headlines\\n\\n        docs = tables + [Document(content=text.strip(), meta=meta, id_hash_keys=id_hash_keys)]\\n        return docs\\n\\n    def _get_paragraph_string('.replace\n=========================== short test summary info ============================\nFAILED ../dev::test_parsr_convert_initializes_meta_when_none_at_start_of_method\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 3,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_parsr_converter_avoids_one_liner_defaulting_assignments FAILED [100%]\n\n=================================== FAILURES ===================================\n_________ test_parsr_converter_avoids_one_liner_defaulting_assignments _________\ntest_review_comment_3.py:19: in test_parsr_converter_avoids_one_liner_defaulting_assignments\n    assert not offenders, (\nE   AssertionError: ParsrConverter.convert() should not use single-line conditional assignments for defaulting optional params (readability/line length). Found one-liner pattern(s):\nE     - \\bvalid_languages\\s*=\\s*valid_languages\\s*if\\s*valid_languages\\s*is\\s*not\\s*None\\s*else\\s*self\\.valid_languages\\b\nE     - \\bid_hash_keys\\s*=\\s*id_hash_keys\\s*if\\s*id_hash_keys\\s*is\\s*not\\s*None\\s*else\\s*self\\.id_hash_keys\\b\nE     - \\bextract_headlines\\s*=\\s*extract_headlines\\s*if\\s*extract_headlines\\s*is\\s*not\\s*None\\s*else\\s*self\\.extract_headlines\\b\nE   assert not ['\\\\bvalid_languages\\\\s*=\\\\s*valid_languages\\\\s*if\\\\s*valid_languages\\\\s*is\\\\s*not\\\\s*None\\\\s*else\\\\s*self\\\\.valid_languages\\\\b', '\\\\bid_hash_keys\\\\s*=\\\\s*id_hash_keys\\\\s*if\\\\s*id_hash_keys\\\\s*is\\\\s*not\\\\s*None\\\\s*else\\\\s*self\\\\.id_hash_keys\\\\b', '\\\\bextract_headlines\\\\s*=\\\\s*extract_headlines\\\\s*if\\\\s*extract_headlines\\\\s*is\\\\s*not\\\\s*None\\\\s*else\\\\s*self\\\\.extract_headlines\\\\b']\n=========================== short test summary info ============================\nFAILED ../dev::test_parsr_converter_avoids_one_liner_defaulting_assignments\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 4,
+      "test_passed": false,
+      "test_output": "nError: Expected ParsrConverter._convert_table_element() to use `sys.maxsize` as the sentinel value for `cur_lowest_headline_level` to make intent explicit. This should replace the previous magic number (e.g. `1000`).\nE   assert 'cur_lowest_headline_level = sys.maxsize' in '# pylint: disable=missing-timeout\\n\\nfrom typing import Optional, Dict, List, Any\\n\\ntry:\\n    from typing import Literal\\nexcept ImportError:\\n    from typing_extensions import Literal  # type: ignore\\n\\nimport json\\nimport copy\\nimport logging\\nfrom pathlib import Path\\n\\nimport requests\\nimport pandas as pd\\n\\nfrom haystack.nodes.file_converter.base import BaseConverter\\nfrom haystack.schema import Document\\nfrom haystack.errors import HaystackError\\n\\n\\nlogger = logging.getLogger(__name__)\\n\\n\\nclass ParsrConverter(BaseConverter):\\n    \"\"\"\\n    File converter that makes use of the open-source Parsr tool by axa-group.\\n    (https://github.com/axa-group/Parsr).\\n    This Converter extracts both text and tables.\\n    Supported file formats are: PDF, DOCX\\n    \"\"\"\\n\\n    def __init__(\\n        self,\\n        parsr_url: str = \"http://localhost:3001\",\\n        extractor: Literal[\"pdfminer\", \"pdfjs\"] = \"pdfminer\",\\n        table_detection_mode: Literal[\"lattice\", \"stream\"] = \"lattice\",\\n        preceding_context_len: int = 3,\\n        following_context_len: int = 3,\\n        remove_page_headers: bool = False,\\n        remove_page_footers: bool = False,\\n        remove_table_of_cont...meta is not None:\\n            table_meta = copy.deepcopy(meta)\\n            table_meta[\"preceding_context\"] = preceding_context\\n            table_meta[\"following_context\"] = following_context\\n        else:\\n            table_meta = {\"preceding_context\": preceding_context, \"following_context\": following_context}\\n\\n        if self.add_page_number:\\n            table_meta[\"page\"] = page_idx + 1\\n\\n        if extract_headlines:\\n            relevant_headlines = []\\n            cur_lowest_headline_level = 1000\\n            for headline in reversed(headlines):\\n                if headline[\"level\"] < cur_lowest_headline_level:\\n                    headline_copy = copy.deepcopy(headline)\\n                    headline_copy[\"start_idx\"] = None\\n                    relevant_headlines.append(headline_copy)\\n                    cur_lowest_headline_level = headline_copy[\"level\"]\\n            relevant_headlines = list(reversed(relevant_headlines))\\n            table_meta[\"headlines\"] = relevant_headlines\\n\\n        table_df = pd.DataFrame(columns=table_list[0], data=table_list[1:])\\n        return Document(content=table_df, content_type=\"table\", meta=table_meta, id_hash_keys=id_hash_keys)\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_parsr_uses_sys_maxsize_for_headline_level_sentinel - Asse...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 5,
+      "test_passed": false,
+      "test_output": "headline_extraction_asserts_two_docs_present\n    assert \"assert len(docs) == 2\" in body, (\nE   AssertionError: test_parsr_converter_headline_extraction should assert 'len(docs) == 2' to ensure both expected_headlines entries are tested\nE   assert 'assert len(docs) == 2' in '    expected_headlines = [\\n        [(\"Lorem ipsum\", 1), (\"Cras fringilla ipsum magna, in fringilla dui commodo\\\\na.\", 2)],\\n        [\\n            (\"Lorem ipsum\", 1),\\n            (\"Lorem ipsum dolor sit amet, consectetur adipiscing\\\\nelit. Nunc ac faucibus odio.\", 2),\\n            (\"Cras fringilla ipsum magna, in fringilla dui commodo\\\\na.\", 2),\\n            (\"Lorem ipsum dolor sit amet, consectetur adipiscing\\\\nelit.\", 2),\\n            (\"Maecenas mauris lectus, lobortis et purus mattis, blandit\\\\ndictum tellus.\", 2),\\n            (\"In eleifend velit vitae libero sollicitudin euismod.\", 2),\\n        ],\\n    ]\\n\\n    converter = ParsrConverter()\\n\\n    docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\\n    assert len(docs) == len(expected_headlines)\\n    for doc, expectation in zip(docs, expected_headlines):\\n        assert len(doc.meta[\"headlines\"]) == len(expectation)\\n        for extracted_headline, (expected_headline, expected_level) in zip(doc.meta[\"headlines\"], expectation):\\n            # Check if correct headline and level is extracted\\n            assert extracted_headline[\"headline\"] == expected_headline\\n            asser...assert extracted_headline[\"headline\"] == doc.content[start_idx : start_idx + hl_len]\\n\\n\\n@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\\ndef test_parsr_converter_no_headline_extraction_constructor():\\n    \"\"\"Headline extraction disabled at constructor level must not add \\'headlines\\' to meta.\"\"\"\\n    converter = ParsrConverter(extract_headlines=False)\\n    docs = converter.convert(file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()))\\n    for doc in docs:\\n        assert \"headlines\" not in doc.meta\\n\\n\\n@pytest.mark.skipif(sys.platform in [\"win32\", \"cygwin\"], reason=\"Parsr not running on Windows CI\")\\ndef test_parsr_converter_no_headline_extraction_per_call():\\n    \"\"\"Passing extract_headlines=False to convert() must suppress headlines even when the instance\\n    was initialised with extract_headlines=True (exposes the bug at parsr.py line 202).\"\"\"\\n    converter = ParsrConverter(extract_headlines=True)\\n    docs = converter.convert(\\n        file_path=str((SAMPLES_PATH / \"pdf\" / \"sample_pdf_4.pdf\").absolute()), extract_headlines=False\\n    )\\n    for doc in docs:\\n        assert \"headlines\" not in doc.meta\\n\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_parsr_headline_extraction_asserts_two_docs_present - Asse...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 3,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 587.1,
+  "log": [
+    "11:56:20 history: 115 threads from PRs merged before 2022-10-27",
+    "11:56:42 repo map [jedi]: 15 symbols, 9 defs, 12 refs",
+    "11:56:42 precedents: [(3445, 42.018), (3445, 39.375), (3445, 36.806), (3445, 36.776)]",
+    "11:56:52 intent: fix_bug \u2014 Adjust each headline's `start_idx` to be relative to the stripped text by subtracting the number of leading characters removed by `text.strip()`, or by computing `start_idx` values after the strip is applied.",
+    "11:56:57   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 195, \"end_line\": 215}",
+    "11:57:10   tool submit: accepted",
+    "11:57:28 repo map [jedi]: 2 symbols, 1 defs, 6 refs",
+    "11:57:28 precedents: [(3445, 26.425), (3445, 17.471), (3445, 17.235), (3399, 14.745)]",
+    "11:57:35 intent: fix_bug \u2014 Deep-copy the caller's `meta` dict before adding `meta[\"headlines\"] = headlines` to avoid mutating the original dict across multiple `convert()` calls.",
+    "11:57:38   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 195, \"end_line\": 215}",
+    "11:57:49   tool submit: accepted",
+    "11:57:56 repo map [jedi]: 2 symbols, 2 defs, 9 refs",
+    "11:57:56 precedents: [(3445, 29.774), (3445, 29.527), (3445, 29.192), (3411, 24.103)]",
+    "11:58:05 intent: fix_bug \u2014 Replace `self.extract_headlines` with the locally-resolved `extract_headlines` variable in the guard condition at line 202 so that per-call overrides passed to `convert()` are honoured when writing headlines into `meta`.",
+    "11:58:09   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 195, \"end_line\": 215}",
+    "11:58:21   tool submit: accepted",
+    "11:58:30 repo map [jedi]: 2 symbols, 1 defs, 4 refs",
+    "11:58:30 precedents: [(3330, 32.774), (3304, 31.606), (3330, 31.524), (3445, 28.913)]",
+    "11:58:39 intent: fix_bug \u2014 Guard the `text[-1]` index access against an empty string so it does not raise `IndexError` when a page contains only table elements.",
+    "11:58:42   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 180, \"end_line\": 190}",
+    "11:58:51   tool submit: accepted",
+    "11:59:01 repo map [jedi]: 6 symbols, 4 defs, 12 refs",
+    "11:59:01 precedents: [(3445, 26.907), (3318, 17.617), (3304, 16.478), (3356, 15.795)]",
+    "11:59:09 intent: fix_bug \u2014 Replace the direct key access `element[\"level\"]` with a safe `.get()` call that provides a default value when the \"level\" key is absent from a heading element.",
+    "11:59:13   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 164, \"end_line\": 172}",
+    "11:59:21   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: haystack/nodes/file_converter/parsr.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "11:59:25   tool submit: accepted",
+    "11:59:32 repo map [jedi]: 4 symbols, 2 defs, 12 refs",
+    "11:59:32 precedents: [(3445, 48.044), (3445, 46.834), (3445, 45.64), (3445, 44.971)]",
+    "11:59:39 intent: remove \u2014 Remove the second `super().__init__()` call at line 102 that re-initialises the parent with only `valid_languages`, leaving only the first call at line 75 which correctly passes both `valid_languages` and `id_hash_keys`.",
+    "11:59:42   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 70, \"end_line\": 110}",
+    "11:59:52   tool submit: accepted",
+    "12:00:03 repo map [jedi]: 7 symbols, 1 defs, 12 refs",
+    "12:00:03 precedents: [(3381, 28.141), (3445, 26.268), (3381, 21.692), (3445, 16.832)]",
+    "12:00:11 intent: add_handling \u2014 Add an explicit length assertion before the inner zip so that a mismatch between the number of extracted headlines and expected headlines causes the test to fail.",
+    "12:00:16   tool read_file: {\"path\": \"test/nodes/test_file_converter.py\", \"start_line\": 239, \"end_line\": 251}",
+    "12:00:23   tool submit: accepted",
+    "12:00:29 repo map [jedi]: 5 symbols, 2 defs, 4 refs",
+    "12:00:29 precedents: [(3381, 32.727), (3381, 22.177), (3367, 19.281), (3398, 18.708)]",
+    "12:00:37 intent: add_handling \u2014 Add a length-equality assertion before the outer `zip(docs, expected_headlines)` loop so that an unexpected number of returned documents causes the test to fail instead of being silently ignored.",
+    "12:00:41   tool read_file: {\"path\": \"test/nodes/test_file_converter.py\", \"start_line\": 222, \"end_line\": 255}",
+    "12:00:52   tool submit: accepted",
+    "12:00:59 repo map [jedi]: 2 symbols, 1 defs, 5 refs",
+    "12:00:59 precedents: [(3445, 35.106), (3445, 28.481), (3445, 25.243), (3304, 22.985)]",
+    "12:01:09 intent: add_handling \u2014 Add test cases covering the `extract_headlines=False` path \u2014 both when the constructor is initialized with `extract_headlines=False` and when `convert(extract_headlines=False)` overrides an instance initialized with `extract_headlines=True` \u2014 asserting that `\"headlines\"` is absent from `meta` in both cases.",
+    "12:01:14   tool read_file: {\"path\": \"test/nodes/test_file_converter.py\", \"start_line\": 195, \"end_line\": 260}",
+    "12:01:14   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 1, \"end_line\": 80}",
+    "12:01:16   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 80, \"end_line\": 220}",
+    "12:01:42   tool read_file: {\"path\": \"haystack/nodes/file_converter/parsr.py\", \"start_line\": 220, \"end_line\": 340}",
+    "12:02:36   tool read_file: {\"path\": \"test/nodes/test_file_converter.py\", \"start_line\": 249, \"end_line\": 260}",
+    "12:02:51   tool submit: accepted"
+  ]
+}

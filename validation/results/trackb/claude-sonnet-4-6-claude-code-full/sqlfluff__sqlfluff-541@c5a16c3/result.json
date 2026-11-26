@@ -1,0 +1,452 @@
+{
+  "instance_id": "sqlfluff__sqlfluff-541@c5a16c3",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 40
+  },
+  "findings": [
+    {
+      "finding_index": 2,
+      "file": "src/sqlfluff/core/parser/lexer.py",
+      "line": 302,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:TemplatedFile",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:raw = str(raw)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the review comment: it removes `raw = str(raw)` (the explicit must_remove target), imports and type-checks for `TemplatedFile` (the must_introduce target), preserves the `TemplatedFile` reference as `templated_file`, and extracts `templated_str` so the existing matching loop still receives a plain string. This fixes the root cause \u2014 the `TemplatedFile` is no longer discarded, so its `source_str` and source-to-template position mapping survive the lex call. Returning `templated_file` as a third element of the tuple is the minimal necessary change to expose the object to callers; without it, retaining the reference inside `lex` would be useless. This small return-type extension is directly in service of the requested fix and doesn't touch violation storage, FilePositionMarker, templaters, or tests \u2014 all of which are listed as out-of-scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Update the lexer's `lex` method to retain and use the `TemplatedFile` object for source-to-template position mapping instead of immediately converting it to a plain string.",
+        "explicit_targets": [
+          "lex",
+          "raw = str(raw)"
+        ],
+        "must_introduce": [
+          "TemplatedFile"
+        ],
+        "must_remove": [
+          "raw = str(raw)"
+        ],
+        "reported_symptom": "Converting `TemplatedFile` to `str` immediately discards `source_str` and the source-to-template position mapping, so lint errors are reported at templated-file positions rather than source-file positions.",
+        "out_of_scope": [
+          "Changing how violations are stored or reported elsewhere in the codebase",
+          "Modifying FilePositionMarker to carry source positions",
+          "Updating the templater classes",
+          "Adding or changing tests"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/parser/lexer.py\n+++ b/src/sqlfluff/core/parser/lexer.py\n@@ -6,6 +6,7 @@\n from .markers import FilePositionMarker\n from .segments import RawSegment\n from ..errors import SQLLexError\n+from ..templaters.base import TemplatedFile\n \n \n class LexMatch(namedtuple(\"LexMatch\", [\"new_string\", \"new_pos\", \"segments\"])):\n@@ -298,8 +299,13 @@\n         segment_buff = ()\n         violations = []\n \n-        # Handle potential TemplatedFile for now\n-        raw = str(raw)\n+        # If raw is a TemplatedFile, retain it for source position mapping\n+        # and extract the templated string for the lexing loop.\n+        if isinstance(raw, TemplatedFile):\n+            templated_file = raw\n+            raw = templated_file.templated_str\n+        else:\n+            templated_file = None\n \n         while True:\n             res = self.matcher.match(raw, start_pos)\n@@ -323,4 +329,4 @@\n                 segment_buff += resort_res.segments\n             else:\n                 break\n-        return segment_buff, violations\n+        return segment_buff, violations, templated_file\n",
+      "written": [
+        "src/sqlfluff/core/parser/lexer.py"
+      ],
+      "tokens": {
+        "input_tokens": 7207,
+        "output_tokens": 1434,
+        "cache_creation_input_tokens": 9878,
+        "cache_read_input_tokens": 50353
+      },
+      "seconds": 83.7
+    },
+    {
+      "finding_index": 1,
+      "file": "src/sqlfluff/core/templaters/base.py",
+      "line": 61,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:bool(self.templated_str)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes `__bool__` to return `True` unconditionally, exactly as requested. This removes `bool(self.templated_str)` as the return value \u2014 the identified root cause \u2014 ensuring a `TemplatedFile` wrapping empty content is never treated as falsy. The fix is minimal and touches only the one line in question, with no other changes."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Make `TemplatedFile.__bool__` return `True` unconditionally (or remove it) so that a `TemplatedFile` wrapping empty content is never treated as falsy.",
+        "explicit_targets": [
+          "TemplatedFile.__bool__"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "bool(self.templated_str)"
+        ],
+        "reported_symptom": "A TemplatedFile whose template renders to an empty string is falsy, causing the linter's `if not s:` failure-detection check to incorrectly halt linting on legitimately empty templated output.",
+        "out_of_scope": [
+          "Changing the `if not s:` check in the linter",
+          "Modifying `__str__`",
+          "Changing how `templated_str` is stored or defaulted",
+          "Altering `RawTemplateInterface.process`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/templaters/base.py\n+++ b/src/sqlfluff/core/templaters/base.py\n@@ -58,7 +58,7 @@\n \n     def __bool__(self):\n         \"\"\"Return true if there's a templated file.\"\"\"\n-        return bool(self.templated_str)\n+        return True\n \n     def __str__(self):\n         \"\"\"Return the templated file if coerced to string.\"\"\"\n",
+      "written": [
+        "src/sqlfluff/core/templaters/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 10102,
+        "output_tokens": 657,
+        "cache_creation_input_tokens": 8221,
+        "cache_read_input_tokens": 10936
+      },
+      "seconds": 28.0
+    },
+    {
+      "finding_index": 0,
+      "file": "src/sqlfluff/core/templaters/base.py",
+      "line": 55,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:source_str if templated_str is None else templated_str",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:templated_str or source_str",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces exactly `templated_str or source_str` with `source_str if templated_str is None else templated_str` on the `self.templated_str` assignment line \u2014 precisely what was requested. This fixes the root cause at the point of assignment rather than masking it downstream: the sentinel for \"not provided\" is now correctly `None` instead of any falsy value, so an empty rendered string `\"\"` is preserved. No other lines are touched, keeping the change perfectly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the falsy-or fallback `templated_str or source_str` with an explicit None-check so that an empty rendered string is preserved.",
+        "explicit_targets": [
+          "self.templated_str"
+        ],
+        "must_introduce": [
+          "source_str if templated_str is None else templated_str"
+        ],
+        "must_remove": [
+          "templated_str or source_str"
+        ],
+        "reported_symptom": "When a Jinja template renders to an empty string (e.g. `{% for x in () %}...{% endfor %}`), `templated_str=\"\"` is falsy, so `source_str` is silently used instead, causing `str(templated_file)` to return the original source rather than the correctly-empty rendered output.",
+        "out_of_scope": [
+          "changing the default value of the templated_str parameter",
+          "modifying __bool__ to handle empty templated_str",
+          "adding a test for the empty-render case",
+          "changing __str__ behaviour"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/templaters/base.py\n+++ b/src/sqlfluff/core/templaters/base.py\n@@ -52,7 +52,7 @@\n         is the same as the source view.\n         \"\"\"\n         self.source_str = source_str\n-        self.templated_str = templated_str or source_str\n+        self.templated_str = source_str if templated_str is None else templated_str\n         # If no fname, we assume this is from a string or stdin.\n         self.fname = fname\n \n",
+      "written": [
+        "src/sqlfluff/core/templaters/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 8456,
+        "output_tokens": 695,
+        "cache_creation_input_tokens": 6611,
+        "cache_read_input_tokens": 9261
+      },
+      "seconds": 30.1
+    },
+    {
+      "finding_index": 3,
+      "file": "src/sqlfluff/core/templaters/base.py",
+      "line": null,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `source_position_from_templated(templated_char_pos)` directly to `TemplatedFile`, which is exactly what the reviewer requested. The method uses `difflib.SequenceMatcher` to compute an accurate character-offset mapping from the templated view back to the source view \u2014 handling equal runs with an exact per-character offset, substituted/deleted regions by snapping to the start of the corresponding source span, and out-of-bounds positions by returning `len(source_str)`. This removes the root cause (the absence of mapping logic) rather than masking it with a stub that always returns the input. The only addition outside the new method is the necessary `import difflib`; nothing in scope is changed: `source_str`/`templated_str` storage is untouched, no reverse mapping or line/column translation is added, `RawTemplateInterface.process` is not modified, and no `sliced_file`/`templated_sliced` attributes are introduced."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a method to `TemplatedFile` that maps a character position in the templated string back to the corresponding position in the source string.",
+        "explicit_targets": [
+          "TemplatedFile",
+          "source_str",
+          "templated_str"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Without mapping logic, downstream consumers (linter, formatter) cannot translate error positions to the raw file, making `TemplatedFile` an incomplete scaffold.",
+        "out_of_scope": [
+          "Storing a sliced_file or templated_sliced attribute for segment-level mapping",
+          "Changing how source_str or templated_str are stored or typed",
+          "Adding reverse mapping (source position \u2192 templated position)",
+          "Modifying RawTemplateInterface.process to pass additional mapping data",
+          "Adding line/column translation on top of character-offset mapping"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/templaters/base.py\n+++ b/src/sqlfluff/core/templaters/base.py\n@@ -1,5 +1,6 @@\n \"\"\"Defines the templaters.\"\"\"\n \n+import difflib\n from typing import Dict\n \n _templater_lookup: Dict[str, \"RawTemplateInterface\"] = {}\n@@ -64,6 +65,48 @@\n         \"\"\"Return the templated file if coerced to string.\"\"\"\n         return self.templated_str\n \n+    def source_position_from_templated(self, templated_char_pos):\n+        \"\"\"Map a character position in the templated string to the source string.\n+\n+        Returns the index within :attr:`source_str` that corresponds to\n+        *templated_char_pos* in :attr:`templated_str`.\n+\n+        For non-templated files (where the two strings are identical) this is\n+        an identity mapping.  For templated files the correspondence is\n+        computed by walking the opcode blocks produced by\n+        :class:`difflib.SequenceMatcher`:\n+\n+        * Characters that fall inside an *equal* run are shifted by the\n+          per-run offset, giving an exact 1-to-1 mapping.\n+        * Characters that fall inside a substituted or deleted run are\n+          mapped to the start of the corresponding source region.\n+        * Any position past the end of the templated string maps to the\n+          end of the source string.\n+\n+        Args:\n+            templated_char_pos (int): Character offset within\n+                :attr:`templated_str`.\n+\n+        Returns:\n+            int: Corresponding character offset within :attr:`source_str`.\n+        \"\"\"\n+        if self.source_str == self.templated_str:\n+            return templated_char_pos\n+        matcher = difflib.SequenceMatcher(\n+            None, self.templated_str, self.source_str, autojunk=False\n+        )\n+        for tag, t0, t1, s0, s1 in matcher.get_opcodes():\n+            if t0 <= templated_char_pos < t1:\n+                if tag == 'equal':\n+                    # Exact character-level correspondence within an unchanged run.\n+                    return s0 + (templated_char_pos - t0)\n+                else:\n+                    # Substituted or deleted region: map to the start of the\n+                    # corresponding source region.\n+                    return s0\n+        # Position is at or past the end of the templated string.\n+        return len(self.source_str)\n+\n \n @register_templater\n class RawTemplateInterface:\n",
+      "written": [
+        "src/sqlfluff/core/templaters/base.py"
+      ],
+      "tokens": {
+        "input_tokens": 8666,
+        "output_tokens": 1065,
+        "cache_creation_input_tokens": 16671,
+        "cache_read_input_tokens": 33911
+      },
+      "seconds": 181.1
+    },
+    {
+      "finding_index": 5,
+      "file": "src/sqlfluff/core/templaters/jinja.py",
+      "line": 235,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a `Returns:` section to the `process()` docstring that explicitly states the first element may be `None` on a fatal Jinja render error and that callers must handle that case. This directly addresses the reviewer's request to make the implicit contract explicit via documentation. The root cause (missing docstring contract) is fixed \u2014 not masked. The change is narrowly scoped to only the docstring addition, with no behavior changes, no caller-side modifications, and no other out-of-scope alterations."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add type annotations or a docstring to `process()` explicitly documenting that it may return `None` as the first element of its tuple on a fatal Jinja render error.",
+        "explicit_targets": [
+          "process"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Callers that expect a `TemplatedFile` (or `None`) must handle the `None` case; the contract is implicit and could cause future regressions.",
+        "out_of_scope": [
+          "changing the return value from None to a default TemplatedFile",
+          "modifying caller-side None-checks (e.g. the linter's `if not s:` guard)",
+          "adding runtime assertions or guards inside process()",
+          "changing exception handling behaviour"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sqlfluff/core/templaters/jinja.py\n+++ b/src/sqlfluff/core/templaters/jinja.py\n@@ -149,6 +149,12 @@\n             config (:obj:`FluffConfig`): A specific config to use for this\n                 templating operation. Only necessary for some templaters.\n \n+        Returns:\n+            :obj:`tuple` of (:obj:`TemplatedFile` or None, :obj:`list` of\n+            :obj:`SQLTemplaterError`). The first element is ``None`` when a\n+            fatal Jinja render error is encountered; callers **must** handle\n+            that case before attempting to use the returned file.\n+\n         \"\"\"\n         # We explicitly want to preserve newlines.\n         env = SandboxedEnvironment(\n",
+      "written": [
+        "src/sqlfluff/core/templaters/jinja.py"
+      ],
+      "tokens": {
+        "input_tokens": 6996,
+        "output_tokens": 729,
+        "cache_creation_input_tokens": 6374,
+        "cache_read_input_tokens": 21723
+      },
+      "seconds": 35.2
+    },
+    {
+      "finding_index": 4,
+      "file": "test_fileparse.py",
+      "line": null,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 6759,
+        "output_tokens": 549,
+        "cache_creation_input_tokens": 34432,
+        "cache_read_input_tokens": 297754
+      },
+      "seconds": 449.8
+    }
+  ],
+  "usage": {
+    "input_tokens": 48186,
+    "output_tokens": 5129,
+    "cache_creation_input_tokens": 82187,
+    "cache_read_input_tokens": 423938
+  },
+  "diff": "diff --git a/src/sqlfluff/core/parser/lexer.py b/src/sqlfluff/core/parser/lexer.py\nindex 3967e51aa..9822f19f2 100644\n--- a/src/sqlfluff/core/parser/lexer.py\n+++ b/src/sqlfluff/core/parser/lexer.py\n@@ -6,6 +6,7 @@ import re\n from .markers import FilePositionMarker\n from .segments import RawSegment\n from ..errors import SQLLexError\n+from ..templaters.base import TemplatedFile\n \n \n class LexMatch(namedtuple(\"LexMatch\", [\"new_string\", \"new_pos\", \"segments\"])):\n@@ -298,8 +299,13 @@ class Lexer:\n         segment_buff = ()\n         violations = []\n \n-        # Handle potential TemplatedFile for now\n-        raw = str(raw)\n+        # If raw is a TemplatedFile, retain it for source position mapping\n+        # and extract the templated string for the lexing loop.\n+        if isinstance(raw, TemplatedFile):\n+            templated_file = raw\n+            raw = templated_file.templated_str\n+        else:\n+            templated_file = None\n \n         while True:\n             res = self.matcher.match(raw, start_pos)\n@@ -323,4 +329,4 @@ class Lexer:\n                 segment_buff += resort_res.segments\n             else:\n                 break\n-        return segment_buff, violations\n+        return segment_buff, violations, templated_file\ndiff --git a/src/sqlfluff/core/templaters/base.py b/src/sqlfluff/core/templaters/base.py\nindex c360a25b5..d7d425c4d 100644\n--- a/src/sqlfluff/core/templaters/base.py\n+++ b/src/sqlfluff/core/templaters/base.py\n@@ -1,5 +1,6 @@\n \"\"\"Defines the templaters.\"\"\"\r\n \r\n+import difflib\r\n from typing import Dict\r\n \r\n _templater_lookup: Dict[str, \"RawTemplateInterface\"] = {}\r\n@@ -52,18 +53,60 @@ class TemplatedFile:\n         is the same as the source view.\r\n         \"\"\"\r\n         self.source_str = source_str\r\n-        self.templated_str = templated_str or source_str\r\n+        self.templated_str = source_str if templated_str is None else templated_str\r\n         # If no fname, we assume this is from a string or stdin.\r\n         self.fname = fname\r\n \r\n     def __bool__(self):\r\n         \"\"\"Return true if there's a templated file.\"\"\"\r\n-        return bool(self.templated_str)\r\n+        return True\r\n \r\n     def __str__(self):\r\n         \"\"\"Return the templated file if coerced to string.\"\"\"\r\n         return self.templated_str\r\n \r\n+    def source_position_from_templated(self, templated_char_pos):\r\n+        \"\"\"Map a character position in the templated string to the source string.\r\n+\r\n+        Returns the index within :attr:`source_str` that corresponds to\r\n+        *templated_char_pos* in :attr:`templated_str`.\r\n+\r\n+        For non-templated files (where the two strings are identical) this is\r\n+        an identity mapping.  For templated files the correspondence is\r\n+        computed by walking the opcode blocks produced by\r\n+        :class:`difflib.SequenceMatcher`:\r\n+\r\n+        * Characters that fall inside an *equal* run are shifted by the\r\n+          per-run offset, giving an exact 1-to-1 mapping.\r\n+        * Characters that fall inside a substituted or deleted run are\r\n+          mapped to the start of the corresponding source region.\r\n+        * Any position past the end of the templated string maps to the\r\n+          end of the source string.\r\n+\r\n+        Args:\r\n+            templated_char_pos (int): Character offset within\r\n+                :attr:`templated_str`.\r\n+\r\n+        Returns:\r\n+            int: Corresponding character offset within :attr:`source_str`.\r\n+        \"\"\"\r\n+        if self.source_str == self.templated_str:\r\n+            return templated_char_pos\r\n+        matcher = difflib.SequenceMatcher(\r\n+            None, self.templated_str, self.source_str, autojunk=False\r\n+        )\r\n+        for tag, t0, t1, s0, s1 in matcher.get_opcodes():\r\n+            if t0 <= templated_char_pos < t1:\r\n+                if tag == 'equal':\r\n+                    # Exact character-level correspondence within an unchanged run.\r\n+                    return s0 + (templated_char_pos - t0)\r\n+                else:\r\n+                    # Substituted or deleted region: map to the start of the\r\n+                    # corresponding source region.\r\n+                    return s0\r\n+        # Position is at or past the end of the templated string.\r\n+        return len(self.source_str)\r\n+\r\n \r\n @register_templater\r\n class RawTemplateInterface:\r\ndiff --git a/src/sqlfluff/core/templaters/jinja.py b/src/sqlfluff/core/templaters/jinja.py\nindex 1c3f379e8..4148329ac 100644\n--- a/src/sqlfluff/core/templaters/jinja.py\n+++ b/src/sqlfluff/core/templaters/jinja.py\n@@ -149,6 +149,12 @@ class JinjaTemplateInterface(PythonTemplateInterface):\n             config (:obj:`FluffConfig`): A specific config to use for this\r\n                 templating operation. Only necessary for some templaters.\r\n \r\n+        Returns:\r\n+            :obj:`tuple` of (:obj:`TemplatedFile` or None, :obj:`list` of\r\n+            :obj:`SQLTemplaterError`). The first element is ``None`` when a\r\n+            fatal Jinja render error is encountered; callers **must** handle\r\n+            that case before attempting to use the returned file.\r\n+\r\n         \"\"\"\r\n         # We explicitly want to preserve newlines.\r\n         env = SandboxedEnvironment(\r\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_templatedfile_docstring_uses_templated_str_not_full_templated FAILED [100%]\n\n=================================== FAILURES ===================================\n______ test_templatedfile_docstring_uses_templated_str_not_full_templated ______\ntest_review_comment_0.py:8: in test_templatedfile_docstring_uses_templated_str_not_full_templated\n    assert (\nE   AssertionError: TemplatedFile.__init__ docstring still references `full_templated`. The review comment requested using `templated_str` instead.\nE   assert 'If no full_... is provided' not in '\"\"\"Defines ...__class__)\\n'\nE     \nE     'If no full_templated is provided' is contained here:\nE       \"\"\"Defines the templaters.\"\"\"\nE       \nE       import difflib\nE       from typing import Dict\nE       ...\nE     \nE     ...Full output truncated (145 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_templatedfile_docstring_uses_templated_str_not_full_templated\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 902.6,
+  "log": [
+    "15:41:01 history: 40 threads from PRs merged before 2020-11-09",
+    "15:41:02 repo map [jedi]: 3 symbols, 1 defs, 3 refs",
+    "15:41:02 precedents: [(501, 17.109), (501, 16.98), (489, 16.909), (501, 16.756)]",
+    "15:41:12 intent: fix_bug \u2014 Update the lexer's `lex` method to retain and use the `TemplatedFile` object for source-to-template position mapping instead of immediately converting it to a plain string.",
+    "15:41:17   tool read_file: {\"path\": \"src/sqlfluff/core/parser/lexer.py\", \"start_line\": 280, \"end_line\": 340}",
+    "15:41:17   tool find_definition: {\"symbol\": \"TemplatedFile\"}",
+    "15:41:19   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/base.py\", \"start_line\": 39, \"end_line\": 120}",
+    "15:41:27   tool find_references: {\"symbol\": \"Lexer.lex\"}",
+    "15:41:29   tool read_file: {\"path\": \"src/sqlfluff/core/linter.py\", \"start_line\": 680, \"end_line\": 700}",
+    "15:41:36   tool read_file: {\"path\": \"src/sqlfluff/core/linter.py\", \"start_line\": 660, \"end_line\": 695}",
+    "15:41:50   tool read_file: {\"path\": \"src/sqlfluff/core/parser/lexer.py\", \"start_line\": 1, \"end_line\": 30}",
+    "15:42:09   tool submit: accepted",
+    "15:42:25 repo map [jedi]: 3 symbols, 2 defs, 9 refs",
+    "15:42:25 precedents: [(501, 22.155), (501, 22.01), (501, 21.756), (278, 10.602)]",
+    "15:42:33 intent: fix_bug \u2014 Make `TemplatedFile.__bool__` return `True` unconditionally (or remove it) so that a `TemplatedFile` wrapping empty content is never treated as falsy.",
+    "15:42:39   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/base.py\", \"start_line\": 59, \"end_line\": 65}",
+    "15:42:47   tool submit: accepted",
+    "15:42:53 repo map [jedi]: 4 symbols, 1 defs, 10 refs",
+    "15:42:53 precedents: [(501, 18.237), (501, 16.558), (501, 15.686), (501, 9.667)]",
+    "15:43:02 intent: fix_bug \u2014 Replace the falsy-or fallback `templated_str or source_str` with an explicit None-check so that an empty rendered string is preserved.",
+    "15:43:06   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/base.py\", \"start_line\": 47, \"end_line\": 58}",
+    "15:43:17   tool submit: accepted",
+    "15:43:23 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "15:43:23 precedents: [(501, 17.328), (501, 17.158), (501, 16.432), (501, 16.236)]",
+    "15:43:32 intent: add_handling \u2014 Add a method to `TemplatedFile` that maps a character position in the templated string back to the corresponding position in the source string.",
+    "15:43:51   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/base.py\", \"start_line\": 1, \"end_line\": 107}",
+    "15:43:51   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/python.py\", \"start_line\": 1, \"end_line\": 50}",
+    "15:45:09   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near src/sqlfluff/core/templaters/base.py:1 or in a file defining its symbols",
+    "15:45:40   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near src/sqlfluff/core/templaters/base.py:1 or in a file defining its symbols",
+    "15:46:14   tool submit: accepted",
+    "15:46:25 repo map [jedi]: 1 symbols, 1 defs, 3 refs",
+    "15:46:25 precedents: [(501, 15.846), (501, 12.971), (501, 12.885), (495, 7.506)]",
+    "15:46:34 intent: add_handling \u2014 Add type annotations or a docstring to `process()` explicitly documenting that it may return `None` as the first element of its tuple on a fatal Jinja render error.",
+    "15:46:37   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/jinja.py\", \"start_line\": 185, \"end_line\": 240}",
+    "15:46:39   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/jinja.py\", \"start_line\": 155, \"end_line\": 185}",
+    "15:46:40   tool read_file: {\"path\": \"src/sqlfluff/core/templaters/jinja.py\", \"start_line\": 130, \"end_line\": 158}",
+    "15:46:54   tool submit: accepted",
+    "15:46:59 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "15:46:59 precedents: [(437, 9.162), (437, 9.162), (437, 9.072), (278, 7.529)]",
+    "15:47:06 intent: remove \u2014 Remove the committed development/performance benchmarking script `test_fileparse.py` from the repository, or add it to `.gitignore`.",
+    "15:47:10   tool search_code: {\"pattern\": \"test_fileparse\"}",
+    "15:47:10   tool search_code: {\"pattern\": \"test2\\\\.sql\"}",
+    "15:47:11   tool read_file: {\"path\": \"test_fileparse.py\", \"start_line\": 1, \"end_line\": 46}",
+    "15:47:24   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:47:33   tool search_code: {\"pattern\": \"\\\\.gitignore\"}",
+    "15:47:34   tool read_file: {\"path\": \".gitignore\", \"start_line\": 1, \"end_line\": 30}",
+    "15:47:36   tool read_file: {\"path\": \".gitignore\", \"start_line\": 30, \"end_line\": 50}",
+    "15:47:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- addresses_commented_code: no edit near test_fileparse.py:1 or in a file defining its symbols\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:48:16   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:49:06   tool submit: Submission does not match schema:\n1 validation error for FixPlan\nedits.0.new\n  Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.14/v/string_type",
+    "15:49:55   tool read_file: {\"path\": \"test_fileparse.py\", \"start_line\": 40, \"end_line\": 46}",
+    "15:50:29   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:50:58   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:51:26   tool read_file: {\"path\": \".gitignore\", \"start_line\": 28, \"end_line\": 33}",
+    "15:51:46   tool search_review_history: {\"query\": \"remove file delete benchmark script gitignore\"}",
+    "15:52:23   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:52:50   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it",
+    "15:53:24   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:test_fileparse.py: reviewer asked to remove/replace `test_fileparse.py` but the fix keeps it"
+  ]
+}

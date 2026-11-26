@@ -1,0 +1,536 @@
+{
+  "instance_id": "getsentry__sentry-71711@d1652c4",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 2,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 58
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "src/sentry/api/endpoints/organization_pinned_searches.py",
+      "line": 62,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:\"position\": 0",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes exactly `\"position\": 0` from the `values` dict passed to `GroupSearchView.objects.create_or_update`, which is precisely what the review comment requested. This fixes the root cause by no longer passing a field that doesn't exist on `GroupSearchView` to `create_or_update`, preventing the `FieldDoesNotExist`/`FieldError` crash. No other changes were made \u2014 the typo fix (`organizaiton`) and any other out-of-scope items were left untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove `\"position\": 0` from the `values` dict passed to `GroupSearchView.objects.create_or_update` because `position` is a field on `GroupSearchViewStarred`, not `GroupSearchView`, and its presence crashes the request.",
+        "explicit_targets": [
+          "GroupSearchView",
+          "values"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "\"position\": 0"
+        ],
+        "reported_symptom": "`create_or_update` raises `FieldDoesNotExist` / `FieldError` when it calls `_get_field(model, 'position')` because `position` does not exist on `GroupSearchView`.",
+        "out_of_scope": [
+          "Moving `position` to a separate `GroupSearchViewStarred.objects.create_or_update` call",
+          "Fixing the typo `organizaiton` \u2192 `organization` in the keyword argument",
+          "Adding or changing any other fields in the `values` dict",
+          "Changing where `position` is stored across the broader codebase"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sentry/api/endpoints/organization_pinned_searches.py\n+++ b/src/sentry/api/endpoints/organization_pinned_searches.py\n@@ -61,7 +61,6 @@\n                 \"name\": \"Default Search\",\n                 \"query\": result[\"query\"],\n                 \"query_sort\": result[\"sort\"],\n-                \"position\": 0,  # 0 position indicates default view\n             },\n         )\n         pinned_search = SavedSearch.objects.get(\n",
+      "written": [
+        "src/sentry/api/endpoints/organization_pinned_searches.py"
+      ],
+      "tokens": {
+        "input_tokens": 7946,
+        "output_tokens": 941,
+        "cache_creation_input_tokens": 6979,
+        "cache_read_input_tokens": 9527
+      },
+      "seconds": 41.9
+    },
+    {
+      "finding_index": 4,
+      "file": "src/sentry/api/endpoints/organization_pinned_searches.py",
+      "line": 57,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff moves `name: \"Default Search\"` from inside the `values` dict to the positional lookup kwargs of `GroupSearchView.objects.create_or_update`, exactly as requested. This fixes the root cause: `name` is now part of the WHERE clause (lookup filter) rather than the SET clause (overwrite on update), ensuring only the intended record is targeted and preventing accidental renaming. No unrelated changes were introduced \u2014 the existing typo `organizaiton` and the `SavedSearch.objects.create_or_update` call are left untouched, which is correct per scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Move `name: \"Default Search\"` from the `values` dict into the positional lookup kwargs of the `GroupSearchView.objects.create_or_update` call so it is used as a filter on update instead of a value to overwrite.",
+        "explicit_targets": [
+          "GroupSearchView.objects.create_or_update",
+          "name",
+          "values"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "On the update path, `name` is placed in `values`, causing it to re-set the name on whatever record(s) matched the filter, potentially renaming unintended records.",
+        "out_of_scope": [
+          "changing the value of the name string itself",
+          "adding additional lookup kwargs beyond name",
+          "modifying the SavedSearch.objects.create_or_update call",
+          "fixing the typo in `organizaiton`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sentry/api/endpoints/organization_pinned_searches.py\n+++ b/src/sentry/api/endpoints/organization_pinned_searches.py\n@@ -57,8 +57,8 @@\n         GroupSearchView.objects.create_or_update(\n             organizaiton=organization,\n             user_id=request.user.id,\n+            name=\"Default Search\",\n             values={\n-                \"name\": \"Default Search\",\n                 \"query\": result[\"query\"],\n                 \"query_sort\": result[\"sort\"],\n             },\n",
+      "written": [
+        "src/sentry/api/endpoints/organization_pinned_searches.py"
+      ],
+      "tokens": {
+        "input_tokens": 7417,
+        "output_tokens": 711,
+        "cache_creation_input_tokens": 6512,
+        "cache_read_input_tokens": 8943
+      },
+      "seconds": 40.5
+    },
+    {
+      "finding_index": 0,
+      "file": "src/sentry/api/endpoints/organization_pinned_searches.py",
+      "line": 56,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:organization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:organizaiton",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff corrects exactly the misspelled keyword argument `organizaiton` to `organization` in the `GroupSearchView.objects.create_or_update()` call, which is precisely what the review comment requested. This fixes the root cause \u2014 the ORM's `FieldError` was triggered by the unresolvable field name, and correcting the spelling allows the ORM to properly resolve the `organization` field. No other changes were made beyond this single targeted fix."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the misspelled keyword argument `organizaiton` to `organization` in the `GroupSearchView.objects.create_or_update()` call.",
+        "explicit_targets": [
+          "organizaiton"
+        ],
+        "must_introduce": [
+          "organization"
+        ],
+        "must_remove": [
+          "organizaiton"
+        ],
+        "reported_symptom": "Django's ORM raises `FieldError: Cannot resolve keyword 'organizaiton' into field` at runtime, causing the PUT endpoint to return a 500 error on every request.",
+        "out_of_scope": [
+          "changing other keyword arguments in the create_or_update call",
+          "renaming the organization parameter of the put method",
+          "fixing anything in the SavedSearch.objects.create_or_update call",
+          "modifying the values dict passed to GroupSearchView.objects.create_or_update"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sentry/api/endpoints/organization_pinned_searches.py\n+++ b/src/sentry/api/endpoints/organization_pinned_searches.py\n@@ -55,7 +55,7 @@\n         )\n \n         GroupSearchView.objects.create_or_update(\n-            organizaiton=organization,\n+            organization=organization,\n             user_id=request.user.id,\n             name=\"Default Search\",\n             values={\n",
+      "written": [
+        "src/sentry/api/endpoints/organization_pinned_searches.py"
+      ],
+      "tokens": {
+        "input_tokens": 6981,
+        "output_tokens": 641,
+        "cache_creation_input_tokens": 4808,
+        "cache_read_input_tokens": 7491
+      },
+      "seconds": 24.5
+    },
+    {
+      "finding_index": 2,
+      "file": "src/sentry/api/endpoints/organization_pinned_searches.py",
+      "line": 54,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:GroupSearchViewStarred",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the reviewer's request: it introduces the `GroupSearchViewStarred` model (with the required `position` field) and adds a `GroupSearchViewStarred.objects.create_or_update(...)` call with `position=0` after the existing `GroupSearchView.objects.create_or_update` call in the endpoint. This targets exactly the place the reviewer flagged.\n\nThe root cause \u2014 that no `GroupSearchViewStarred` join-table row was ever created \u2014 is fully removed rather than masked. The model is properly defined and a row is inserted/updated every time a default view is saved.\n\nScope is clean: the `GroupSearchView.objects.create_or_update` call is kept (not removed/replaced, per out-of-scope guidance); the model definition is a necessary prerequisite to introducing `GroupSearchViewStarred`; the intermediate `GroupSearchView.objects.get` to retrieve the saved view is a minimal mechanical step needed to populate the FK on the `GroupSearchViewStarred` row; and no unrelated logic (SavedSearch, serializers, permissions, etc.) is touched."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Also create a GroupSearchViewStarred row (with position=0) whenever a GroupSearchView is created or updated, so the new view surfaces as the user's default/pinned view in queries that join through GroupSearchViewStarred.",
+        "explicit_targets": [
+          "GroupSearchView.objects.create_or_update"
+        ],
+        "must_introduce": [
+          "GroupSearchViewStarred"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The new GroupSearchView will never surface as the default view in any query that joins through GroupSearchViewStarred because no corresponding GroupSearchViewStarred row is created.",
+        "out_of_scope": [
+          "Removing or replacing the GroupSearchView.objects.create_or_update call",
+          "Fixing the typo 'organizaiton' in the diff (organization kwarg)",
+          "Changing position value from 0 to something else",
+          "Modifying SavedSearch.objects.create_or_update logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/sentry/models/groupsearchview.py\n+++ b/src/sentry/models/groupsearchview.py\n@@ -41,3 +41,27 @@\n     @property\n     def is_default(self):\n         return self.position == 0\n+\n+\n+@region_silo_model\n+class GroupSearchViewStarred(DefaultFieldsModel):\n+    \"\"\"\n+    Tracks which GroupSearchViews are starred (pinned) for a user in an organization.\n+    position=0 identifies the user's default/pinned view.\n+    \"\"\"\n+\n+    __relocation_scope__ = RelocationScope.Organization\n+    user_id = HybridCloudForeignKey(\"sentry.User\", on_delete=\"CASCADE\")\n+    organization = FlexibleForeignKey(\"sentry.Organization\")\n+    group_search_view = FlexibleForeignKey(\"sentry.GroupSearchView\", on_delete=\"CASCADE\")\n+    position = models.PositiveSmallIntegerField()\n+\n+    class Meta:\n+        app_label = \"sentry\"\n+        db_table = \"sentry_groupsearchviewstarred\"\n+        constraints = [\n+            UniqueConstraint(\n+                fields=[\"user_id\", \"organization_id\", \"position\"],\n+                name=\"sentry_groupsearchviewstarred_unique_pos_per_org_user\",\n+            )\n+        ]\n--- a/src/sentry/api/endpoints/organization_pinned_searches.py\n+++ b/src/sentry/api/endpoints/organization_pinned_searches.py\n@@ -7,7 +7,7 @@\n from sentry.api.base import region_silo_endpoint\n from sentry.api.bases.organization import OrganizationEndpoint, OrganizationPinnedSearchPermission\n from sentry.api.serializers import serialize\n-from sentry.models.groupsearchview import GroupSearchView\n+from sentry.models.groupsearchview import GroupSearchView, GroupSearchViewStarred\n from sentry.models.savedsearch import SavedSearch, SortOptions, Visibility\n from sentry.models.search_common import SearchType\n \n@@ -58,10 +58,22 @@\n             organization=organization,\n             user_id=request.user.id,\n             name=\"Default Search\",\n+            position=0,  # position=0 identifies this as the user's default/pinned view\n             values={\n                 \"query\": result[\"query\"],\n                 \"query_sort\": result[\"sort\"],\n             },\n+        )\n+        default_view = GroupSearchView.objects.get(\n+            organization=organization,\n+            user_id=request.user.id,\n+            position=0,\n+        )\n+        GroupSearchViewStarred.objects.create_or_update(\n+            organization=organization,\n+            user_id=request.user.id,\n+            position=0,  # position=0 marks this as the default starred view\n+            values={\"group_search_view\": default_view},\n         )\n         pinned_search = SavedSearch.objects.get(\n             organization=organization,\n",
+      "written": [
+        "src/sentry/models/groupsearchview.py",
+        "src/sentry/api/endpoints/organization_pinned_searches.py"
+      ],
+      "tokens": {
+        "input_tokens": 8728,
+        "output_tokens": 1712,
+        "cache_creation_input_tokens": 23442,
+        "cache_read_input_tokens": 145098
+      },
+      "seconds": 203.8
+    },
+    {
+      "finding_index": 3,
+      "file": "src/sentry/api/endpoints/organization_pinned_searches.py",
+      "line": 54,
+      "type": "warning",
+      "accepted": false,
+      "no_change": true,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "no_change_explained",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_has_no_edits",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_missing:name",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_missing:position",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_present:organizaiton",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": false,
+        "fixes_root_cause": false,
+        "scope_ok": true,
+        "reasoning": "The author claims the file already contains all the requested fixes \u2014 the typo correction, `name=\"Default Search\"`, and `position=0` as lookup keys \u2014 and therefore no code change is needed. However, no diff was provided to show that any change was actually made, and the review comment was filed against line 54 of the current file indicating those fixes were NOT yet present at review time. The author's \"no change needed\" conclusion is only valid if the code was already correct before the comment was filed, which contradicts the existence of the review comment itself. Without a diff showing the fixes are already in place (i.e., were committed before the review or were applied and the author is explaining an existing state), the claim cannot be accepted. The review comment explicitly identifies missing lookup keys (`name` and/or `position=0`) and the `organizaiton` typo as bugs that need fixing. If those were already present, the reviewer would not have filed the comment. The author has provided no evidence (no diff, no file snapshot) that the code was already correct. Accepting \"no change needed\" here would leave the reported bugs unaddressed."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add `name` (and/or `position=0`) as lookup keys in the `GroupSearchView.objects.create_or_update` call so the filter is scoped to only the user's default search view, and fix the `organizaiton` typo in the same call.",
+        "explicit_targets": [
+          "GroupSearchView.objects.create_or_update",
+          "organizaiton",
+          "name",
+          "position"
+        ],
+        "must_introduce": [
+          "name",
+          "position"
+        ],
+        "must_remove": [
+          "organizaiton"
+        ],
+        "reported_symptom": "On the update path, the lookup only filters by `organization + user_id`, which matches ALL GroupSearchView rows for that user, causing every view's name, query, and sort to be overwritten instead of only the \"Default Search\" at position 0.",
+        "out_of_scope": [
+          "changing the SavedSearch.objects.create_or_update lookup keys",
+          "refactoring GroupSearchViewStarred to hold the position",
+          "changing the values dict inside create_or_update",
+          "renaming the 'Default Search' string",
+          "adding any new model fields"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "",
+      "tokens": {
+        "input_tokens": 9260,
+        "output_tokens": 1271,
+        "cache_creation_input_tokens": 15465,
+        "cache_read_input_tokens": 27687
+      },
+      "seconds": 87.2
+    },
+    {
+      "finding_index": 5,
+      "file": "tests/sentry/api/endpoints/test_organization_pinned_searches.py",
+      "line": 46,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:GroupSearchViewStarred",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:GroupSearchViewStarred.objects.filter",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:GroupSearchView.objects.filter",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly replaces `GroupSearchView.objects.filter(position=0)` with `GroupSearchViewStarred.objects.filter(position=0)`, resolving the root cause (filtering on a field that doesn't exist on `GroupSearchView`). It then asserts the linked `group_search_view` has the expected `name`, `query`, and `query_sort` values \u2014 exactly what the reviewer requested. The import is updated accordingly, and no unrelated code is changed. The TODO comment is preserved, and the `SavedSearch` assertion is untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the `GroupSearchView.objects.filter(position=0)` assertion with a query on `GroupSearchViewStarred` filtered by `position=0`, then verify the linked `group_search_view` has the expected field values.",
+        "explicit_targets": [
+          "GroupSearchView.objects.filter",
+          "position"
+        ],
+        "must_introduce": [
+          "GroupSearchViewStarred",
+          "GroupSearchViewStarred.objects.filter"
+        ],
+        "must_remove": [
+          "GroupSearchView.objects.filter"
+        ],
+        "reported_symptom": "Filtering `GroupSearchView.objects.filter(position=0)` raises a Django `FieldError` at runtime because `position` is a field on `GroupSearchViewStarred`, not `GroupSearchView`.",
+        "out_of_scope": [
+          "changing the fields checked on GroupSearchView (name, query, query_sort, etc.)",
+          "removing the TODO comment",
+          "adding additional assertions beyond the position=0 check",
+          "modifying the SavedSearch assertion"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/tests/sentry/api/endpoints/test_organization_pinned_searches.py\n+++ b/tests/sentry/api/endpoints/test_organization_pinned_searches.py\n@@ -1,7 +1,7 @@\n from functools import cached_property\n \n from sentry.api.endpoints.organization_pinned_searches import PINNED_SEARCH_NAME\n-from sentry.models.groupsearchview import GroupSearchView\n+from sentry.models.groupsearchview import GroupSearchView, GroupSearchViewStarred\n from sentry.models.savedsearch import SavedSearch, SortOptions, Visibility\n from sentry.models.search_common import SearchType\n from sentry.testutils.cases import APITestCase\n@@ -37,14 +37,16 @@\n         ).exists()\n \n         # TODO(msun): Remove this when custom views are GA'd\n-        assert GroupSearchView.objects.filter(\n+        starred = GroupSearchViewStarred.objects.filter(\n             organization=self.organization,\n-            name=\"Default Search\",\n             user_id=self.member.id,\n-            query=query,\n-            query_sort=sort,\n             position=0,\n-        ).exists()\n+        ).first()\n+        assert starred is not None\n+        view = starred.group_search_view\n+        assert view.name == \"Default Search\"\n+        assert view.query == query\n+        assert view.query_sort == sort\n \n         query = \"test_2\"\n         self.get_success_response(type=search_type, query=query, sort=sort, status_code=201)\n",
+      "written": [
+        "tests/sentry/api/endpoints/test_organization_pinned_searches.py"
+      ],
+      "tokens": {
+        "input_tokens": 7888,
+        "output_tokens": 929,
+        "cache_creation_input_tokens": 9193,
+        "cache_read_input_tokens": 27478
+      },
+      "seconds": 55.4
+    }
+  ],
+  "usage": {
+    "input_tokens": 48220,
+    "output_tokens": 6205,
+    "cache_creation_input_tokens": 66399,
+    "cache_read_input_tokens": 226224
+  },
+  "diff": "diff --git a/src/sentry/api/endpoints/organization_pinned_searches.py b/src/sentry/api/endpoints/organization_pinned_searches.py\nindex 11d2b981579..22198951e2c 100644\n--- a/src/sentry/api/endpoints/organization_pinned_searches.py\n+++ b/src/sentry/api/endpoints/organization_pinned_searches.py\n@@ -7,7 +7,7 @@ from sentry.api.api_publish_status import ApiPublishStatus\n from sentry.api.base import region_silo_endpoint\n from sentry.api.bases.organization import OrganizationEndpoint, OrganizationPinnedSearchPermission\n from sentry.api.serializers import serialize\n-from sentry.models.groupsearchview import GroupSearchView\n+from sentry.models.groupsearchview import GroupSearchView, GroupSearchViewStarred\n from sentry.models.savedsearch import SavedSearch, SortOptions, Visibility\n from sentry.models.search_common import SearchType\n \n@@ -55,15 +55,26 @@ class OrganizationPinnedSearchEndpoint(OrganizationEndpoint):\n         )\n \n         GroupSearchView.objects.create_or_update(\n-            organizaiton=organization,\n+            organization=organization,\n             user_id=request.user.id,\n+            name=\"Default Search\",\n+            position=0,  # position=0 identifies this as the user's default/pinned view\n             values={\n-                \"name\": \"Default Search\",\n                 \"query\": result[\"query\"],\n                 \"query_sort\": result[\"sort\"],\n-                \"position\": 0,  # 0 position indicates default view\n             },\n         )\n+        default_view = GroupSearchView.objects.get(\n+            organization=organization,\n+            user_id=request.user.id,\n+            position=0,\n+        )\n+        GroupSearchViewStarred.objects.create_or_update(\n+            organization=organization,\n+            user_id=request.user.id,\n+            position=0,  # position=0 marks this as the default starred view\n+            values={\"group_search_view\": default_view},\n+        )\n         pinned_search = SavedSearch.objects.get(\n             organization=organization,\n             owner_id=request.user.id,\ndiff --git a/src/sentry/models/groupsearchview.py b/src/sentry/models/groupsearchview.py\nindex 9427055bb62..d9453ef05eb 100644\n--- a/src/sentry/models/groupsearchview.py\n+++ b/src/sentry/models/groupsearchview.py\n@@ -41,3 +41,27 @@ class GroupSearchView(DefaultFieldsModel):\n     @property\n     def is_default(self):\n         return self.position == 0\n+\n+\n+@region_silo_model\n+class GroupSearchViewStarred(DefaultFieldsModel):\n+    \"\"\"\n+    Tracks which GroupSearchViews are starred (pinned) for a user in an organization.\n+    position=0 identifies the user's default/pinned view.\n+    \"\"\"\n+\n+    __relocation_scope__ = RelocationScope.Organization\n+    user_id = HybridCloudForeignKey(\"sentry.User\", on_delete=\"CASCADE\")\n+    organization = FlexibleForeignKey(\"sentry.Organization\")\n+    group_search_view = FlexibleForeignKey(\"sentry.GroupSearchView\", on_delete=\"CASCADE\")\n+    position = models.PositiveSmallIntegerField()\n+\n+    class Meta:\n+        app_label = \"sentry\"\n+        db_table = \"sentry_groupsearchviewstarred\"\n+        constraints = [\n+            UniqueConstraint(\n+                fields=[\"user_id\", \"organization_id\", \"position\"],\n+                name=\"sentry_groupsearchviewstarred_unique_pos_per_org_user\",\n+            )\n+        ]\ndiff --git a/tests/sentry/api/endpoints/test_organization_pinned_searches.py b/tests/sentry/api/endpoints/test_organization_pinned_searches.py\nindex 66445f76c51..9f84e0294e5 100644\n--- a/tests/sentry/api/endpoints/test_organization_pinned_searches.py\n+++ b/tests/sentry/api/endpoints/test_organization_pinned_searches.py\n@@ -1,7 +1,7 @@\n from functools import cached_property\n \n from sentry.api.endpoints.organization_pinned_searches import PINNED_SEARCH_NAME\n-from sentry.models.groupsearchview import GroupSearchView\n+from sentry.models.groupsearchview import GroupSearchView, GroupSearchViewStarred\n from sentry.models.savedsearch import SavedSearch, SortOptions, Visibility\n from sentry.models.search_common import SearchType\n from sentry.testutils.cases import APITestCase\n@@ -37,14 +37,16 @@ class CreateOrganizationPinnedSearchTest(APITestCase):\n         ).exists()\n \n         # TODO(msun): Remove this when custom views are GA'd\n-        assert GroupSearchView.objects.filter(\n+        starred = GroupSearchViewStarred.objects.filter(\n             organization=self.organization,\n-            name=\"Default Search\",\n             user_id=self.member.id,\n-            query=query,\n-            query_sort=sort,\n             position=0,\n-        ).exists()\n+        ).first()\n+        assert starred is not None\n+        view = starred.group_search_view\n+        assert view.name == \"Default Search\"\n+        assert view.query == query\n+        assert view.query_sort == sort\n \n         query = \"test_2\"\n         self.get_success_response(type=search_type, query=query, sort=sort, status_code=201)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_groupsearchview_create_or_update_uses_correct_organization_kwarg_and_position_arg PASSED [100%]\n\n============================== 1 passed in 0.02s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_groupsearchview_create_or_update_includes_position_in_select_criteria PASSED [100%]\n\n============================== 1 passed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 2,
+  "num_validated_tests_passed": 2,
+  "num_tests_passed": 2,
+  "test_pass_rate": 1.0,
+  "seconds": 623.3,
+  "log": [
+    "14:33:21 history: 58 threads from PRs merged before 2024-05-29",
+    "14:33:30 repo map [jedi]: 11 symbols, 8 defs, 12 refs",
+    "14:33:30 precedents: [(71583, 19.446), (71457, 15.957), (71668, 15.011), (71668, 13.146)]",
+    "14:33:42 intent: fix_bug \u2014 Remove `\"position\": 0` from the `values` dict passed to `GroupSearchView.objects.create_or_update` because `position` is a field on `GroupSearchViewStarred`, not `GroupSearchView`, and its presence crashes the request.",
+    "14:33:47   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 53, \"end_line\": 70}",
+    "14:33:47   tool find_definition: {\"symbol\": \"sentry.models.groupsearchview.GroupSearchView\"}",
+    "14:33:58   tool submit: accepted",
+    "14:34:07 repo map [jedi]: 11 symbols, 8 defs, 12 refs",
+    "14:34:07 precedents: [(71457, 23.471), (71668, 17.149), (71495, 16.14), (71457, 14.529)]",
+    "14:34:15 intent: fix_bug \u2014 Move `name: \"Default Search\"` from the `values` dict into the positional lookup kwargs of the `GroupSearchView.objects.create_or_update` call so it is used as a filter on update instead of a value to overwrite.",
+    "14:34:22   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 53, \"end_line\": 70}",
+    "14:34:38   tool submit: accepted",
+    "14:34:43 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "14:34:43 precedents: [(71668, 10.161), (71668, 9.046), (71495, 6.991), (71559, 6.906)]",
+    "14:34:51 intent: fix_bug \u2014 Fix the misspelled keyword argument `organizaiton` to `organization` in the `GroupSearchView.objects.create_or_update()` call.",
+    "14:34:55   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 53, \"end_line\": 70}",
+    "14:35:02   tool submit: accepted",
+    "14:35:16 repo map [jedi]: 17 symbols, 12 defs, 12 refs",
+    "14:35:16 precedents: [(71457, 26.316), (71668, 22.312), (71668, 21.266), (71503, 18.158)]",
+    "14:35:25 intent: add_handling \u2014 Also create a GroupSearchViewStarred row (with position=0) whenever a GroupSearchView is created or updated, so the new view surfaces as the user's default/pinned view in queries that join through GroupSearchViewStarred.",
+    "14:35:31   tool find_definition: {\"symbol\": \"sentry.models.groupsearchview.GroupSearchViewStarred\"}",
+    "14:35:31   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 1, \"end_line\": 80}",
+    "14:35:34   tool search_code: {\"pattern\": \"GroupSearchViewStarred\"}",
+    "14:35:36   tool read_file: {\"path\": \"src/sentry/models/groupsearchview.py\", \"start_line\": 1, \"end_line\": 80}",
+    "14:35:38   tool read_file: {\"path\": \"src/sentry/models/groupsearchview.py\", \"start_line\": 40, \"end_line\": 80}",
+    "14:35:41   tool search_code: {\"pattern\": \"Starred\"}",
+    "14:35:42   tool search_code: {\"pattern\": \"groupsearchview\"}",
+    "14:36:03   tool read_file: {\"path\": \"tests/sentry/api/endpoints/test_organization_pinned_searches.py\", \"start_line\": 1, \"end_line\": 80}",
+    "14:36:47   tool search_code: {\"pattern\": \"GroupSearchViewStarred\\\\|group_search_view_starred\\\\|sentry_groupsearchviewstarred\"}",
+    "14:36:47   tool search_review_history: {\"query\": \"GroupSearchViewStarred position default pinned view\"}",
+    "14:37:01   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 55, \"end_line\": 70}",
+    "14:37:15   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:GroupSearchViewStarred: reviewer asked for `GroupSearchViewStarred` but the fix does not add it",
+    "14:37:35   tool read_file: {\"path\": \"src/sentry/models/groupsearchview.py\", \"start_line\": 1, \"end_line\": 43}",
+    "14:37:36   tool search_code: {\"pattern\": \"from .groupsearchview import\"}",
+    "14:38:12   tool submit: accepted",
+    "14:38:38 repo map [jedi]: 17 symbols, 12 defs, 12 refs",
+    "14:38:38 precedents: [(71457, 29.203), (71668, 18.766), (71457, 17.102), (71495, 16.434)]",
+    "14:38:49 intent: fix_bug \u2014 Add `name` (and/or `position=0`) as lookup keys in the `GroupSearchView.objects.create_or_update` call so the filter is scoped to only the user's default search view, and fix the `organizaiton` typo in the same call.",
+    "14:38:58   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 50, \"end_line\": 75}",
+    "14:39:13   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 42, \"end_line\": 70}",
+    "14:39:23   tool submit: accepted",
+    "14:39:31 judge rejected attempt 1: The author claims the file already contains all the requested fixes (typo corrected, `name=\"Default Search\"` and `position=0` added as lookup keys). However, the author provided no diff and no evidence that the file was ever changed. The review comment was filed against the file at a specific revision where the bug existed. Without a diff showing the changes were actually made, or access to verify the current file state, the \"no change needed\" conclusion cannot be accepted at face value. The reviewer's intent explicitly requires: (1) removing the `organizaiton` typo, (2) adding `name` and/or `position=0` as lookup keys. If those fixes truly already exist in the file, the author should have supplied a diff or pointed to a prior commit. A bare assertion that \"the file already has all the fixes\" with no verifiable evidence does not constitute a valid \"no change needed\" conclusion \u2014 it is indistinguishable from the author simply not making the fix and claiming it was already done. Therefore `addresses_request` and `fixes_root_cause` both fail.",
+    "14:39:34   tool read_file: {\"path\": \"src/sentry/api/endpoints/organization_pinned_searches.py\", \"start_line\": 48, \"end_line\": 75}",
+    "14:39:50   tool submit: accepted",
+    "14:39:59 judge rejected attempt 2: The author claims the file already contains all the requested fixes \u2014 the typo correction, `name=\"Default Search\"`, and `position=0` as lookup keys \u2014 and therefore no code change is needed. However, no diff was provided to show that any change was actually made, and the review comment was filed against line 54 of the current file indicating those fixes were NOT yet present at review time. The author's \"no change needed\" conclusion is only valid if the code was already correct before the comment was filed, which contradicts the existence of the review comment itself. Without a diff showing the fixes are already in place (i.e., were committed before the review or were applied and the author is explaining an existing state), the claim cannot be accepted. The review comment explicitly identifies missing lookup keys (`name` and/or `position=0`) and the `organizaiton` typo as bugs that need fixing. If those were already present, the reviewer would not have filed the comment. The author has provided no evidence (no diff, no file snapshot) that the code was already correct. Accepting \"no change needed\" here would leave the reported bugs unaddressed.",
+    "14:40:07 repo map [jedi]: 16 symbols, 12 defs, 12 refs",
+    "14:40:07 precedents: [(71583, 20.084), (71495, 19.337), (71495, 17.103), (71577, 16.084)]",
+    "14:40:16 intent: fix_bug \u2014 Replace the `GroupSearchView.objects.filter(position=0)` assertion with a query on `GroupSearchViewStarred` filtered by `position=0`, then verify the linked `group_search_view` has the expected field values.",
+    "14:40:19   tool find_definition: {\"symbol\": \"sentry.models.groupsearchview.GroupSearchView\"}",
+    "14:40:21   tool search_code: {\"pattern\": \"GroupSearchViewStarred\"}",
+    "14:40:22   tool read_file: {\"path\": \"src/sentry/models/groupsearchview.py\", \"start_line\": 47, \"end_line\": 75}",
+    "14:40:23   tool read_file: {\"path\": \"tests/sentry/api/endpoints/test_organization_pinned_searches.py\", \"start_line\": 1, \"end_line\": 60}",
+    "14:40:36   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:GroupSearchView.objects.filter: reviewer asked to remove/replace `GroupSearchView.objects.filter` but the fix keeps it",
+    "14:40:46   tool submit: accepted"
+  ]
+}
