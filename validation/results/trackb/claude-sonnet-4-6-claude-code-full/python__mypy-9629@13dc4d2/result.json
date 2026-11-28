@@ -1,0 +1,502 @@
+{
+  "instance_id": "python__mypy-9629@13dc4d2",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 0
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "mypy/checkexpr.py",
+      "line": 1414,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:nodes.ARG_STAR2 not in callee.arg_kinds",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:kind != nodes.ARG_STAR2",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces `kind != nodes.ARG_STAR2` with `nodes.ARG_STAR2 not in callee.arg_kinds`, exactly as the reviewer requested. This mirrors the existing ARG_STAR guard (`nodes.ARG_STAR not in callee.arg_kinds`) and directly fixes the root cause: instead of unconditionally exempting all `**kwargs` actuals from the \"Too many arguments\" check, the exemption now only applies when the callee has no `**kwargs` formal in its signature. This means `f(**d)` where `def f(*args: A)` will correctly raise a type error since the callee lacks a `**kwargs` parameter. The change is minimal and scoped precisely to the targeted condition, without modifying the ARG_STAR guard or anything else out of scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Narrow the ARG_STAR2 exemption so it only suppresses \"Too many arguments\" when the callee also has no **kwargs formal (i.e. nodes.ARG_STAR2 not in callee.arg_kinds), mirroring the existing ARG_STAR guard that checks nodes.ARG_STAR not in callee.arg_kinds.",
+        "explicit_targets": [
+          "kind != nodes.ARG_STAR2",
+          "check_for_extra_actual_arguments"
+        ],
+        "must_introduce": [
+          "nodes.ARG_STAR2 not in callee.arg_kinds"
+        ],
+        "must_remove": [
+          "kind != nodes.ARG_STAR2"
+        ],
+        "reported_symptom": "Passing **d to a function that only has *args (no **kwargs formal) silently passes type-checking instead of raising a \"Too many arguments\" error.",
+        "out_of_scope": [
+          "changing the ARG_STAR guard logic",
+          "modifying infer_arg_types_in_context",
+          "adding a new test case for f(**d) with def f(*args)",
+          "removing the existing ARG_STAR not in callee.arg_kinds check"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/mypy/checkexpr.py\n+++ b/mypy/checkexpr.py\n@@ -1409,9 +1409,10 @@\n                     # We accept the other iterables than tuple (including Any)\n                     # as star arguments because they could be empty, resulting no arguments.\n                     (kind != nodes.ARG_STAR or is_non_empty_tuple(actual_types[i])) and\n-                    # Accept all types for double-starred arguments, because they could be empty\n-                    # dictionaries and we can't tell it from their types\n-                    kind != nodes.ARG_STAR2):\n+                    # Accept double-starred arguments only when the callee has no **kwargs\n+                    # formal; if it has one, the argument would already be matched and the\n+                    # elif branch below handles TypedDict/Tuple overshoot checking.\n+                    nodes.ARG_STAR2 not in callee.arg_kinds):\n                 # Extra actual: not matched by a formal argument.\n                 ok = False\n                 if kind != nodes.ARG_NAMED:\n",
+      "written": [
+        "mypy/checkexpr.py"
+      ],
+      "tokens": {
+        "input_tokens": 8389,
+        "output_tokens": 11345,
+        "cache_creation_input_tokens": 31227,
+        "cache_read_input_tokens": 134728
+      },
+      "seconds": 539.6
+    },
+    {
+      "finding_index": 1,
+      "file": "mypy/checkexpr.py",
+      "line": 1106,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:self.named_type('builtins.object')",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:AnyType(TypeOfAny.special_form)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the one-line substitution requested: `AnyType(TypeOfAny.special_form)` \u2192 `self.named_type('builtins.object')` as the value-type argument in the `Mapping` context for unmatched `ARG_STAR2` arguments. This directly removes the underlying cause (the `Any` value type that silences diagnostics) and replaces it with `object`, which preserves the string-keyed mapping hint without suppressing value-type checks. No other lines are touched, so the change is perfectly scoped."
+      },
+      "intent": {
+        "requested_action": "replace_api",
+        "directive": "Replace `AnyType(TypeOfAny.special_form)` with `self.named_type('builtins.object')` as the value-type argument in the `Mapping` context passed to `self.accept` for unmatched `ARG_STAR2` arguments.",
+        "explicit_targets": [
+          "AnyType(TypeOfAny.special_form)",
+          "self.named_type('builtins.object')"
+        ],
+        "must_introduce": [
+          "self.named_type('builtins.object')"
+        ],
+        "must_remove": [
+          "AnyType(TypeOfAny.special_form)"
+        ],
+        "reported_symptom": "Using `AnyType` as the value type in the `Mapping` context suppresses value-type mismatch diagnostics and makes inference less precise for dict literals with typed values (e.g., `f(**{'k': some_typed_expr})`).",
+        "out_of_scope": [
+          "Changing the key type away from `self.named_type('builtins.str')`",
+          "Modifying the `check_for_extra_actual_arguments` logic for ARG_STAR2",
+          "Switching from `typing.Mapping` to a different generic type",
+          "Removing the special-casing of ARG_STAR2 entirely",
+          "Changing where or how `named_generic_type` is called"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/mypy/checkexpr.py\n+++ b/mypy/checkexpr.py\n@@ -1105,7 +1105,7 @@\n             if not t:\n                 if arg_kinds[i] == ARG_STAR2:\n                     res[i] = self.accept(args[i], self.chk.named_generic_type('typing.Mapping',\n-                        [self.named_type('builtins.str'), AnyType(TypeOfAny.special_form)]))\n+                        [self.named_type('builtins.str'), self.named_type('builtins.object')]))\n                 else:\n                     res[i] = self.accept(args[i])\n         assert all(tp is not None for tp in res)\n",
+      "written": [
+        "mypy/checkexpr.py"
+      ],
+      "tokens": {
+        "input_tokens": 5965,
+        "output_tokens": 852,
+        "cache_creation_input_tokens": 3986,
+        "cache_read_input_tokens": 6558
+      },
+      "seconds": 32.6
+    },
+    {
+      "finding_index": 5,
+      "file": "test-data/unit/check-ctypes.test",
+      "line": 185,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds an inline comment directly on the `intarr4(**x)` line explaining why the 'Too many arguments for \"Array\"' error is intentionally no longer raised. This is exactly what the reviewer requested: documenting the intentional trade-off at the precise call site. The comment clearly explains the reasoning (double-starred args cause mypy to skip the check because the dict could be empty at runtime) and labels the behavior as an intentional trade-off. The change is minimal and scoped only to the requested line \u2014 no other changes are made."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add an inline comment on the `intarr4(**x)` test line explaining why the 'Too many arguments for \"Array\"' error is intentionally no longer raised for this pattern.",
+        "explicit_targets": [
+          "intarr4(**x)"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The removal of the expected error `# E: Too many arguments for \\\"Array\\\"` from the test line is silent \u2014 future readers cannot tell whether the absence of an error is intentional or an oversight.",
+        "out_of_scope": [
+          "Re-introducing the 'Too many arguments for Array' error",
+          "Adding a separate test case",
+          "Changing the fix logic in checkexpr.py",
+          "Adding comments elsewhere in the test file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test-data/unit/check-ctypes.test\n+++ b/test-data/unit/check-ctypes.test\n@@ -182,6 +182,6 @@\n intarr4 = ctypes.c_int * 4\n \n x = {\"a\": 1, \"b\": 2}\n-intarr4(**x)\n+intarr4(**x)  # No error: mypy skips \"too many arguments\" when double-starred args are present (the dict could be empty at runtime), so this false-negative is an intentional trade-off of the fix for empty-dict false-positives.\n \n [builtins fixtures/floatdict.pyi]\n",
+      "written": [
+        "test-data/unit/check-ctypes.test"
+      ],
+      "tokens": {
+        "input_tokens": 5028,
+        "output_tokens": 667,
+        "cache_creation_input_tokens": 2742,
+        "cache_read_input_tokens": 5399
+      },
+      "seconds": 24.5
+    },
+    {
+      "finding_index": 4,
+      "file": "test-data/unit/check-kwargs.test",
+      "line": 498,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff expands `testPassingEmptyDictWithStars` exactly as requested: (1) it adds `d: Dict[str, str] = {}` followed by `f(**d)` to cover the typed-but-runtime-empty variable case, (2) it adds `object(**{})` and `object(**d)` to cover the `object(**{})` / `object(**kwds)` scenarios, and (3) it adds a `Base`/`Child` class pair demonstrating `super().__init__(**kwds)` in a multiple-inheritance-style pattern. All additions are inside the single existing test case, not new test cases, matching the reviewer's explicit directive. No other test cases, function signatures, error annotations, or logic files are touched, so scope is clean."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Expand the `testPassingEmptyDictWithStars` test case to also cover: a typed-but-runtime-empty variable (`f(**d)` where `d: Dict[str, str] = {}`), the `super().__init__(**kwds)` multiple-inheritance pattern, and `object(**{})` / `object(**kwds)`.",
+        "explicit_targets": [
+          "testPassingEmptyDictWithStars"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The new test only covers `f(**{})` with a bare empty dict literal, leaving the other reported scenarios (typed empty variable, super().__init__ with **kwds, object(**{})/object(**kwds)) without regression coverage.",
+        "out_of_scope": [
+          "Creating separate test cases for each scenario instead of expanding the existing one",
+          "Changing the function signature of `f`",
+          "Adding error annotations to the new sub-cases",
+          "Modifying other test cases in the file",
+          "Changing checkexpr.py logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test-data/unit/check-kwargs.test\n+++ b/test-data/unit/check-kwargs.test\n@@ -493,7 +493,22 @@\n [builtins fixtures/dict.pyi]\n \n [case testPassingEmptyDictWithStars]\n+from typing import Dict\n+\n def f(): pass\n \n f(**{})\n-[builtins fixtures/dict.pyi]\n+\n+d: Dict[str, str] = {}\n+f(**d)\n+\n+object(**{})\n+object(**d)\n+\n+class Base:\n+    def __init__(self, **kwds: str) -> None: pass\n+\n+class Child(Base):\n+    def __init__(self, **kwds: str) -> None:\n+        super().__init__(**kwds)\n+[builtins fixtures/dict.pyi]\n",
+      "written": [
+        "test-data/unit/check-kwargs.test"
+      ],
+      "tokens": {
+        "input_tokens": 5086,
+        "output_tokens": 1199,
+        "cache_creation_input_tokens": 6609,
+        "cache_read_input_tokens": 46215
+      },
+      "seconds": 50.4
+    },
+    {
+      "finding_index": 3,
+      "file": "test-data/unit/check-kwargs.test",
+      "line": 399,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:# TODO",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a `# TODO` comment directly at the `f(**d)` line in `testPassingKeywordVarArgsToVarArgsOnlyFunction`, explaining exactly why the \"Too many arguments\" error is intentionally not caught for this case. This is precisely what the reviewer requested. The comment accurately describes the root cause (suppression to avoid false positives with empty dicts) and notes the runtime semantics. No other changes are introduced \u2014 no revert of the error check, no changes to other test cases, and no modifications to checkexpr.py. The fix is minimal and targeted."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a comment or TODO at line 399 (the `f(**d)` call in `testPassingKeywordVarArgsToVarArgsOnlyFunction`) explaining why the \"Too many arguments\" error for passing a Dict[Any, Any] as keyword args to a positional-only varargs function is intentionally not caught.",
+        "explicit_targets": [
+          "testPassingKeywordVarArgsToVarArgsOnlyFunction",
+          "f(**d)"
+        ],
+        "must_introduce": [
+          "# TODO"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Removing the `# E: Too many arguments for \"f\"` annotation silences a real semantic error (passing a dict as keyword args to a positional-only varargs function is a runtime error when d is non-empty) with no explanation, harming maintainability.",
+        "out_of_scope": [
+          "Re-introducing the error check / reverting the fix",
+          "Adding a similar comment to the new testPassingEmptyDictWithStars test case",
+          "Adding a comment in checkexpr.py where the check was disabled",
+          "Changing the test to use a TypedDict or more specific type"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test-data/unit/check-kwargs.test\n+++ b/test-data/unit/check-kwargs.test\n@@ -396,7 +396,10 @@\n from typing import Any, Dict\n def f(*args: 'A') -> None: pass\n d = None # type: Dict[Any, Any]\n-f(**d)\n+f(**d)  # TODO: Should be an error (passing a Dict[Any, Any] as keyword args to a\n+        # positional-only varargs function is a runtime error when d is non-empty),\n+        # but \"too many arguments\" checking is suppressed whenever double-starred\n+        # arguments are present, to avoid false positives with empty dicts (see #5580).\n class A: pass\n [builtins fixtures/dict.pyi]\n \n",
+      "written": [
+        "test-data/unit/check-kwargs.test"
+      ],
+      "tokens": {
+        "input_tokens": 5261,
+        "output_tokens": 886,
+        "cache_creation_input_tokens": 4575,
+        "cache_read_input_tokens": 21147
+      },
+      "seconds": 38.3
+    },
+    {
+      "finding_index": 2,
+      "file": "test-data/unit/check-typeddict.test",
+      "line": 1587,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:td_extra",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:f_minimal",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly what the reviewer requested: a new `TDExtra` TypedDict with extra keys (`x`, `y`, `z`), a `f_minimal` function accepting only `x`, a `td_extra` variable, and two test lines `f_minimal(**td_extra, **d)` and `f_minimal(**d, **td_extra)` both expecting \"Too many arguments\" errors. This guards the `elif` branch for TypedDict-specific extra-key error reporting even when `Dict[Any, Any]` is present. The diff does not revert the existing `f2(**td, **d)` / `f2(**d, **td)` lines (which the reviewer said should remain without errors), does not touch `checkexpr.py`, and introduces no other unrelated changes."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a test case where a TypedDict with extra keys not accepted by the callee is passed with **td_extra and **d, to verify the TypedDict-specific \"Too many arguments\" error still fires via the elif branch even when Dict[Any, Any] is exempt.",
+        "explicit_targets": [
+          "check-typeddict.test"
+        ],
+        "must_introduce": [
+          "td_extra",
+          "f_minimal"
+        ],
+        "must_remove": [],
+        "reported_symptom": "No test guards against regressions where a TypedDict with extra keys combined with **d (Dict[Any, Any]) silently stops raising errors.",
+        "out_of_scope": [
+          "reverting the removal of the existing f2(**td, **d) / f2(**d, **td) error comments",
+          "changing the ARG_STAR2 exemption logic in checkexpr.py",
+          "adding tests for other combinations of TypedDict and Dict[Any, Any]"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test-data/unit/check-typeddict.test\n+++ b/test-data/unit/check-typeddict.test\n@@ -1586,6 +1586,15 @@\n f1(**d, **td)\n f2(**td, **d)\n f2(**d, **td)\n+\n+TDExtra = TypedDict('TDExtra', {'x': int, 'y': str, 'z': bytes})\n+\n+def f_minimal(x: int) -> None: ...\n+\n+td_extra: TDExtra\n+\n+f_minimal(**td_extra, **d)  # E: Too many arguments for \"f_minimal\"\n+f_minimal(**d, **td_extra)  # E: Too many arguments for \"f_minimal\"\n [builtins fixtures/dict.pyi]\n \n [case testTypedDictNonMappingMethods]\n",
+      "written": [
+        "test-data/unit/check-typeddict.test"
+      ],
+      "tokens": {
+        "input_tokens": 5415,
+        "output_tokens": 895,
+        "cache_creation_input_tokens": 3699,
+        "cache_read_input_tokens": 5965
+      },
+      "seconds": 33.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 35144,
+    "output_tokens": 15844,
+    "cache_creation_input_tokens": 52838,
+    "cache_read_input_tokens": 220012
+  },
+  "diff": "diff --git a/mypy/checkexpr.py b/mypy/checkexpr.py\nindex 6b73b063c..a3021b668 100644\n--- a/mypy/checkexpr.py\n+++ b/mypy/checkexpr.py\n@@ -1105,7 +1105,7 @@ class ExpressionChecker(ExpressionVisitor[Type]):\n             if not t:\n                 if arg_kinds[i] == ARG_STAR2:\n                     res[i] = self.accept(args[i], self.chk.named_generic_type('typing.Mapping',\n-                        [self.named_type('builtins.str'), AnyType(TypeOfAny.special_form)]))\n+                        [self.named_type('builtins.str'), self.named_type('builtins.object')]))\n                 else:\n                     res[i] = self.accept(args[i])\n         assert all(tp is not None for tp in res)\n@@ -1409,9 +1409,10 @@ class ExpressionChecker(ExpressionVisitor[Type]):\n                     # We accept the other iterables than tuple (including Any)\n                     # as star arguments because they could be empty, resulting no arguments.\n                     (kind != nodes.ARG_STAR or is_non_empty_tuple(actual_types[i])) and\n-                    # Accept all types for double-starred arguments, because they could be empty\n-                    # dictionaries and we can't tell it from their types\n-                    kind != nodes.ARG_STAR2):\n+                    # Accept double-starred arguments only when the callee has no **kwargs\n+                    # formal; if it has one, the argument would already be matched and the\n+                    # elif branch below handles TypedDict/Tuple overshoot checking.\n+                    nodes.ARG_STAR2 not in callee.arg_kinds):\n                 # Extra actual: not matched by a formal argument.\n                 ok = False\n                 if kind != nodes.ARG_NAMED:\ndiff --git a/test-data/unit/check-ctypes.test b/test-data/unit/check-ctypes.test\nindex 5771f4c24..e5a2c3dc9 100644\n--- a/test-data/unit/check-ctypes.test\n+++ b/test-data/unit/check-ctypes.test\n@@ -182,6 +182,6 @@ import ctypes\n intarr4 = ctypes.c_int * 4\n \n x = {\"a\": 1, \"b\": 2}\n-intarr4(**x)\n+intarr4(**x)  # No error: mypy skips \"too many arguments\" when double-starred args are present (the dict could be empty at runtime), so this false-negative is an intentional trade-off of the fix for empty-dict false-positives.\n \n [builtins fixtures/floatdict.pyi]\ndiff --git a/test-data/unit/check-kwargs.test b/test-data/unit/check-kwargs.test\nindex 27c801b11..90a11eb51 100644\n--- a/test-data/unit/check-kwargs.test\n+++ b/test-data/unit/check-kwargs.test\n@@ -396,7 +396,10 @@ class A: pass\n from typing import Any, Dict\n def f(*args: 'A') -> None: pass\n d = None # type: Dict[Any, Any]\n-f(**d)\n+f(**d)  # TODO: Should be an error (passing a Dict[Any, Any] as keyword args to a\n+        # positional-only varargs function is a runtime error when d is non-empty),\n+        # but \"too many arguments\" checking is suppressed whenever double-starred\n+        # arguments are present, to avoid false positives with empty dicts (see #5580).\n class A: pass\n [builtins fixtures/dict.pyi]\n \n@@ -493,7 +496,22 @@ g(**m)  # TODO: Should be an error\n [builtins fixtures/dict.pyi]\n \n [case testPassingEmptyDictWithStars]\n+from typing import Dict\n+\n def f(): pass\n \n f(**{})\n+\n+d: Dict[str, str] = {}\n+f(**d)\n+\n+object(**{})\n+object(**d)\n+\n+class Base:\n+    def __init__(self, **kwds: str) -> None: pass\n+\n+class Child(Base):\n+    def __init__(self, **kwds: str) -> None:\n+        super().__init__(**kwds)\n [builtins fixtures/dict.pyi]\ndiff --git a/test-data/unit/check-typeddict.test b/test-data/unit/check-typeddict.test\nindex c58ccd521..ab2620f98 100644\n--- a/test-data/unit/check-typeddict.test\n+++ b/test-data/unit/check-typeddict.test\n@@ -1586,6 +1586,15 @@ f1(**td, **d)\n f1(**d, **td)\n f2(**td, **d)\n f2(**d, **td)\n+\n+TDExtra = TypedDict('TDExtra', {'x': int, 'y': str, 'z': bytes})\n+\n+def f_minimal(x: int) -> None: ...\n+\n+td_extra: TDExtra\n+\n+f_minimal(**td_extra, **d)  # E: Too many arguments for \"f_minimal\"\n+f_minimal(**d, **td_extra)  # E: Too many arguments for \"f_minimal\"\n [builtins fixtures/dict.pyi]\n \n [case testTypedDictNonMappingMethods]\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_is_valid_keyword_var_arg_accepts_dict_nothing_nothing_mapping FAILED [100%]\n\n=================================== FAILURES ===================================\n______ test_is_valid_keyword_var_arg_accepts_dict_nothing_nothing_mapping ______\ntest_review_comment_0.py:28: in test_is_valid_keyword_var_arg_accepts_dict_nothing_nothing_mapping\n    assert \"UninhabitedType\" in body, (\nE   AssertionError: Expected is_valid_keyword_var_arg to accept Mapping[UninhabitedType(), UninhabitedType()] as valid **kwargs (to avoid false negatives caused by dict[<nothing>, <nothing>] inference). This should be present after the fix, and absent before it.\nE   assert 'UninhabitedType' in '        \"\"\"Is a type valid as a **kwargs argument?\"\"\"\\n        if self.chk.options.python_version[0] >= 3:\\n            return is_subtype(typ, self.chk.named_generic_type(\\n                \\'typing.Mapping\\', [self.named_type(\\'builtins.str\\'),\\n                                   AnyType(TypeOfAny.special_form)]))\\n        else:\\n            return (\\n                is_subtype(typ, self.chk.named_generic_type(\\n                    \\'typing.Mapping\\',\\n                    [self.named_type(\\'builtins.str\\'),\\n                     AnyType(TypeOfAny.special_form)]))\\n                or\\n                is_subtype(typ, self.chk.named_generic_type(\\n                    \\'typing.Mapping\\',\\n                    [self.named_type(\\'builtins.unicode\\'),\\n                     AnyType(TypeOfAny.special_form)])))\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_is_valid_keyword_var_arg_accepts_dict_nothing_nothing_mapping\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.33s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 798.3,
+  "log": [
+    "07:39:10 history: harvest failed (HTTPStatusError: Server error '503 Service Unavailable' for url 'https://api.github.com/repos/python/mypy/pulls/9453/commits?per_page=100'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/); running without it",
+    "07:39:15 repo map [jedi]: 8 symbols, 7 defs, 12 refs",
+    "07:39:15 precedents: []",
+    "07:39:23 intent: fix_bug \u2014 Narrow the ARG_STAR2 exemption so it only suppresses \"Too many arguments\" when the callee also has no **kwargs formal (i.e. nodes.ARG_STAR2 not in callee.arg_kinds), mirroring the existing ARG_STAR guard that checks nodes.ARG_STAR not in callee.arg_kinds.",
+    "07:39:28   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1385, \"end_line\": 1445}",
+    "07:40:06   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1407, \"end_line\": 1415}",
+    "07:40:22   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:kind != nodes.ARG_STAR2: reviewer asked to remove/replace `kind != nodes.ARG_STAR2` but the fix keeps it",
+    "07:42:04   tool submit: accepted",
+    "07:44:27 judge rejected attempt 1: The diff has logically inverted logic. The new condition `not (kind == nodes.ARG_STAR2 and nodes.ARG_STAR2 not in callee.arg_kinds)` evaluates to `False` (suppresses error) exactly when kind==ARG_STAR2 AND the callee has no **kwargs formal \u2014 which is the f(**d)/def f(*args) case the reviewer says SHOULD produce an error. For f(**d) where def f(*args): `not(True and True)` = False \u2192 error suppressed (wrong). The correct condition should be `not (kind == nodes.ARG_STAR2 and nodes.ARG_STAR2 in callee.arg_kinds)` (using `in` instead of `not in`), which would suppress only when the callee actually has a **kwargs formal that can absorb the argument. While the diff does syntactically introduce `nodes.ARG_STAR2 not in callee.arg_kinds` and remove `kind != nodes.ARG_STAR2` as requested, the boolean combination is backwards, so the root cause (silent acceptance of f(**d) where def f(*args)) remains unfixed.",
+    "07:44:59   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1385, \"end_line\": 1450}",
+    "07:46:40   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1407, \"end_line\": 1446}",
+    "07:47:06   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checkexpr.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "07:47:08   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1407, \"end_line\": 1415}",
+    "07:47:16   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: mypy/checkexpr.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "07:47:18   tool search_code: {\"pattern\": \"Accept all types for double-starred\"}",
+    "07:47:25   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:kind != nodes.ARG_STAR2: reviewer asked to remove/replace `kind != nodes.ARG_STAR2` but the fix keeps it",
+    "07:48:01   tool submit: accepted",
+    "07:48:14 repo map [jedi]: 3 symbols, 3 defs, 12 refs",
+    "07:48:14 precedents: []",
+    "07:48:22 intent: replace_api \u2014 Replace `AnyType(TypeOfAny.special_form)` with `self.named_type('builtins.object')` as the value-type argument in the `Mapping` context passed to `self.accept` for unmatched `ARG_STAR2` arguments.",
+    "07:48:25   tool read_file: {\"path\": \"mypy/checkexpr.py\", \"start_line\": 1103, \"end_line\": 1112}",
+    "07:48:36   tool submit: accepted",
+    "07:48:42 repo map [jedi]: 2 symbols, 2 defs, 2 refs",
+    "07:48:42 precedents: []",
+    "07:48:49 intent: add_handling \u2014 Add an inline comment on the `intarr4(**x)` test line explaining why the 'Too many arguments for \"Array\"' error is intentionally no longer raised for this pattern.",
+    "07:48:52   tool read_file: {\"path\": \"test-data/unit/check-ctypes.test\", \"start_line\": 180, \"end_line\": 190}",
+    "07:49:01   tool submit: accepted",
+    "07:49:07 repo map [jedi]: 1 symbols, 1 defs, 5 refs",
+    "07:49:07 precedents: []",
+    "07:49:15 intent: add_handling \u2014 Expand the `testPassingEmptyDictWithStars` test case to also cover: a typed-but-runtime-empty variable (`f(**d)` where `d: Dict[str, str] = {}`), the `super().__init__(**kwds)` multiple-inheritance pattern, and `object(**{})` / `object(**kwds)`.",
+    "07:49:17   tool read_file: {\"path\": \"test-data/unit/check-kwargs.test\", \"start_line\": 490, \"end_line\": 499}",
+    "07:49:18   tool search_code: {\"pattern\": \"super\\\\(\\\\)\\\\.__init__.*\\\\*\\\\*\"}",
+    "07:49:20   tool search_code: {\"pattern\": \"\\\\[case test.*super.*init\\\\|super.*kwargs\\\\|multiple.*inherit\"}",
+    "07:49:21   tool search_code: {\"pattern\": \"builtins fixtures/dict.pyi.*\\\\[typing\\\\]\"}",
+    "07:49:22   tool search_code: {\"pattern\": \"\\\\[builtins fixtures/dict.pyi\\\\]\\\\n\\\\[typing\\\\]\"}",
+    "07:49:23   tool search_code: {\"pattern\": \"from typing import Dict.*check-kwargs\"}",
+    "07:49:24   tool search_code: {\"pattern\": \"from typing import Dict\"}",
+    "07:49:27   tool read_file: {\"path\": \"test-data/unit/check-kwargs.test\", \"start_line\": 460, \"end_line\": 499}",
+    "07:49:31   tool search_code: {\"pattern\": \"\\\\[builtins fixtures/dict.pyi\\\\].*\\\\[typing fixtures\"}",
+    "07:49:31   tool search_code: {\"pattern\": \"object\\\\(\\\\*\\\\*\\\\{\\\\}\\\\)\"}",
+    "07:49:33   tool search_code: {\"pattern\": \"super\\\\(\\\\)\\\\.__init__\\\\(\\\\*\\\\*\"}",
+    "07:49:34   tool search_code: {\"pattern\": \"\\\\[typing fixtures/typing-medium.pyi\\\\]\"}",
+    "07:49:35   tool search_code: {\"pattern\": \"from typing import Dict.*check-kwargs.test\"}",
+    "07:49:36   tool search_code: {\"pattern\": \"super\\\\(\\\\)\\\\.__init__.*\\\\*\\\\*kwds\"}",
+    "07:49:48   tool submit: accepted",
+    "07:49:57 repo map [jedi]: 2 symbols, 2 defs, 7 refs",
+    "07:49:57 precedents: []",
+    "07:50:06 intent: add_handling \u2014 Add a comment or TODO at line 399 (the `f(**d)` call in `testPassingKeywordVarArgsToVarArgsOnlyFunction`) explaining why the \"Too many arguments\" error for passing a Dict[Any, Any] as keyword args to a positional-only varargs function is intentionally not caught.",
+    "07:50:10   tool read_file: {\"path\": \"test-data/unit/check-kwargs.test\", \"start_line\": 395, \"end_line\": 402}",
+    "07:50:20   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: test-data/unit/check-kwargs.test: `old` text found 2 times; it must match exactly once (include surrounding lines)",
+    "07:50:22   tool search_code: {\"pattern\": \"f\\\\(\\\\*\\\\*d\\\\)\\\\nclass A: pass\\\\n\\\\[builtins fixtures/dict\\\\.pyi\\\\]\"}",
+    "07:50:23   tool read_file: {\"path\": \"test-data/unit/check-kwargs.test\", \"start_line\": 370, \"end_line\": 402}",
+    "07:50:29   tool submit: accepted",
+    "07:50:36 repo map [jedi]: 3 symbols, 3 defs, 9 refs",
+    "07:50:36 precedents: []",
+    "07:50:44 intent: add_handling \u2014 Add a test case where a TypedDict with extra keys not accepted by the callee is passed with **td_extra and **d, to verify the TypedDict-specific \"Too many arguments\" error still fires via the elif branch even when Dict[Any, Any] is exempt.",
+    "07:50:46   tool read_file: {\"path\": \"test-data/unit/check-typeddict.test\", \"start_line\": 1565, \"end_line\": 1595}",
+    "07:51:00   tool submit: accepted"
+  ]
+}

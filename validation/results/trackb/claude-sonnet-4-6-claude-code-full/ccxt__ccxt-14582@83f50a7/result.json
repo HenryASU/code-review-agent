@@ -1,0 +1,314 @@
+{
+  "instance_id": "ccxt__ccxt-14582@83f50a7",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 4,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 21
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "js/base/Exchange.js",
+      "line": 2090,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it moves the `null`/`undefined` guard from inside the loop body to the top of `findBroadlyMatchedKey` as an early return. This eliminates the wasteful O(n) iteration when `string` is null/undefined (the root cause), since the function now returns immediately before the loop begins. The guard condition itself (`=== undefined || === null`) is unchanged, no callers were modified, and no other unrelated changes were introduced. The scope is tight and correct."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Move the null/undefined guard out of the loop body and place it as an early-return at the top of `findBroadlyMatchedKey`, before the loop begins.",
+        "explicit_targets": [
+          "findBroadlyMatchedKey"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When `string` is `null` or `undefined`, the function still iterates over every key in `broad` before returning `undefined`, which is wasteful.",
+        "out_of_scope": [
+          "Changing the guard condition itself (e.g. using typeof or a helper method)",
+          "Modifying callers such as throwBroadlyMatchedException",
+          "Adding additional input validation beyond the null/undefined check",
+          "Replacing indexOf with this.inArray()"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/js/base/Exchange.js\n+++ b/js/base/Exchange.js\n@@ -2084,13 +2084,14 @@\n \n     findBroadlyMatchedKey (broad, string) {\n         // a helper for matching error strings exactly vs broadly\n+        if (string === undefined || string === null) { // #issues/12698\n+            return undefined;\n+        }\n         const keys = Object.keys (broad);\n         for (let i = 0; i < keys.length; i++) {\n             const key = keys[i];\n-            if (string !== undefined && string !== null) { // #issues/12698\n-                if (string.indexOf (key) >= 0) {\n-                    return key;\n-                }\n+            if (string.indexOf (key) >= 0) {\n+                return key;\n             }\n         }\n         return undefined;\n",
+      "written": [
+        "js/base/Exchange.js"
+      ],
+      "tokens": {
+        "input_tokens": 5861,
+        "output_tokens": 644,
+        "cache_creation_input_tokens": 3645,
+        "cache_read_input_tokens": 6374
+      },
+      "seconds": 28.5
+    },
+    {
+      "finding_index": 2,
+      "file": "js/base/Exchange.js",
+      "line": 2072,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:string !== undefined",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:string !== null",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `if (string === undefined || string === null) { return; }` immediately before the `if (string in exact)` check in `throwExactlyMatchedException`, which is exactly what the review comment requested. It mirrors the defensive guard already present in `findBroadlyMatchedKey`, directly addressing the root inconsistency rather than masking it. No unrelated code is touched \u2014 `findBroadlyMatchedKey`, `throwBroadlyMatchedException`, and other functions are left unchanged. All three criteria are satisfied."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a null/undefined guard on `string` inside `throwExactlyMatchedException` before the `if (string in exact)` check, mirroring the defensive pattern applied to `findBroadlyMatchedKey`.",
+        "explicit_targets": [
+          "throwExactlyMatchedException",
+          "string in exact"
+        ],
+        "must_introduce": [
+          "string !== undefined",
+          "string !== null"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When `string` is `null`/`undefined` and a key in `exact` happens to also be `null` or `undefined`, the `in` operator would match unexpectedly \u2014 behaviour that is inconsistent with the guard already added to `findBroadlyMatchedKey`.",
+        "out_of_scope": [
+          "changing the guard pattern in findBroadlyMatchedKey",
+          "refactoring throwBroadlyMatchedException",
+          "adding a guard to the broad-match path",
+          "converting the in-check to a hasOwnProperty call",
+          "adding a guard for the `exact` parameter itself"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/js/base/Exchange.js\n+++ b/js/base/Exchange.js\n@@ -2070,6 +2070,9 @@\n     }\n \n     throwExactlyMatchedException (exact, string, message) {\n+        if (string === undefined || string === null) { // #issues/12698\n+            return;\n+        }\n         if (string in exact) {\n             throw new exact[string] (message);\n         }\n",
+      "written": [
+        "js/base/Exchange.js"
+      ],
+      "tokens": {
+        "input_tokens": 6063,
+        "output_tokens": 766,
+        "cache_creation_input_tokens": 4307,
+        "cache_read_input_tokens": 6880
+      },
+      "seconds": 31.2
+    },
+    {
+      "finding_index": 0,
+      "file": "python/ccxt/base/exchange.py",
+      "line": 2851,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `if string is None: return None` at the very top of `find_broadly_matched_key`, which is precisely the guard requested. This eliminates the root cause: the `AttributeError` can no longer be raised because the function exits early before ever calling `string.find(key)`. The change is minimal and touches only the exact lines needed \u2014 no other functions or unrelated code are modified."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add a None-guard at the top of `find_broadly_matched_key` so that when `string` is `None` the function returns `None` immediately instead of raising `AttributeError` on `string.find(key)`.",
+        "explicit_targets": [
+          "find_broadly_matched_key"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When `string` is `None`, `string.find(key)` raises `AttributeError: 'NoneType' object has no attribute 'find'`, crashing instead of gracefully returning `None`.",
+        "out_of_scope": [
+          "changing the guard form to `string = str(string)` instead of `if string is None: return None`",
+          "updating `throw_broadly_matched_exception`",
+          "adding a None-check in `throw_exactly_matched_exception`",
+          "mirroring any other JS-to-Python sync changes beyond this guard"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/python/ccxt/base/exchange.py\n+++ b/python/ccxt/base/exchange.py\n@@ -2845,6 +2845,8 @@\n \n     def find_broadly_matched_key(self, broad, string):\n         # a helper for matching error strings exactly vs broadly\n+        if string is None:\n+            return None\n         keys = list(broad.keys())\n         for i in range(0, len(keys)):\n             key = keys[i]\n",
+      "written": [
+        "python/ccxt/base/exchange.py"
+      ],
+      "tokens": {
+        "input_tokens": 5890,
+        "output_tokens": 731,
+        "cache_creation_input_tokens": 3781,
+        "cache_read_input_tokens": 6590
+      },
+      "seconds": 26.5
+    },
+    {
+      "finding_index": 3,
+      "file": "python/ccxt/base/exchange.py",
+      "line": 2837,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:if string is None: return",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the requested `if string is None: return` guard at the top of `throw_exactly_matched_exception`, matching the must_introduce directive precisely. It fixes the root cause by making the early-return intent explicit rather than relying on the implicit `None in dict \u2192 False` behavior. No other functions or logic are touched, keeping the change tightly scoped to what was asked."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a `if string is None: return` guard at the top of `throw_exactly_matched_exception` to prevent silently skipping exception throwing when `string` is `None`.",
+        "explicit_targets": [
+          "throw_exactly_matched_exception"
+        ],
+        "must_introduce": [
+          "if string is None: return"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When `string` is `None`, `throw_exactly_matched_exception` silently skips raising an exception instead of returning early, inconsistent with the sibling `find_broadly_matched_key` which already has such a guard.",
+        "out_of_scope": [
+          "Adding a None-check in `throw_broadly_matched_exception`",
+          "Modifying `find_broadly_matched_key`",
+          "Changing the behavior when `string` is not None",
+          "Adding None-checks for `exact` or `message` parameters",
+          "Porting the fix to the JS counterpart `throwExactlyMatchedException`"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/python/ccxt/base/exchange.py\n+++ b/python/ccxt/base/exchange.py\n@@ -2835,6 +2835,8 @@\n         return [type, params]\n \n     def throw_exactly_matched_exception(self, exact, string, message):\n+        if string is None:\n+            return\n         if string in exact:\n             raise exact[string](message)\n \n",
+      "written": [
+        "python/ccxt/base/exchange.py"
+      ],
+      "tokens": {
+        "input_tokens": 5922,
+        "output_tokens": 674,
+        "cache_creation_input_tokens": 4091,
+        "cache_read_input_tokens": 6842
+      },
+      "seconds": 29.4
+    }
+  ],
+  "usage": {
+    "input_tokens": 23736,
+    "output_tokens": 2815,
+    "cache_creation_input_tokens": 15824,
+    "cache_read_input_tokens": 26686
+  },
+  "diff": "diff --git a/js/base/Exchange.js b/js/base/Exchange.js\nindex 630fdbb41a..2ba1580954 100644\n--- a/js/base/Exchange.js\n+++ b/js/base/Exchange.js\n@@ -2070,6 +2070,9 @@ module.exports = class Exchange {\n     }\n \n     throwExactlyMatchedException (exact, string, message) {\n+        if (string === undefined || string === null) { // #issues/12698\n+            return;\n+        }\n         if (string in exact) {\n             throw new exact[string] (message);\n         }\n@@ -2084,13 +2087,14 @@ module.exports = class Exchange {\n \n     findBroadlyMatchedKey (broad, string) {\n         // a helper for matching error strings exactly vs broadly\n+        if (string === undefined || string === null) { // #issues/12698\n+            return undefined;\n+        }\n         const keys = Object.keys (broad);\n         for (let i = 0; i < keys.length; i++) {\n             const key = keys[i];\n-            if (string !== undefined && string !== null) { // #issues/12698\n-                if (string.indexOf (key) >= 0) {\n-                    return key;\n-                }\n+            if (string.indexOf (key) >= 0) {\n+                return key;\n             }\n         }\n         return undefined;\ndiff --git a/python/ccxt/base/exchange.py b/python/ccxt/base/exchange.py\nindex 73e5210130..ada3a20448 100644\n--- a/python/ccxt/base/exchange.py\n+++ b/python/ccxt/base/exchange.py\n@@ -2835,6 +2835,8 @@ class Exchange(object):\n         return [type, params]\n \n     def throw_exactly_matched_exception(self, exact, string, message):\n+        if string is None:\n+            return\n         if string in exact:\n             raise exact[string](message)\n \n@@ -2845,6 +2847,8 @@ class Exchange(object):\n \n     def find_broadly_matched_key(self, broad, string):\n         # a helper for matching error strings exactly vs broadly\n+        if string is None:\n+            return None\n         keys = list(broad.keys())\n         for i in range(0, len(keys)):\n             key = keys[i]\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 0 items / 1 error\n\n==================================== ERRORS ====================================\n________________________ ERROR collecting test session _________________________\n/usr/local/lib/python3.10/site-packages/_pytest/python.py:507: in importtestmodule\n    mod = import_path(\n/usr/local/lib/python3.10/site-packages/_pytest/pathlib.py:587: in import_path\n    importlib.import_module(module_name)\n/usr/local/lib/python3.10/importlib/__init__.py:126: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n<frozen importlib._bootstrap>:1050: in _gcd_import\n    ???\n<frozen importlib._bootstrap>:1027: in _find_and_load\n    ???\n<frozen importlib._bootstrap>:1006: in _find_and_load_unlocked\n    ???\n<frozen importlib._bootstrap>:688: in _load_unlocked\n    ???\n/usr/local/lib/python3.10/site-packages/_pytest/assertion/rewrite.py:188: in exec_module\n    source_stat, co = _rewrite_test(fn, self.config)\n/usr/local/lib/python3.10/site-packages/_pytest/assertion/rewrite.py:357: in _rewrite_test\n    tree = ast.parse(source, filename=strfn)\n/usr/local/lib/python3.10/ast.py:50: in parse\n    return compile(source, filename, mode, flags,\nE     File \"/workspace/test_review_comment_0.py\", line 1\nE       const Exchange = require('/workspace/js/base/Exchange.js');\nE             ^^^^^^^^\nE   SyntaxError: invalid syntax\n=========================== short test summary info ============================\nERROR ../dev\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n=============================== 1 error in 0.12s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 964.0,
+  "log": [
+    "08:30:39 history: 21 threads from PRs merged before 2022-08-03",
+    "08:30:44 repo map [jedi]: 3 symbols, 1 defs, 0 refs",
+    "08:30:44 precedents: [(14525, 13.474), (14509, 10.286), (14500, 8.524), (14564, 7.495)]",
+    "08:30:50 intent: refactor \u2014 Move the null/undefined guard out of the loop body and place it as an early-return at the top of `findBroadlyMatchedKey`, before the loop begins.",
+    "08:30:54   tool read_file: {\"path\": \"js/base/Exchange.js\", \"start_line\": 2085, \"end_line\": 2097}",
+    "08:31:01   tool submit: accepted",
+    "08:31:09 repo map [jedi]: 4 symbols, 0 defs, 10 refs",
+    "08:31:09 precedents: [(14542, 4.257), (14522, 3.545), (14525, 3.434), (14522, 3.318)]",
+    "08:31:18 intent: add_handling \u2014 Add a null/undefined guard on `string` inside `throwExactlyMatchedException` before the `if (string in exact)` check, mirroring the defensive pattern applied to `findBroadlyMatchedKey`.",
+    "08:31:21   tool read_file: {\"path\": \"js/base/Exchange.js\", \"start_line\": 2072, \"end_line\": 2100}",
+    "08:31:33   tool submit: accepted",
+    "08:31:41 repo map [jedi]: 3 symbols, 2 defs, 4 refs",
+    "08:31:41 precedents: [(14525, 15.714), (14509, 13.972), (14500, 10.422), (14542, 10.377)]",
+    "08:31:48 intent: fix_bug \u2014 Add a None-guard at the top of `find_broadly_matched_key` so that when `string` is `None` the function returns `None` immediately instead of raising `AttributeError` on `string.find(key)`.",
+    "08:31:51   tool read_file: {\"path\": \"python/ccxt/base/exchange.py\", \"start_line\": 2846, \"end_line\": 2854}",
+    "08:32:01   tool submit: accepted",
+    "08:32:07 repo map [jedi]: 5 symbols, 0 defs, 12 refs",
+    "08:32:07 precedents: [(14509, 7.565), (14522, 7.033), (14542, 6.171), (14522, 5.175)]",
+    "08:32:15 intent: add_handling \u2014 Add a `if string is None: return` guard at the top of `throw_exactly_matched_exception` to prevent silently skipping exception throwing when `string` is `None`.",
+    "08:32:17   tool read_file: {\"path\": \"python/ccxt/base/exchange.py\", \"start_line\": 2837, \"end_line\": 2850}",
+    "08:32:29   tool submit: accepted"
+  ]
+}

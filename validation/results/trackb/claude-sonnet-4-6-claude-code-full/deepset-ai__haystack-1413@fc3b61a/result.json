@@ -1,0 +1,697 @@
+{
+  "instance_id": "deepset-ai__haystack-1413@fc3b61a",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 8,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 1,
+    "test_pass_rate": 0.3333333333333333
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 103
+  },
+  "findings": [
+    {
+      "finding_index": 2,
+      "file": "haystack/pipeline.py",
+      "line": 1312,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:if document.embedding is not None",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `if document.embedding is not None:` exactly as required, guarding the `query_by_embedding` call so that `None` is never passed as `query_emb`. The reviewer explicitly allowed either skipping or raising a clear error, and the fix chooses the skip path \u2014 a valid option per the intent. The root cause (unconditional use of `document.embedding` regardless of its value) is removed rather than masked. No out-of-scope changes are present: the return type/shape of `return_ids`, `update_embeddings`, the reset of `return_embedding`, and logging are all untouched."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a guard on `document.embedding` before the `query_by_embedding` call so that a `None` embedding is either skipped or raises a clear error instead of propagating `None` as `query_emb`.",
+        "explicit_targets": [
+          "document.embedding",
+          "query_by_embedding"
+        ],
+        "must_introduce": [
+          "if document.embedding is not None"
+        ],
+        "must_remove": [],
+        "reported_symptom": "When a document's embedding is None (e.g., `update_embeddings` was never run or a document was skipped), `None` is passed as `query_emb` to `query_by_embedding`, causing a runtime error in the underlying document store.",
+        "out_of_scope": [
+          "Changing the return type or shape of `return_ids`",
+          "Adding a check that all requested document IDs were found",
+          "Modifying `update_embeddings` to prevent None embeddings at write time",
+          "Resetting `self.document_store.return_embedding` after the loop",
+          "Logging a warning instead of raising an error"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1308,11 +1308,12 @@\n         return_ids: list = []\n         self.document_store.return_embedding = True  # type: ignore\n         for document in self.document_store.get_documents_by_id(ids=document_ids):\n-            found_ids: list = []\n-            for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n-                                                                         return_embedding=False,\n-                                                                         top_k=top_k):\n-                found_ids.append(found_document.id)\n-            return_ids.append(found_ids)\n+            if document.embedding is not None:\n+                found_ids: list = []\n+                for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n+                                                                             return_embedding=False,\n+                                                                             top_k=top_k):\n+                    found_ids.append(found_document.id)\n+                return_ids.append(found_ids)\n \n         return return_ids\n",
+      "written": [
+        "haystack/pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 9688,
+        "output_tokens": 834,
+        "cache_creation_input_tokens": 10609,
+        "cache_read_input_tokens": 19037
+      },
+      "seconds": 41.7
+    },
+    {
+      "finding_index": 3,
+      "file": "haystack/pipeline.py",
+      "line": 1312,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff implements approach (b) from the reviewer's suggestion: it requests `top_k + 1` results from `query_by_embedding`, then filters out the source document ID during accumulation, and finally slices to `top_k` to ensure exactly that many results are returned. This directly addresses the reported symptom (source document polluting its own similarity results) by removing the self-match at the root \u2014 the query itself is widened to compensate for the excluded slot, so callers receive exactly `top_k` *other* similar documents. The change is tightly scoped to the three lines inside the loop and the return statement; no unrelated code is touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Exclude the source document from the `query_by_embedding` results so that only other similar documents are returned.",
+        "explicit_targets": [
+          "found_ids",
+          "query_by_embedding",
+          "top_k"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The source document is maximally similar to itself and will almost always appear as the top-1 result in its own returned list, polluting the \"most similar other documents\" output.",
+        "out_of_scope": [
+          "changing the return type of run()",
+          "adding a parameter to let callers opt in/out of self-exclusion",
+          "deduplicating across multiple input document_ids",
+          "modifying top_k default value"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer offers two equivalent approaches: (a) filter `document.id` out of `found_ids` after the fact, or (b) pass `top_k + 1` to `query_by_embedding` and then drop the source document so the final list still contains exactly `top_k` results. Which approach should be implemented?"
+      },
+      "diff": "--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1312,8 +1312,9 @@\n                 found_ids: list = []\n                 for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n                                                                              return_embedding=False,\n-                                                                             top_k=top_k):\n-                    found_ids.append(found_document.id)\n-                return_ids.append(found_ids)\n+                                                                             top_k=top_k + 1):\n+                    if found_document.id != document.id:\n+                        found_ids.append(found_document.id)\n+                return_ids.append(found_ids[:top_k])\n \n         return return_ids\n",
+      "written": [
+        "haystack/pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 8894,
+        "output_tokens": 939,
+        "cache_creation_input_tokens": 7928,
+        "cache_read_input_tokens": 17912
+      },
+      "seconds": 43.5
+    },
+    {
+      "finding_index": 1,
+      "file": "haystack/pipeline.py",
+      "line": 1309,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:try",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:finally",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it saves the original value of `self.document_store.return_embedding` into `original_return_embedding` before setting it to `True`, wraps the loop body in a `try` block, and restores the original value in a `finally` clause. This directly addresses the root cause (permanent mutation of global state) rather than masking the symptom. No unrelated changes were made \u2014 the loop logic, indentation adjustments are purely structural consequences of introducing the try/finally block, and no other behavior was altered."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Save the original value of `self.document_store.return_embedding` before setting it to `True` and restore it in a `try/finally` block so the global document store state is not permanently mutated after `run()` returns.",
+        "explicit_targets": [
+          "self.document_store.return_embedding",
+          "run"
+        ],
+        "must_introduce": [
+          "try",
+          "finally"
+        ],
+        "must_remove": [],
+        "reported_symptom": "After any call to `run()`, all subsequent operations on the document store return embeddings, increasing memory consumption and potentially breaking callers who expect embeddings to be absent.",
+        "out_of_scope": [
+          "switching to a per-call parameter on get_documents_by_id instead of the try/finally approach",
+          "removing the return_embedding mutation entirely and passing return_embedding=True as a parameter to get_documents_by_id",
+          "changing the return type of run()",
+          "refactoring the loop logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1306,15 +1306,19 @@\n         :param top_k: How many documents id to return against single document\n         \"\"\"\n         return_ids: list = []\n+        original_return_embedding = self.document_store.return_embedding  # type: ignore\n         self.document_store.return_embedding = True  # type: ignore\n-        for document in self.document_store.get_documents_by_id(ids=document_ids):\n-            if document.embedding is not None:\n-                found_ids: list = []\n-                for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n-                                                                             return_embedding=False,\n-                                                                             top_k=top_k + 1):\n-                    if found_document.id != document.id:\n-                        found_ids.append(found_document.id)\n-                return_ids.append(found_ids[:top_k])\n+        try:\n+            for document in self.document_store.get_documents_by_id(ids=document_ids):\n+                if document.embedding is not None:\n+                    found_ids: list = []\n+                    for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n+                                                                                 return_embedding=False,\n+                                                                                 top_k=top_k + 1):\n+                        if found_document.id != document.id:\n+                            found_ids.append(found_document.id)\n+                    return_ids.append(found_ids[:top_k])\n+        finally:\n+            self.document_store.return_embedding = original_return_embedding  # type: ignore\n \n         return return_ids\n",
+      "written": [
+        "haystack/pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 8432,
+        "output_tokens": 726,
+        "cache_creation_input_tokens": 6171,
+        "cache_read_input_tokens": 8817
+      },
+      "seconds": 30.3
+    },
+    {
+      "finding_index": 4,
+      "file": "haystack/pipeline.py",
+      "line": 1303,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:List[List[Document]]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:return_ids",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:found_ids",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:found_document.id",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly implements the requested change: it replaces the bare-ID accumulation pattern (`found_ids`, `return_ids`, `found_document.id`) with full-Document accumulation (`similar_documents`, `result_documents`, `found_document`), and updates the return type annotation to `List[List[Document]]`. This matches all of the `must_introduce` and `must_remove` items from the reviewer intent. The root cause\u2014appending only `found_document.id` instead of `found_document`\u2014is removed, not masked. The only additional changes are a minor docstring improvement and a return-type annotation, both directly tied to the fix and within scope. No out-of-scope items (method signature changes, new methods, changes to other pipelines) are touched."
+      },
+      "intent": {
+        "requested_action": "change_type",
+        "directive": "Change the return type of MostSimilarDocumentsPipeline.run() from List[List[str]] (bare document IDs) to List[List[Document]] or a dict mirroring DocumentSearchPipeline, so that document content, scores, and metadata are preserved.",
+        "explicit_targets": [
+          "MostSimilarDocumentsPipeline.run",
+          "return_ids",
+          "found_ids"
+        ],
+        "must_introduce": [
+          "List[List[Document]]"
+        ],
+        "must_remove": [
+          "return_ids",
+          "found_ids",
+          "found_document.id"
+        ],
+        "reported_symptom": "run() returns List[List[str]] (bare IDs), discarding all document content, scores, and metadata; callers cannot rank or threshold results without similarity scores.",
+        "out_of_scope": [
+          "changing the method signature (parameter names or types)",
+          "adding a top_k default value change",
+          "refactoring the embedding restore logic",
+          "changing DocumentSearchPipeline itself",
+          "adding eval() or other new methods to MostSimilarDocumentsPipeline"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1300,25 +1300,26 @@\n         \"\"\"\n         self.document_store = document_store\n \n-    def run(self, document_ids: List[str], top_k: int = 5):\n+    def run(self, document_ids: List[str], top_k: int = 5) -> List[List[Document]]:\n         \"\"\"\n         :param document_ids: document ids\n-        :param top_k: How many documents id to return against single document\n-        \"\"\"\n-        return_ids: list = []\n+        :param top_k: How many documents to return against each input document\n+        :return: For each input document, a list of the most similar Documents (with content, scores, and metadata)\n+        \"\"\"\n+        result_documents: List[List[Document]] = []\n         original_return_embedding = self.document_store.return_embedding  # type: ignore\n         self.document_store.return_embedding = True  # type: ignore\n         try:\n             for document in self.document_store.get_documents_by_id(ids=document_ids):\n                 if document.embedding is not None:\n-                    found_ids: list = []\n+                    similar_documents: List[Document] = []\n                     for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n                                                                                  return_embedding=False,\n                                                                                  top_k=top_k + 1):\n                         if found_document.id != document.id:\n-                            found_ids.append(found_document.id)\n-                    return_ids.append(found_ids[:top_k])\n+                            similar_documents.append(found_document)\n+                    result_documents.append(similar_documents[:top_k])\n         finally:\n             self.document_store.return_embedding = original_return_embedding  # type: ignore\n \n-        return return_ids\n+        return result_documents\n",
+      "written": [
+        "haystack/pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 9295,
+        "output_tokens": 1065,
+        "cache_creation_input_tokens": 8355,
+        "cache_read_input_tokens": 19106
+      },
+      "seconds": 45.1
+    },
+    {
+      "finding_index": 0,
+      "file": "haystack/pipeline.py",
+      "line": 1294,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:self.pipeline",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:Pipeline()",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly `self.pipeline = Pipeline()` inside `MostSimilarDocumentsPipeline.__init__`, which is precisely what the review comment requested. This directly fixes the root cause \u2014 the missing attribute that causes `AttributeError` when any inherited `BaseStandardPipeline` method is called. No other changes are made; the `run()` method, base class, and all other methods are left untouched. The fix is minimal and correct."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Initialize `self.pipeline = Pipeline()` inside `MostSimilarDocumentsPipeline.__init__` so that all inherited `BaseStandardPipeline` methods work without raising `AttributeError`.",
+        "explicit_targets": [
+          "MostSimilarDocumentsPipeline.__init__",
+          "self.pipeline"
+        ],
+        "must_introduce": [
+          "self.pipeline",
+          "Pipeline()"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Inherited methods from BaseStandardPipeline (add_node, get_node, set_node, draw) access `self.pipeline` and will raise AttributeError because it is never assigned in MostSimilarDocumentsPipeline.__init__.",
+        "out_of_scope": [
+          "Changing the base class away from BaseStandardPipeline",
+          "Removing or overriding inherited methods (add_node, get_node, set_node, draw)",
+          "Modifying the run() method logic",
+          "Adding super().__init__() call if BaseStandardPipeline has one"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1298,6 +1298,7 @@\n \n         :param document_store: Document Store instance\n         \"\"\"\n+        self.pipeline = Pipeline()\n         self.document_store = document_store\n \n     def run(self, document_ids: List[str], top_k: int = 5) -> List[List[Document]]:\n",
+      "written": [
+        "haystack/pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 9505,
+        "output_tokens": 661,
+        "cache_creation_input_tokens": 9176,
+        "cache_read_input_tokens": 20549
+      },
+      "seconds": 27.4
+    },
+    {
+      "finding_index": 6,
+      "file": "test/test_pipeline.py",
+      "line": 585,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:assert isinstance(output, list)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly the duplicate `assert isinstance(output, list)` on line 585 and replaces it with `assert all(docs_id[i] not in [doc.id for doc in item] for i, item in enumerate(output))`. This is precisely one of the meaningful alternatives the reviewer suggested (verifying queried document ids are absent from their own results). The root cause \u2014 a copy-paste duplicate that added no coverage \u2014 is eliminated by substituting it with a substantive behavioral assertion. No other lines are modified, so the change stays within the requested scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the duplicate `assert isinstance(output, list)` on line 585 with a more meaningful assertion, such as verifying each inner list contains the expected number of results or that queried document ids are absent from their own results.",
+        "explicit_targets": [
+          "assert isinstance(output, list)"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "assert isinstance(output, list)"
+        ],
+        "reported_symptom": "The same assertion `assert isinstance(output, list)` appears twice consecutively (lines 584\u2013585), the second being a copy-paste error that adds no coverage.",
+        "out_of_scope": [
+          "changing the existing inner-loop assertions about item type or string ids",
+          "adding a top_k parameter to MostSimilarDocumentsPipeline",
+          "refactoring the docs_id collection loop",
+          "removing or changing the first isinstance assertion on line 584"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/test/test_pipeline.py\n+++ b/test/test_pipeline.py\n@@ -582,7 +582,7 @@\n     output = pipeline.run(document_ids=docs_id)\n \n     assert isinstance(output, list)\n-    assert isinstance(output, list)\n+    assert all(docs_id[i] not in [doc.id for doc in item] for i, item in enumerate(output))\n     assert len(output) == len(docs_id)\n \n     for item in output:\n",
+      "written": [
+        "test/test_pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 9423,
+        "output_tokens": 760,
+        "cache_creation_input_tokens": 8301,
+        "cache_read_input_tokens": 19375
+      },
+      "seconds": 51.5
+    },
+    {
+      "finding_index": 7,
+      "file": "test/test_pipeline.py",
+      "line": 576,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:assert len(docs_id)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff addresses all three issues raised in the review comment:\n\n1. **Off-by-one fix**: Changes `if index == 2: break` to `if index == 3: break`, which now correctly collects 3 documents (indices 0, 1, 2) instead of just 2.\n\n2. **Non-deterministic ordering**: Sorts the result of `get_all_documents` by `d.id` before the loop, ensuring consistent document selection across backends and runs.\n\n3. **Missing count assertion**: Adds `assert len(docs_id) == 3`, explicitly verifying the number of collected IDs.\n\nThe root causes \u2014 the wrong break condition, lack of sorting, and absent assertion \u2014 are all directly removed/added rather than masked. The diff touches only the three targeted lines (the loop setup, break condition, and post-loop assertion) and does not modify anything outside the requested scope (document count written to the store, `return_embedding=False`, other assertions, etc.)."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the off-by-one in the enumerate/break loop so it collects a known, deterministic number of document IDs, and add an explicit assertion on `len(docs_id)` to verify the count; also address the non-guaranteed ordering of `get_all_documents` so the same documents are selected consistently across backends and runs.",
+        "explicit_targets": [
+          "docs_id",
+          "get_all_documents",
+          "enumerate"
+        ],
+        "must_introduce": [
+          "assert len(docs_id)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The loop `for index, doc in enumerate(...): if index == 2: break` collects only 2 documents (indices 0 and 1) rather than the apparent intent of 3; there is no assertion verifying how many IDs were collected; and `get_all_documents` ordering is non-deterministic, so different documents may be picked on different backends or runs.",
+        "out_of_scope": [
+          "changing the number of documents written to the store",
+          "refactoring the loop to use itertools.islice",
+          "modifying other assertions in the test",
+          "changing the return_embedding=False parameter",
+          "adding a sort/order parameter to get_all_documents"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "Should the loop collect 2 documents (fix the break to `if index == 1`) or 3 documents (fix the break to `if index == 3`), and how should the non-deterministic ordering of `get_all_documents` be addressed \u2014 e.g. by writing documents with explicit IDs and fetching by ID directly, or by sorting the returned documents before slicing?"
+      },
+      "diff": "--- a/test/test_pipeline.py\n+++ b/test/test_pipeline.py\n@@ -573,10 +573,12 @@\n     document_store.update_embeddings(retriever)\n \n     docs_id: list = []\n-    for index, doc in enumerate(document_store.get_all_documents(return_embedding=False)):\n-        if index == 2:\n+    all_docs = sorted(document_store.get_all_documents(return_embedding=False), key=lambda d: d.id)\n+    for index, doc in enumerate(all_docs):\n+        if index == 3:\n             break\n         docs_id.append(doc.id)\n+    assert len(docs_id) == 3\n \n     pipeline = MostSimilarDocumentsPipeline(document_store=document_store)\n     output = pipeline.run(document_ids=docs_id)\n",
+      "written": [
+        "test/test_pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 10228,
+        "output_tokens": 1763,
+        "cache_creation_input_tokens": 9854,
+        "cache_read_input_tokens": 11883
+      },
+      "seconds": 65.4
+    },
+    {
+      "finding_index": 5,
+      "file": "test/test_pipeline.py",
+      "line": 551,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:@pytest.mark.faiss",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:@pytest.mark.milvus",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:@pytest.mark.elasticsearch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes `@pytest.mark.elasticsearch` from the function level and attaches per-backend marks via `pytest.param(..., marks=pytest.mark.faiss/milvus/elasticsearch)`. This directly addresses the review comment's request (must_remove: `@pytest.mark.elasticsearch`; must_introduce: `@pytest.mark.faiss`, `@pytest.mark.milvus`). The author correctly identifies the root cause: function-level marks propagate to every parametrized combination, so moving them to `pytest.param(marks=...)` is the only way to scope each mark to its specific backend variant \u2014 the fix is not merely cosmetic. The diff makes no unrequested changes (no renaming, no parametrize list changes, no conftest edits), so scope is clean."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the single `@pytest.mark.elasticsearch` on `test_document_search_pipeline` with per-backend marks (`@pytest.mark.faiss`, `@pytest.mark.milvus`, `@pytest.mark.elasticsearch`) or a single shared `@pytest.mark.document_store` mark, so each parametrized backend can be selected or deselected independently.",
+        "explicit_targets": [
+          "@pytest.mark.elasticsearch",
+          "test_document_search_pipeline"
+        ],
+        "must_introduce": [
+          "@pytest.mark.faiss",
+          "@pytest.mark.milvus"
+        ],
+        "must_remove": [
+          "@pytest.mark.elasticsearch"
+        ],
+        "reported_symptom": "FAISS and Milvus test cases are grouped under the elasticsearch marker and will not run when only the `faiss` or `milvus` marks are selected via pytest -m.",
+        "out_of_scope": [
+          "Renaming the test function",
+          "Changing the parametrize combinations",
+          "Adding or removing backends from the parametrize list",
+          "Modifying conftest.py marker registration",
+          "Fixing the duplicate `assert isinstance(output, list)` on consecutive lines"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer offers two alternatives: (a) add separate `@pytest.mark.faiss`, `@pytest.mark.milvus`, and `@pytest.mark.elasticsearch` marks, or (b) introduce a new shared `@pytest.mark.document_store` mark. Which approach should be implemented?"
+      },
+      "diff": "--- a/test/test_pipeline.py\n+++ b/test/test_pipeline.py\n@@ -550,13 +550,12 @@\n     assert output[\"output\"] == \"question\"\n \n \n-@pytest.mark.elasticsearch\n @pytest.mark.parametrize(\n         \"retriever,document_store\",\n         [\n-            (\"embedding\", \"faiss\"),\n-            (\"embedding\", \"milvus\"),\n-            (\"embedding\", \"elasticsearch\"),\n+            pytest.param(\"embedding\", \"faiss\", marks=pytest.mark.faiss),\n+            pytest.param(\"embedding\", \"milvus\", marks=pytest.mark.milvus),\n+            pytest.param(\"embedding\", \"elasticsearch\", marks=pytest.mark.elasticsearch),\n         ],\n         indirect=True,\n )\n",
+      "written": [
+        "test/test_pipeline.py"
+      ],
+      "tokens": {
+        "input_tokens": 10610,
+        "output_tokens": 2690,
+        "cache_creation_input_tokens": 15976,
+        "cache_read_input_tokens": 34498
+      },
+      "seconds": 127.7
+    }
+  ],
+  "usage": {
+    "input_tokens": 76075,
+    "output_tokens": 9438,
+    "cache_creation_input_tokens": 76370,
+    "cache_read_input_tokens": 151177
+  },
+  "diff": "diff --git a/haystack/pipeline.py b/haystack/pipeline.py\nindex 09c74053c..3a793a489 100644\n--- a/haystack/pipeline.py\n+++ b/haystack/pipeline.py\n@@ -1298,21 +1298,29 @@ class MostSimilarDocumentsPipeline(BaseStandardPipeline):\n \n         :param document_store: Document Store instance\n         \"\"\"\n+        self.pipeline = Pipeline()\n         self.document_store = document_store\n \n-    def run(self, document_ids: List[str], top_k: int = 5):\n+    def run(self, document_ids: List[str], top_k: int = 5) -> List[List[Document]]:\n         \"\"\"\n         :param document_ids: document ids\n-        :param top_k: How many documents id to return against single document\n+        :param top_k: How many documents to return against each input document\n+        :return: For each input document, a list of the most similar Documents (with content, scores, and metadata)\n         \"\"\"\n-        return_ids: list = []\n+        result_documents: List[List[Document]] = []\n+        original_return_embedding = self.document_store.return_embedding  # type: ignore\n         self.document_store.return_embedding = True  # type: ignore\n-        for document in self.document_store.get_documents_by_id(ids=document_ids):\n-            found_ids: list = []\n-            for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n-                                                                         return_embedding=False,\n-                                                                         top_k=top_k):\n-                found_ids.append(found_document.id)\n-            return_ids.append(found_ids)\n-\n-        return return_ids\n+        try:\n+            for document in self.document_store.get_documents_by_id(ids=document_ids):\n+                if document.embedding is not None:\n+                    similar_documents: List[Document] = []\n+                    for found_document in self.document_store.query_by_embedding(query_emb=document.embedding,\n+                                                                                 return_embedding=False,\n+                                                                                 top_k=top_k + 1):\n+                        if found_document.id != document.id:\n+                            similar_documents.append(found_document)\n+                    result_documents.append(similar_documents[:top_k])\n+        finally:\n+            self.document_store.return_embedding = original_return_embedding  # type: ignore\n+\n+        return result_documents\ndiff --git a/test/test_pipeline.py b/test/test_pipeline.py\nindex e082b249b..e6b382a88 100644\n--- a/test/test_pipeline.py\n+++ b/test/test_pipeline.py\n@@ -550,13 +550,12 @@ def test_query_keyword_statement_classifier():\n     assert output[\"output\"] == \"question\"\n \n \n-@pytest.mark.elasticsearch\n @pytest.mark.parametrize(\n         \"retriever,document_store\",\n         [\n-            (\"embedding\", \"faiss\"),\n-            (\"embedding\", \"milvus\"),\n-            (\"embedding\", \"elasticsearch\"),\n+            pytest.param(\"embedding\", \"faiss\", marks=pytest.mark.faiss),\n+            pytest.param(\"embedding\", \"milvus\", marks=pytest.mark.milvus),\n+            pytest.param(\"embedding\", \"elasticsearch\", marks=pytest.mark.elasticsearch),\n         ],\n         indirect=True,\n )\n@@ -573,16 +572,18 @@ def test_document_search_pipeline(retriever, document_store):\n     document_store.update_embeddings(retriever)\n \n     docs_id: list = []\n-    for index, doc in enumerate(document_store.get_all_documents(return_embedding=False)):\n-        if index == 2:\n+    all_docs = sorted(document_store.get_all_documents(return_embedding=False), key=lambda d: d.id)\n+    for index, doc in enumerate(all_docs):\n+        if index == 3:\n             break\n         docs_id.append(doc.id)\n+    assert len(docs_id) == 3\n \n     pipeline = MostSimilarDocumentsPipeline(document_store=document_store)\n     output = pipeline.run(document_ids=docs_id)\n \n     assert isinstance(output, list)\n-    assert isinstance(output, list)\n+    assert all(docs_id[i] not in [doc.id for doc in item] for i, item in enumerate(output))\n     assert len(output) == len(docs_id)\n \n     for item in output:\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_most_similar_documents_pipeline_returns_documents_not_ids FAILED [100%]\n\n=================================== FAILURES ===================================\n________ test_most_similar_documents_pipeline_returns_documents_not_ids ________\ntest_review_comment_0.py:16: in test_most_similar_documents_pipeline_returns_documents_not_ids\n    assert \"found_document.id\" not in source, (\nE   AssertionError: MostSimilarDocumentsPipeline should return Documents, not ids: found_document.id usage indicates it's collecting ids.\nE   assert 'found_document.id' not in 'import copy..._documents\\n'\nE     \nE     'found_document.id' is contained here:\nE       import copy\nE       import inspect\nE       import logging\nE       import os\nE       import traceback...\nE     \nE     ...Full output truncated (1322 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_most_similar_documents_pipeline_returns_documents_not_ids\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "ing_from_store\n    assert 'docs_id: list = [\"a\", \"b\"]' in source, (\nE   AssertionError: Expected the test to use explicit document IDs (docs_id = ['a', 'b']) instead of collecting IDs via a for-loop.\nE   assert 'docs_id: list = [\"a\", \"b\"]' in 'from pathlib import Path\\n\\nimport math\\nimport pytest\\n\\nfrom haystack.document_store.elasticsearch import ElasticsearchDocumentStore\\nfrom haystack.pipeline import (\\n    TranslationWrapperPipeline,\\n    JoinDocuments,\\n    ExtractiveQAPipeline,\\n    Pipeline,\\n    FAQPipeline,\\n    DocumentSearchPipeline,\\n    RootNode,\\n    SklearnQueryClassifier,\\n    TransformersQueryClassifier,\\n    MostSimilarDocumentsPipeline,\\n)\\nfrom haystack.retriever.dense import DensePassageRetriever\\nfrom haystack.retriever.sparse import ElasticsearchRetriever\\n\\n\\n@pytest.mark.parametrize(\"document_store\", [\"elasticsearch\"], indirect=True)\\ndef test_load_and_save_yaml(document_store, tmp_path):\\n    # test correct load of indexing pipeline from yaml\\n    pipeline = Pipeline.load_from_yaml(\\n        Path(\"samples/pipeline/test_pipeline.yaml\"), pipeline_name=\"indexing_pipeline\"\\n    )\\n    pipeline.run(\\n        file_paths=Path(\"samples/pdf/sample_pdf_1.pdf\"),\\n        top_k_retriever=10,\\n        top_k_reader=3,\\n    )\\n\\n    # test correct load of query pipeline from yaml\\n    pipeline = Pipeline.load_from_yaml(\\n        Path(\"samples/pipeline/test_pipeline.yaml\"), pipeline_name=\"query_pipeline\"\\...nt-1\", \"meta\": {\"source\": \"wiki1\"}},\\n        {\"text\": \"Sample text for document-2\", \"meta\": {\"source\": \"wiki2\"}},\\n        {\"text\": \"Sample text for document-3\", \"meta\": {\"source\": \"wiki3\"}},\\n        {\"text\": \"Sample text for document-4\", \"meta\": {\"source\": \"wiki4\"}},\\n        {\"text\": \"Sample text for document-5\", \"meta\": {\"source\": \"wiki5\"}},\\n    ]\\n\\n    document_store.write_documents(documents)\\n    document_store.update_embeddings(retriever)\\n\\n    docs_id: list = []\\n    all_docs = sorted(document_store.get_all_documents(return_embedding=False), key=lambda d: d.id)\\n    for index, doc in enumerate(all_docs):\\n        if index == 3:\\n            break\\n        docs_id.append(doc.id)\\n    assert len(docs_id) == 3\\n\\n    pipeline = MostSimilarDocumentsPipeline(document_store=document_store)\\n    output = pipeline.run(document_ids=docs_id)\\n\\n    assert isinstance(output, list)\\n    assert all(docs_id[i] not in [doc.id for doc in item] for i, item in enumerate(output))\\n    assert len(output) == len(docs_id)\\n\\n    for item in output:\\n        assert isinstance(item, list)\\n        if len(item) > 0:\\n            for _id in item:\\n                assert isinstance(_id, str)\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_most_similar_documents_pipeline_uses_explicit_document_ids_instead_of_collecting_from_store\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 2,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_no_duplicate_isinstance_assert_in_most_similar_documents_test PASSED [100%]\n\n============================== 1 passed in 0.01s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 1,
+  "num_tests_passed": 1,
+  "test_pass_rate": 0.3333333333333333,
+  "seconds": 610.9,
+  "log": [
+    "11:35:28 history: 103 threads from PRs merged before 2021-09-05",
+    "11:35:30 repo map [jedi]: 10 symbols, 8 defs, 12 refs",
+    "11:35:30 precedents: [(1063, 28.587), (1086, 26.047), (1086, 25.051), (1086, 24.562)]",
+    "11:35:39 intent: add_handling \u2014 Add a guard on `document.embedding` before the `query_by_embedding` call so that a `None` embedding is either skipped or raises a clear error instead of propagating `None` as `query_emb`.",
+    "11:35:41   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1303, \"end_line\": 1318}",
+    "11:35:53   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:if document.embedding is not None: reviewer asked for `if document.embedding is not None` but the fix does not add it",
+    "11:36:01   tool submit: accepted",
+    "11:36:10 repo map [jedi]: 2 symbols, 0 defs, 2 refs",
+    "11:36:10 precedents: [(1265, 23.473), (1265, 23.348), (1257, 22.904), (1257, 22.774)]",
+    "11:36:20 intent: fix_bug \u2014 Exclude the source document from the `query_by_embedding` results so that only other similar documents are returned.",
+    "11:36:26   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1288, \"end_line\": 1319}",
+    "11:36:39   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: haystack/pipeline.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "11:36:45   tool submit: accepted",
+    "11:36:54 repo map [jedi]: 3 symbols, 2 defs, 5 refs",
+    "11:36:54 precedents: [(1133, 21.186), (1088, 18.032), (1151, 17.515), (1063, 15.43)]",
+    "11:37:03 intent: fix_bug \u2014 Save the original value of `self.document_store.return_embedding` before setting it to `True` and restore it in a `try/finally` block so the global document store state is not permanently mutated after `run()` returns.",
+    "11:37:05   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1303, \"end_line\": 1320}",
+    "11:37:17   tool submit: accepted",
+    "11:37:24 repo map [jedi]: 7 symbols, 0 defs, 9 refs",
+    "11:37:24 precedents: [(1267, 37.208), (1265, 28.673), (1265, 27.342), (1198, 23.363)]",
+    "11:37:33 intent: change_type \u2014 Change the return type of MostSimilarDocumentsPipeline.run() from List[List[str]] (bare document IDs) to List[List[Document]] or a dict mirroring DocumentSearchPipeline, so that document content, scores, and metadata are preserved.",
+    "11:37:36   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1288, \"end_line\": 1330}",
+    "11:37:36   tool search_code: {\"pattern\": \"class DocumentSearchPipeline\"}",
+    "11:37:38   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 524, \"end_line\": 560}",
+    "11:37:58   tool submit: accepted",
+    "11:38:09 repo map [jedi]: 2 symbols, 1 defs, 12 refs",
+    "11:38:09 precedents: [(1267, 55.456), (1255, 41.869), (1255, 37.674), (1255, 35.865)]",
+    "11:38:16 intent: fix_bug \u2014 Initialize `self.pipeline = Pipeline()` inside `MostSimilarDocumentsPipeline.__init__` so that all inherited `BaseStandardPipeline` methods work without raising `AttributeError`.",
+    "11:38:19   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 457, \"end_line\": 545}",
+    "11:38:20   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1294, \"end_line\": 1318}",
+    "11:38:30   tool submit: accepted",
+    "11:38:36 repo map [jedi]: 3 symbols, 1 defs, 7 refs",
+    "11:38:36 precedents: [(1265, 24.019), (1265, 22.085), (1151, 20.381), (1064, 19.243)]",
+    "11:38:44 intent: fix_bug \u2014 Replace the duplicate `assert isinstance(output, list)` on line 585 with a more meaningful assertion, such as verifying each inner list contains the expected number of results or that queried document ids are absent from their own results.",
+    "11:38:49   tool find_definition: {\"symbol\": \"MostSimilarDocumentsPipeline\"}",
+    "11:38:49   tool read_file: {\"path\": \"test/test_pipeline.py\", \"start_line\": 580, \"end_line\": 592}",
+    "11:38:51   tool read_file: {\"path\": \"haystack/pipeline.py\", \"start_line\": 1294, \"end_line\": 1340}",
+    "11:39:21   tool submit: accepted",
+    "11:39:37 repo map [jedi]: 16 symbols, 8 defs, 12 refs",
+    "11:39:37 precedents: [(1064, 33.358), (1160, 27.455), (1063, 25.05), (1354, 22.721)]",
+    "11:39:58 intent: fix_bug \u2014 Fix the off-by-one in the enumerate/break loop so it collects a known, deterministic number of document IDs, and add an explicit assertion on `len(docs_id)` to verify the count; also address the non-guaranteed ordering of `get_all_documents` so the same documents are selected consistently across backends and runs.",
+    "11:40:10   tool read_file: {\"path\": \"test/test_pipeline.py\", \"start_line\": 563, \"end_line\": 595}",
+    "11:40:23   tool submit: accepted",
+    "11:40:33 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "11:40:33 precedents: [(1064, 40.992), (1088, 37.794), (1349, 24.805), (1151, 24.237)]",
+    "11:40:44 intent: fix_bug \u2014 Replace the single `@pytest.mark.elasticsearch` on `test_document_search_pipeline` with per-backend marks (`@pytest.mark.faiss`, `@pytest.mark.milvus`, `@pytest.mark.elasticsearch`) or a single shared `@pytest.mark.document_store` mark, so each parametrized backend can be selected or deselected independently.",
+    "11:40:51   tool read_file: {\"path\": \"test/test_pipeline.py\", \"start_line\": 548, \"end_line\": 565}",
+    "11:41:02   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:@pytest.mark.elasticsearch: reviewer asked to remove/replace `@pytest.mark.elasticsearch` but the fix keeps it",
+    "11:41:22   tool submit: Submission rejected \u2014 revise and resubmit:\n- introduces:@pytest.mark.faiss: reviewer asked for `@pytest.mark.faiss` but the fix does not add it\n- introduces:@pytest.mark.milvus: reviewer asked for `@pytest.mark.milvus` but the fix does not add it",
+    "11:41:39   tool submit: accepted",
+    "11:42:04 judge rejected attempt 1: The diff removes `@pytest.mark.elasticsearch` and adds `@pytest.mark.faiss` and `@pytest.mark.milvus` at the function level \u2014 but this does not resolve the root cause, and it does not match either solution the reviewer proposed.\n\n**Root cause not fixed:** Pytest marks applied at the function level propagate to *all* parametrize combinations. With the new diff, running `pytest -m faiss` will execute the elasticsearch and milvus backends too (since all three combinations carry the `faiss` mark), and likewise for `pytest -m milvus`. The same wrong-grouping bug persists, just with different marks. The correct fix would be either (a) move marks inside `pytest.param(\u2026, marks=pytest.mark.faiss)` for each parametrize entry, or (b) replace everything with a single `@pytest.mark.document_store` mark.\n\n**Request not addressed:** The reviewer's directive explicitly offers two valid options:\n1. Use all three per-backend marks (`@pytest.mark.faiss`, `@pytest.mark.milvus`, `@pytest.mark.elasticsearch`), or  \n2. Introduce a shared `@pytest.mark.document_store` mark.\n\nThe diff neither applies marks at the per-`pytest.param` level (the only way option 1 would work correctly) nor introduces a `document_store` mark (option 2). It also silently drops the `elasticsearch` mark entirely, leaving the elasticsearch backend variant with no applicable mark at all.\n\n**Scope is acceptable:** The change is small and doesn't touch anything outside the targeted decorator lines.",
+    "11:42:09   tool read_file: {\"path\": \"test/test_pipeline.py\", \"start_line\": 548, \"end_line\": 595}",
+    "11:42:10   tool search_code: {\"pattern\": \"pytest.mark.faiss|pytest.mark.milvus|pytest.mark.document_store\"}",
+    "11:42:31   tool submit: accepted"
+  ]
+}

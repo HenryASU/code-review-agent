@@ -1,0 +1,379 @@
+{
+  "instance_id": "frappe__frappe-16877@e78a251",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 21
+  },
+  "findings": [
+    {
+      "finding_index": 3,
+      "file": "frappe/database/query.py",
+      "line": 272,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:list(OPERATOR_MAP.keys())[-4:]",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes the fragile `value[0] in list(OPERATOR_MAP.keys())[-4:]` check entirely and collapses the two identical if/else branches into a single code path. This directly addresses both problems identified in the review: (1) the order-dependent last-4-key window that breaks when new operators are added, and (2) the dead-no-op duplicate branches. The fix is minimal and touches only the exact lines called out, without modifying operator implementations, OPERATOR_MAP itself, or any test files."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the fragile last-4-key window check `value[0] in list(OPERATOR_MAP.keys())[-4:]` with a robust membership test, and collapse the duplicate if/else branches (which execute identical code) into a single code path.",
+        "explicit_targets": [
+          "dict_query",
+          "OPERATOR_MAP"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "list(OPERATOR_MAP.keys())[-4:]"
+        ],
+        "reported_symptom": "Adding 'is' to OPERATOR_MAP shifts the last-4 window, dropping 'like' from the matched set; the if- and else-branches also execute identical code making the condition a dead no-op.",
+        "out_of_scope": [
+          "Changing the behaviour of func_is or any other operator implementation",
+          "Adding new operators to OPERATOR_MAP",
+          "Refactoring dict_query beyond the broken condition and duplicate branches",
+          "Modifying test files"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/frappe/database/query.py\n+++ b/frappe/database/query.py\n@@ -269,12 +269,8 @@\n \t\t\t\tconditions = conditions.where(make_function(key, value))\n \t\t\t\tcontinue\n \t\t\tif isinstance(value, (list, tuple)):\n-\t\t\t\tif isinstance(value[1], (list, tuple)) or value[0] in list(OPERATOR_MAP.keys())[-4:]:\n-\t\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n-\t\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n-\t\t\t\telse:\n-\t\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n-\t\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n+\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n+\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n \t\t\telse:\n \t\t\t\tif value is not None:\n \t\t\t\t\tconditions = conditions.where(_operator(Field(key), value))\n",
+      "written": [
+        "frappe/database/query.py"
+      ],
+      "tokens": {
+        "input_tokens": 9093,
+        "output_tokens": 886,
+        "cache_creation_input_tokens": 8023,
+        "cache_read_input_tokens": 9849
+      },
+      "seconds": 46.3
+    },
+    {
+      "finding_index": 0,
+      "file": "frappe/database/query.py",
+      "line": 90,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:isinstance(value, str)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `isinstance(value, str) and` immediately before `value.lower() == \"set\"` in `func_is`, which is exactly what the reviewer requested. This guards the `.lower()` call so that non-string values (None, integers, etc.) short-circuit the condition and fall through to `key.isnull()` instead of raising an AttributeError. It removes the root cause (unconditional `.lower()` on potentially non-string input) rather than masking it. The change is minimal and touches only the targeted line, with no unrelated modifications."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Guard the value.lower() call in func_is against non-string values by adding an isinstance(value, str) check or converting with str(value).lower().",
+        "explicit_targets": [
+          "func_is",
+          "value.lower()"
+        ],
+        "must_introduce": [
+          "isinstance(value, str)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Calling func_is with a non-string value (e.g., None or an integer) raises AttributeError because value.lower() is called unconditionally.",
+        "out_of_scope": [
+          "changing the type annotation of the value parameter",
+          "raising a TypeError for invalid value types",
+          "adding validation elsewhere in the call chain",
+          "modifying func_between or other filter functions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/frappe/database/query.py\n+++ b/frappe/database/query.py\n@@ -87,7 +87,7 @@\n \n def func_is(key, value):\n \t\"Wrapper for IS\"\n-\treturn key.isnotnull() if value.lower() == \"set\" else key.isnull()\n+\treturn key.isnotnull() if isinstance(value, str) and value.lower() == \"set\" else key.isnull()\n \n \n def make_function(key: Any, value: Union[int, str]):\n",
+      "written": [
+        "frappe/database/query.py"
+      ],
+      "tokens": {
+        "input_tokens": 6523,
+        "output_tokens": 718,
+        "cache_creation_input_tokens": 4536,
+        "cache_read_input_tokens": 7329
+      },
+      "seconds": 27.2
+    },
+    {
+      "finding_index": 1,
+      "file": "frappe/database/query.py",
+      "line": 90,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the reviewer's request by: (1) explicitly checking for both valid values (\"set\" and \"not set\") rather than using a catch-all else branch, and (2) raising a frappe.ValidationError via frappe.throw() for any unrecognised input, including non-string types and strings like \"foo\". This removes the root cause \u2014 the silent fallthrough to key.isnull() for any non-\"set\" value \u2014 rather than masking it. The change is scoped exclusively to func_is and does not touch the operator dispatch table, type annotations, or any other operator functions."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Raise an error in func_is when the value is not a recognised string (\"set\" or \"not set\"), instead of silently falling through to key.isnull().",
+        "explicit_targets": [
+          "func_is"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Any value that is not exactly 'set' (case-insensitive) is silently treated as 'not set', masking mistakes in filter construction (e.g. ('is', 'foo') produces an IS NULL condition without warning).",
+        "out_of_scope": [
+          "changing the operator dispatch table",
+          "adding type annotations to func_is",
+          "handling non-string value types differently",
+          "renaming func_is",
+          "modifying other operator functions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/frappe/database/query.py\n+++ b/frappe/database/query.py\n@@ -87,7 +87,12 @@\n \n def func_is(key, value):\n \t\"Wrapper for IS\"\n-\treturn key.isnotnull() if isinstance(value, str) and value.lower() == \"set\" else key.isnull()\n+\tif isinstance(value, str):\n+\t\tif value.lower() == \"set\":\n+\t\t\treturn key.isnotnull()\n+\t\tif value.lower() == \"not set\":\n+\t\t\treturn key.isnull()\n+\tfrappe.throw(frappe._(\"is filter only accepts 'set' or 'not set' as values, got: {0}\").format(value), frappe.ValidationError)\n \n \n def make_function(key: Any, value: Union[int, str]):\n",
+      "written": [
+        "frappe/database/query.py"
+      ],
+      "tokens": {
+        "input_tokens": 8898,
+        "output_tokens": 804,
+        "cache_creation_input_tokens": 7805,
+        "cache_read_input_tokens": 18141
+      },
+      "seconds": 35.4
+    },
+    {
+      "finding_index": 4,
+      "file": "frappe/database/query.py",
+      "line": 88,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:key: Field",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:value: str",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:-> frappe.qb",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the three requested annotations \u2014 `key: Field`, `value: str`, and `-> frappe.qb` \u2014 to `func_is`'s signature, making it consistent with the other operator wrapper functions in the file. The function body and docstring are left completely untouched, no other functions are modified, and no additional imports are introduced. This directly addresses the root cause (missing annotations) without any out-of-scope changes."
+      },
+      "intent": {
+        "requested_action": "style",
+        "directive": "Add type annotations to func_is's parameters and return type to match the style of the other operator wrapper functions in the file.",
+        "explicit_targets": [
+          "func_is"
+        ],
+        "must_introduce": [
+          "key: Field",
+          "value: str",
+          "-> frappe.qb"
+        ],
+        "must_remove": [],
+        "reported_symptom": "func_is has no type annotations on its parameters or return type, unlike like, func_in, not_like, func_not_in, func_regex, and func_between which all annotate their parameters and return type.",
+        "out_of_scope": [
+          "changing the function body or logic",
+          "adding a docstring in the multi-line style of func_between",
+          "adding type annotations to other functions",
+          "importing additional types"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/frappe/database/query.py\n+++ b/frappe/database/query.py\n@@ -85,7 +85,7 @@\n \treturn key[slice(*value)]\n \n \n-def func_is(key, value):\n+def func_is(key: Field, value: str) -> frappe.qb:\n \t\"Wrapper for IS\"\n \tif isinstance(value, str):\n \t\tif value.lower() == \"set\":\n",
+      "written": [
+        "frappe/database/query.py"
+      ],
+      "tokens": {
+        "input_tokens": 7666,
+        "output_tokens": 662,
+        "cache_creation_input_tokens": 6011,
+        "cache_read_input_tokens": 8481
+      },
+      "seconds": 25.9
+    },
+    {
+      "finding_index": 2,
+      "file": "frappe/tests/test_db.py",
+      "line": 845,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan (stop: error_max_turns, 21 turns)",
+      "tokens": {
+        "input_tokens": 7097,
+        "output_tokens": 838,
+        "cache_creation_input_tokens": 16584,
+        "cache_read_input_tokens": 244523
+      },
+      "seconds": 78.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 39277,
+    "output_tokens": 3908,
+    "cache_creation_input_tokens": 42959,
+    "cache_read_input_tokens": 288323
+  },
+  "diff": "diff --git a/frappe/database/query.py b/frappe/database/query.py\nindex 701286c989..41eab71f50 100644\n--- a/frappe/database/query.py\n+++ b/frappe/database/query.py\n@@ -85,9 +85,14 @@ def func_between(key: Field, value: Union[List, Tuple]) -> frappe.qb:\n \treturn key[slice(*value)]\n \n \n-def func_is(key, value):\n+def func_is(key: Field, value: str) -> frappe.qb:\n \t\"Wrapper for IS\"\n-\treturn key.isnotnull() if value.lower() == \"set\" else key.isnull()\n+\tif isinstance(value, str):\n+\t\tif value.lower() == \"set\":\n+\t\t\treturn key.isnotnull()\n+\t\tif value.lower() == \"not set\":\n+\t\t\treturn key.isnull()\n+\tfrappe.throw(frappe._(\"is filter only accepts 'set' or 'not set' as values, got: {0}\").format(value), frappe.ValidationError)\n \n \n def make_function(key: Any, value: Union[int, str]):\n@@ -269,12 +274,8 @@ class Query:\n \t\t\t\tconditions = conditions.where(make_function(key, value))\n \t\t\t\tcontinue\n \t\t\tif isinstance(value, (list, tuple)):\n-\t\t\t\tif isinstance(value[1], (list, tuple)) or value[0] in list(OPERATOR_MAP.keys())[-4:]:\n-\t\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n-\t\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n-\t\t\t\telse:\n-\t\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n-\t\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n+\t\t\t\t_operator = OPERATOR_MAP[value[0]]\n+\t\t\t\tconditions = conditions.where(_operator(Field(key), value[1]))\n \t\t\telse:\n \t\t\t\tif value is not None:\n \t\t\t\t\tconditions = conditions.where(_operator(Field(key), value))\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_func_is_accepts_string_key_and_returns_criterion FAILED     [100%]\n\n=================================== FAILURES ===================================\n____________ test_func_is_accepts_string_key_and_returns_criterion _____________\ntest_review_comment_0.py:19: in test_func_is_accepts_string_key_and_returns_criterion\n    crit_set = func_is(key, \"set\")\nfrappe/database/query.py:92: in func_is\n    return key.isnotnull()\nE   AttributeError: 'str' object has no attribute 'isnotnull'\n\nDuring handling of the above exception, another exception occurred:\ntest_review_comment_0.py:22: in test_func_is_accepts_string_key_and_returns_criterion\n    pytest.fail(\nE   Failed: func_is must accept string fieldnames (e.g. 'name') without raising; it should internally wrap the key with Field(key). Raised: AttributeError(\"'str' object has no attribute 'isnotnull'\")\n=========================== short test summary info ============================\nFAILED ../dev::test_func_is_accepts_string_key_and_returns_criterion - Failed...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.33s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 344.7,
+  "log": [
+    "13:28:21 history: 21 threads from PRs merged before 2022-05-11",
+    "13:28:24 repo map [jedi]: 6 symbols, 2 defs, 12 refs",
+    "13:28:24 precedents: [(16708, 15.826), (16807, 11.022), (16777, 6.923), (16729, 6.64)]",
+    "13:28:37 intent: fix_bug \u2014 Replace the fragile last-4-key window check `value[0] in list(OPERATOR_MAP.keys())[-4:]` with a robust membership test, and collapse the duplicate if/else branches (which execute identical code) into a single code path.",
+    "13:28:42   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 120, \"end_line\": 150}",
+    "13:28:43   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 255, \"end_line\": 295}",
+    "13:29:01   tool submit: accepted",
+    "13:29:10 repo map [jedi]: 5 symbols, 1 defs, 8 refs",
+    "13:29:10 precedents: [(16765, 6.048), (16730, 5.244), (16709, 4.934), (16819, 4.412)]",
+    "13:29:18 intent: fix_bug \u2014 Guard the value.lower() call in func_is against non-string values by adding an isinstance(value, str) check or converting with str(value).lower().",
+    "13:29:21   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 85, \"end_line\": 95}",
+    "13:29:29   tool submit: accepted",
+    "13:29:36 repo map [jedi]: 7 symbols, 1 defs, 8 refs",
+    "13:29:36 precedents: [(16807, 12.449), (16729, 7.486), (16738, 7.484), (16715, 7.131)]",
+    "13:29:45 intent: add_handling \u2014 Raise an error in func_is when the value is not a recognised string (\"set\" or \"not set\"), instead of silently falling through to key.isnull().",
+    "13:29:48   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 85, \"end_line\": 100}",
+    "13:29:49   tool search_code: {\"pattern\": \"frappe\\\\.throw\"}",
+    "13:30:03   tool submit: accepted",
+    "13:30:12 repo map [jedi]: 3 symbols, 0 defs, 9 refs",
+    "13:30:12 precedents: [(16715, 12.276), (16708, 11.684), (16777, 7.172), (16729, 6.657)]",
+    "13:30:20 intent: style \u2014 Add type annotations to func_is's parameters and return type to match the style of the other operator wrapper functions in the file.",
+    "13:30:23   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 60, \"end_line\": 100}",
+    "13:30:30   tool submit: accepted",
+    "13:30:36 repo map [jedi]: 2 symbols, 0 defs, 3 refs",
+    "13:30:36 precedents: [(16708, 33.237), (16730, 24.942), (16807, 20.51), (16729, 16.983)]",
+    "13:30:45 intent: add_handling \u2014 Add test coverage for the list-style filter code path (e.g., [[\"Lead\",\"name\",\"is\",\"set\"],...]) that routes through misc_query(), in addition to the existing dict-filter code path already tested in test_is.",
+    "13:30:50   tool read_file: {\"path\": \"frappe/tests/test_db.py\", \"start_line\": 841, \"end_line\": 856}",
+    "13:30:51   tool search_code: {\"pattern\": \"misc_query\"}",
+    "13:30:53   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 222, \"end_line\": 260}",
+    "13:30:58   tool search_code: {\"pattern\": \"OPERATOR_MAP\"}",
+    "13:30:59   tool search_code: {\"pattern\": \"frappe.db.get_list.*filters=\\\\[\"}",
+    "13:31:00   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 131, \"end_line\": 170}",
+    "13:31:03   tool read_file: {\"path\": \"frappe/database/query.py\", \"start_line\": 290, \"end_line\": 330}",
+    "13:31:09   tool search_code: {\"pattern\": \"frappe.db.get_list.*run=False\"}",
+    "13:31:11   tool search_code: {\"pattern\": \"frappe.db.get_list.*filters=\\\\[\\\\[\"}",
+    "13:31:13   tool search_code: {\"pattern\": \"get_list.*filters.*\\\\[\\\\[.*is\"}",
+    "13:31:15   tool find_definition: {\"symbol\": \"frappe.db.get_list\"}",
+    "13:31:16   tool read_file: {\"path\": \"frappe/database/database.py\", \"start_line\": 629, \"end_line\": 640}",
+    "13:31:18   tool read_file: {\"path\": \"frappe/__init__.py\", \"start_line\": 1745, \"end_line\": 1760}",
+    "13:31:25   tool find_definition: {\"symbol\": \"frappe.db.get_values\"}",
+    "13:31:26   tool read_file: {\"path\": \"frappe/database/database.py\", \"start_line\": 443, \"end_line\": 510}",
+    "13:31:32   tool search_code: {\"pattern\": \"\\\\[\\\\[.*\\\"is\\\".*\\\\]\\\\]\"}",
+    "13:31:37   tool read_file: {\"path\": \"frappe/database/database.py\", \"start_line\": 487, \"end_line\": 560}",
+    "13:31:40   tool find_definition: {\"symbol\": \"frappe.database.database.Database._get_values_from_table\"}",
+    "13:31:41   tool read_file: {\"path\": \"frappe/database/database.py\", \"start_line\": 695, \"end_line\": 740}",
+    "13:31:50   tool search_code: {\"pattern\": \"Query\\\\(\\\\)\\\\.get_sql\"}",
+    "13:31:50   tool search_code: {\"pattern\": \"from frappe.database.query import Query\"}",
+    "13:31:52   tool search_code: {\"pattern\": \"self\\\\.query\\\\.get_sql\"}",
+    "13:31:53   tool read_file: {\"path\": \"frappe/database/database.py\", \"start_line\": 580, \"end_line\": 630}"
+  ]
+}

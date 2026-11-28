@@ -1,0 +1,588 @@
+{
+  "instance_id": "skypilot-org__skypilot-1427@b01cb79",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 8,
+  "num_tests": 2,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 1,
+    "test_pass_rate": 0.5
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 206
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "sky/authentication.py",
+      "line": 167,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:copy.deepcopy(config)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `config = copy.deepcopy(config)` at the top of `setup_azure_authentication` (immediately after `get_or_generate_keys()`), which is exactly what the review comment requested. This directly addresses the root cause: subsequent mutations to `config['auth']['ssh_public_key']` and `config['file_mounts']` will now operate on a deep copy, leaving the caller's original data structure untouched. The change is minimal and confined to exactly the function called out \u2014 no other functions or logic were modified, so scope is clean."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add `config = copy.deepcopy(config)` at the top of `setup_azure_authentication` to prevent mutating the caller's config dict in-place.",
+        "explicit_targets": [
+          "setup_azure_authentication"
+        ],
+        "must_introduce": [
+          "copy.deepcopy(config)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "setup_azure_authentication modifies config['auth']['ssh_public_key'] and config['file_mounts'] directly on the argument, which may corrupt the caller's data structure.",
+        "out_of_scope": [
+          "adding deepcopy to setup_aws_authentication",
+          "adding deepcopy to setup_gcp_authentication",
+          "changing the fields that setup_azure_authentication modifies",
+          "refactoring setup_azure_authentication's logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -285,6 +285,7 @@\n \n def setup_azure_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\n     get_or_generate_keys()\n+    config = copy.deepcopy(config)\n     # Need to use ~ relative path because Ray uses the same\n     # path for finding the public key path on both local and head node.\n     config['auth']['ssh_public_key'] = PUBLIC_SSH_KEY_PATH\n",
+      "written": [
+        "sky/authentication.py"
+      ],
+      "tokens": {
+        "input_tokens": 12093,
+        "output_tokens": 733,
+        "cache_creation_input_tokens": 10482,
+        "cache_read_input_tokens": 24835
+      },
+      "seconds": 30.1
+    },
+    {
+      "finding_index": 5,
+      "file": "sky/authentication.py",
+      "line": 91,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:no_create_home: true",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:lock_passwd: false",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "**addresses_request**: The diff tackles both problems raised in the review comment. It adds `no_create_home: true` and `lock_passwd: false` to the `users` directive (bug #2 \u2014 cloud-init compatibility with pre-existing users), and it introduces a `bootcmd` block that unconditionally overwrites `authorized_keys` on every boot (bug #1 \u2014 first-boot-only limitation). Both `must_introduce` items are present.\n\n**fixes_root_cause**: `bootcmd` is the correct cloud-init module to use here: unlike `runcmd`/`scripts-user`, it runs on **every** boot, so a regenerated key injected into a restarted instance's UserData will be applied immediately. The `users` directive flags (`no_create_home: true`, `lock_passwd: false`) address the cloud-init version compatibility gap for pre-existing system users. Together these two changes remove both underlying causes rather than masking them.\n\nOne minor implementation risk exists: `echo '{public_key}' > ...` in `bootcmd` uses single-quote shell quoting; if a public key comment ever contained a single quote the command would break. The overwrite (`>`) also replaces any other authorized keys, which could be intentional or not. Neither issue was raised by the reviewer, and neither is a root-cause regression relative to the stated bugs.\n\n**scope_ok**: Changes are confined to `sky/authentication.py`, specifically the `UserData` generation block. The small refactors (`public_key.strip()`, extracting `ssh_user`) are defensive clean-ups within the same few lines and do not touch any out-of-scope areas (GCP/Azure auth, key-generation logic, `import_key_pair`, or the node-type loop structure)."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix two bugs in the cloud-init UserData approach for AWS SSH key injection: (1) keys are only applied on first boot so stopped-then-restarted instances miss re-generated keys, and (2) the cloud-init `users` directive for a pre-existing user (e.g. `ubuntu`) may not write to `authorized_keys` without `no_create_home: true` and `lock_passwd: false`.",
+        "explicit_targets": [
+          "setup_aws_authentication",
+          "UserData"
+        ],
+        "must_introduce": [
+          "no_create_home: true",
+          "lock_passwd: false"
+        ],
+        "must_remove": [],
+        "reported_symptom": "If the SSH key is regenerated and a stopped instance is restarted, authorized_keys on that instance will not be updated because cloud-init UserData only runs on first boot; additionally, some cloud-init versions silently skip adding ssh-authorized-keys for a pre-existing user unless no_create_home and lock_passwd flags are set.",
+        "out_of_scope": [
+          "reverting to ec2.import_key_pair / ec2.describe_key_pairs",
+          "changing the key regeneration logic in get_or_generate_keys",
+          "modifying GCP or Azure authentication",
+          "changing the UserData injection loop over node_types"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer identifies two distinct problems but does not prescribe one specific fix for the first-boot-only issue: should the implementation revert to `ec2.import_key_pair` for key re-application on restart, or should the cloud-init payload be changed (e.g. using `runcmd`/`write_files` instead of the `users` directive) so that the key is applied every boot?"
+      },
+      "diff": "--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -87,14 +87,24 @@\n     # Use cloud init in UserData to set up the authorized_keys to get\n     # around the number of keys limit and permission issues with\n     # ec2.describe_key_pairs.\n+    public_key = public_key.strip()\n+    ssh_user = config['auth']['ssh_user']\n     for node_type in config['available_node_types']:\n         config['available_node_types'][node_type]['node_config']['UserData'] = (\n             textwrap.dedent(f\"\"\"\\\n             #cloud-config\n             users:\n-            - name: {config['auth']['ssh_user']}\n+            - name: {ssh_user}\n               ssh-authorized-keys:\n                 - {public_key}\n+              no_create_home: true\n+              lock_passwd: false\n+            bootcmd:\n+            - mkdir -p /home/{ssh_user}/.ssh\n+            - echo '{public_key}' > /home/{ssh_user}/.ssh/authorized_keys\n+            - chmod 700 /home/{ssh_user}/.ssh\n+            - chmod 600 /home/{ssh_user}/.ssh/authorized_keys\n+            - chown -R {ssh_user}:{ssh_user} /home/{ssh_user}/.ssh\n             \"\"\"))\n     return config\n \n",
+      "written": [
+        "sky/authentication.py"
+      ],
+      "tokens": {
+        "input_tokens": 14464,
+        "output_tokens": 2570,
+        "cache_creation_input_tokens": 20209,
+        "cache_read_input_tokens": 31850
+      },
+      "seconds": 184.5
+    },
+    {
+      "finding_index": 3,
+      "file": "sky/authentication.py",
+      "line": 86,
+      "type": "warning",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 10443,
+        "output_tokens": 649,
+        "cache_creation_input_tokens": 35148,
+        "cache_read_input_tokens": 292939
+      },
+      "seconds": 378.3
+    },
+    {
+      "finding_index": 0,
+      "file": "sky/authentication.py",
+      "line": 83,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:copy.deepcopy(config)",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `config = copy.deepcopy(config)` as the very first line of `setup_aws_authentication`, which is exactly what the reviewer requested. The author's explanation clarifies that `setup_azure_authentication` already has a `copy.deepcopy(config)` at line 298 (the reviewer's comment incorrectly stated both were missing it), so no change is needed there. The fix targets the root cause directly \u2014 without a deep copy, any in-place mutation of nested structures like `config['available_node_types'][...]['node_config']['UserData']` would be visible to the caller; the deep copy prevents this entirely. The diff is minimal and touches only the one function that actually needed the fix, leaving everything else untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add `config = copy.deepcopy(config)` at the top of `setup_aws_authentication` (and `setup_azure_authentication`) so the function never mutates the caller's dict in-place, matching the behaviour that `setup_gcp_authentication` already has.",
+        "explicit_targets": [
+          "setup_aws_authentication",
+          "setup_azure_authentication",
+          "setup_gcp_authentication"
+        ],
+        "must_introduce": [
+          "copy.deepcopy(config)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "setup_aws_authentication modifies the caller's config dict in-place, which can cause unexpected side effects on the caller.",
+        "out_of_scope": [
+          "changing the return type or signature of setup_aws_authentication",
+          "refactoring get_or_generate_keys",
+          "modifying setup_gcp_authentication (it already deep-copies)",
+          "any changes to the UserData cloud-init logic"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -81,6 +81,7 @@\n \n \n def setup_aws_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\n+    config = copy.deepcopy(config)\n     _, public_key_path = get_or_generate_keys()\n     with open(public_key_path, 'r') as f:\n         public_key = f.read()\n",
+      "written": [
+        "sky/authentication.py"
+      ],
+      "tokens": {
+        "input_tokens": 13392,
+        "output_tokens": 1508,
+        "cache_creation_input_tokens": 12483,
+        "cache_read_input_tokens": 27953
+      },
+      "seconds": 42.9
+    },
+    {
+      "finding_index": 2,
+      "file": "sky/authentication.py",
+      "line": 74,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:private_key_path is None",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff removes exactly the dead `private_key_path is None or` sub-expression from the condition on line 74, which is precisely what the review comment requested. The root cause (a leftover check from the old function signature that accepted a possibly-None argument) is eliminated \u2014 `private_key_path` is always a non-None string after `os.path.expanduser`, so the guard was unreachable dead code, and now it's gone. No other changes were made: the `not os.path.exists(private_key_path)` check, the key generation logic, the assert, and all other surrounding code remain untouched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove the dead `private_key_path is None` sub-expression from the condition on line 74 in `get_or_generate_keys`, since `private_key_path` is always a non-None string after being assigned via `os.path.expanduser`.",
+        "explicit_targets": [
+          "get_or_generate_keys"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "private_key_path is None"
+        ],
+        "reported_symptom": "The check `if private_key_path is None` can never be True because `private_key_path` is assigned on the previous line via `os.path.expanduser(PRIVATE_SSH_KEY_PATH)`, which always returns a non-None string; it misleads future readers into thinking the variable might be None.",
+        "out_of_scope": [
+          "changing the type annotation of get_or_generate_keys",
+          "changing PRIVATE_SSH_KEY_PATH or PUBLIC_SSH_KEY_PATH constants",
+          "adding a None default parameter back to get_or_generate_keys",
+          "modifying the else branch or the assert"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -71,7 +71,7 @@\n     \"\"\"Returns the abosulte public and private key paths.\"\"\"\n     private_key_path = os.path.expanduser(PRIVATE_SSH_KEY_PATH)\n     public_key_path = os.path.expanduser(PUBLIC_SSH_KEY_PATH)\n-    if private_key_path is None or not os.path.exists(private_key_path):\n+    if not os.path.exists(private_key_path):\n         public_key, private_key = _generate_rsa_key_pair()\n         _save_key_pair(private_key_path, public_key_path, private_key,\n                        public_key)\n",
+      "written": [
+        "sky/authentication.py"
+      ],
+      "tokens": {
+        "input_tokens": 11472,
+        "output_tokens": 800,
+        "cache_creation_input_tokens": 9458,
+        "cache_read_input_tokens": 12066
+      },
+      "seconds": 28.2
+    },
+    {
+      "finding_index": 4,
+      "file": "sky/authentication.py",
+      "line": 71,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff corrects both issues exactly as requested: (1) fixes the typo \"abosulte\" \u2192 \"absolute\", and (2) reorders the description from \"public and private\" to \"private and public\" to match the actual return order `(private_key_path, public_key_path)`. The fix is confined solely to the docstring on line 71, leaving the function signature, return statement, and all call sites untouched. The root cause \u2014 an inaccurate docstring \u2014 is directly corrected rather than masked."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the typo \"abosulte\" \u2192 \"absolute\" and reorder the docstring description to say \"private and public key paths\" to match the actual return order `(private_key_path, public_key_path)` on line 80.",
+        "explicit_targets": [
+          "get_or_generate_keys"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The docstring on line 71 has a typo (\"abosulte\") and lists return values as \"public and private\" while the actual return statement is `(private_key_path, public_key_path)` \u2014 private first \u2014 which could mislead callers using positional unpacking.",
+        "out_of_scope": [
+          "Changing the return order of get_or_generate_keys() itself",
+          "Updating call sites that unpack the return value",
+          "Adding full Args/Returns sections to the docstring",
+          "Renaming the function"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -68,7 +68,7 @@\n \n \n def get_or_generate_keys() -> Tuple[str, str]:\n-    \"\"\"Returns the abosulte public and private key paths.\"\"\"\n+    \"\"\"Returns the absolute private and public key paths.\"\"\"\n     private_key_path = os.path.expanduser(PRIVATE_SSH_KEY_PATH)\n     public_key_path = os.path.expanduser(PUBLIC_SSH_KEY_PATH)\n     if not os.path.exists(private_key_path):\n",
+      "written": [
+        "sky/authentication.py"
+      ],
+      "tokens": {
+        "input_tokens": 12273,
+        "output_tokens": 808,
+        "cache_creation_input_tokens": 10098,
+        "cache_read_input_tokens": 12750
+      },
+      "seconds": 27.8
+    },
+    {
+      "finding_index": 6,
+      "file": "sky/backends/backend_utils.py",
+      "line": 749,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer flagged a forward-compatibility risk: future Jinja2 templates using {{ssh_user}} would receive a silent undefined variable error because ssh_user was no longer included in the default auth_config dict for non-Local clouds. The diff directly addresses this by restoring ssh_user to the default auth_config as `'ssh_user': None`, which is exactly what the old code passed for non-Local clouds. This fixes the root cause (the missing key in the default dict) rather than masking it with something like StrictUndefined. The change is minimal and scoped to exactly the one-line fix needed."
+      },
+      "intent": {
+        "requested_action": "question",
+        "directive": "The reviewer flags that ssh_user is no longer injected into non-Local cloud templates via auth_config, warning that any future Jinja2 template using {{ssh_user}} will silently fail.",
+        "explicit_targets": [
+          "auth_config",
+          "ssh_user",
+          "ssh_private_key"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Future Jinja2 templates that use {{ssh_user}} as a variable will silently receive an undefined variable error because ssh_user is no longer passed through auth_config for non-Local clouds.",
+        "out_of_scope": [
+          "changing the Jinja2 templates to use {{ssh_user}} now",
+          "adding undefined_behavior strict mode to the Jinja2 environment",
+          "refactoring fill_template to validate required variables",
+          "reverting auth_config back to None for non-Local clouds"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer identifies a forward-compatibility risk but does not prescribe a specific fix. Are you asking that `ssh_user` be added to the default `auth_config` dict (e.g. `{'ssh_private_key': auth.PRIVATE_SSH_KEY_PATH, 'ssh_user': <some_default>}`), or is some other safeguard expected (e.g. stricter Jinja2 undefined handling, or a code comment warning future template authors)?"
+      },
+      "diff": "--- a/sky/backends/backend_utils.py\n+++ b/sky/backends/backend_utils.py\n@@ -746,7 +746,7 @@\n     credentials = sky_check.get_cloud_credential_file_mounts()\n \n     ip_list = None\n-    auth_config = {'ssh_private_key': auth.PRIVATE_SSH_KEY_PATH}\n+    auth_config = {'ssh_user': None, 'ssh_private_key': auth.PRIVATE_SSH_KEY_PATH}\n     if isinstance(cloud, clouds.Local):\n         ip_list = onprem_utils.get_local_ips(cluster_name)\n         auth_config = onprem_utils.get_local_auth_config(cluster_name)\n",
+      "written": [
+        "sky/backends/backend_utils.py"
+      ],
+      "tokens": {
+        "input_tokens": 8422,
+        "output_tokens": 1494,
+        "cache_creation_input_tokens": 8291,
+        "cache_read_input_tokens": 8955
+      },
+      "seconds": 61.4
+    },
+    {
+      "finding_index": 7,
+      "file": "tests/backward_comaptibility_tests.sh",
+      "line": 94,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:$start_from",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:$start_form",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the change requested: it replaces `$start_form` with `$start_from` on the one line identified in the review comment. This directly fixes the root cause \u2014 the misspelled variable name that caused the condition to evaluate against an undefined variable. No other changes were made, keeping the fix tightly scoped."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the typo on line 96 where `$start_form` should be `$start_from` to match the variable name used throughout the rest of the script.",
+        "explicit_targets": [
+          "$start_form",
+          "$start_from"
+        ],
+        "must_introduce": [
+          "$start_from"
+        ],
+        "must_remove": [
+          "$start_form"
+        ],
+        "reported_symptom": "Test case 5 ('sky start + sky exec + sky queue + sky logs') is always skipped or behaves unexpectedly because `$start_form` is unset/undefined.",
+        "out_of_scope": [
+          "Renaming other variables in the script",
+          "Fixing the filename typo 'backward_comaptibility_tests.sh'",
+          "Changing the logic of the guard condition",
+          "Any other test case conditions"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/tests/backward_comaptibility_tests.sh\n+++ b/tests/backward_comaptibility_tests.sh\n@@ -93,7 +93,7 @@\n fi\n \n # (1 node) sky start + sky exec + sky queue + sky logs\n-if [ \"$start_form\" -le 5 ]; then\n+if [ \"$start_from\" -le 5 ]; then\n conda activate sky-back-compat-master\n rm -r  ~/.sky/wheels || true\n sky launch -y -c ${CLUSTER_NAME}-5 examples/minimal.yaml\n",
+      "written": [
+        "tests/backward_comaptibility_tests.sh"
+      ],
+      "tokens": {
+        "input_tokens": 12144,
+        "output_tokens": 583,
+        "cache_creation_input_tokens": 9781,
+        "cache_read_input_tokens": 12591
+      },
+      "seconds": 24.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 94703,
+    "output_tokens": 9145,
+    "cache_creation_input_tokens": 115950,
+    "cache_read_input_tokens": 423939
+  },
+  "diff": "diff --git a/sky/authentication.py b/sky/authentication.py\nindex 784d8c397..1c3f3b843 100644\n--- a/sky/authentication.py\n+++ b/sky/authentication.py\n@@ -68,10 +68,10 @@ def _save_key_pair(private_key_path: str, public_key_path: str,\n \n \n def get_or_generate_keys() -> Tuple[str, str]:\n-    \"\"\"Returns the abosulte public and private key paths.\"\"\"\n+    \"\"\"Returns the absolute private and public key paths.\"\"\"\n     private_key_path = os.path.expanduser(PRIVATE_SSH_KEY_PATH)\n     public_key_path = os.path.expanduser(PUBLIC_SSH_KEY_PATH)\n-    if private_key_path is None or not os.path.exists(private_key_path):\n+    if not os.path.exists(private_key_path):\n         public_key, private_key = _generate_rsa_key_pair()\n         _save_key_pair(private_key_path, public_key_path, private_key,\n                        public_key)\n@@ -81,20 +81,31 @@ def get_or_generate_keys() -> Tuple[str, str]:\n \n \n def setup_aws_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\n+    config = copy.deepcopy(config)\n     _, public_key_path = get_or_generate_keys()\n     with open(public_key_path, 'r') as f:\n         public_key = f.read()\n     # Use cloud init in UserData to set up the authorized_keys to get\n     # around the number of keys limit and permission issues with\n     # ec2.describe_key_pairs.\n+    public_key = public_key.strip()\n+    ssh_user = config['auth']['ssh_user']\n     for node_type in config['available_node_types']:\n         config['available_node_types'][node_type]['node_config']['UserData'] = (\n             textwrap.dedent(f\"\"\"\\\n             #cloud-config\n             users:\n-            - name: {config['auth']['ssh_user']}\n+            - name: {ssh_user}\n               ssh-authorized-keys:\n                 - {public_key}\n+              no_create_home: true\n+              lock_passwd: false\n+            bootcmd:\n+            - mkdir -p /home/{ssh_user}/.ssh\n+            - echo '{public_key}' > /home/{ssh_user}/.ssh/authorized_keys\n+            - chmod 700 /home/{ssh_user}/.ssh\n+            - chmod 600 /home/{ssh_user}/.ssh/authorized_keys\n+            - chown -R {ssh_user}:{ssh_user} /home/{ssh_user}/.ssh\n             \"\"\"))\n     return config\n \n@@ -285,6 +296,7 @@ def setup_gcp_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\n \n def setup_azure_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\n     get_or_generate_keys()\n+    config = copy.deepcopy(config)\n     # Need to use ~ relative path because Ray uses the same\n     # path for finding the public key path on both local and head node.\n     config['auth']['ssh_public_key'] = PUBLIC_SSH_KEY_PATH\ndiff --git a/sky/backends/backend_utils.py b/sky/backends/backend_utils.py\nindex ce053b1a5..eda1dc3d6 100644\n--- a/sky/backends/backend_utils.py\n+++ b/sky/backends/backend_utils.py\n@@ -746,7 +746,7 @@ def write_cluster_config(\n     credentials = sky_check.get_cloud_credential_file_mounts()\n \n     ip_list = None\n-    auth_config = {'ssh_private_key': auth.PRIVATE_SSH_KEY_PATH}\n+    auth_config = {'ssh_user': None, 'ssh_private_key': auth.PRIVATE_SSH_KEY_PATH}\n     if isinstance(cloud, clouds.Local):\n         ip_list = onprem_utils.get_local_ips(cluster_name)\n         auth_config = onprem_utils.get_local_auth_config(cluster_name)\ndiff --git a/tests/backward_comaptibility_tests.sh b/tests/backward_comaptibility_tests.sh\nindex 769a89b70..073c22ee0 100755\n--- a/tests/backward_comaptibility_tests.sh\n+++ b/tests/backward_comaptibility_tests.sh\n@@ -93,7 +93,7 @@ sky logs ${CLUSTER_NAME}-4 2\n fi\n \n # (1 node) sky start + sky exec + sky queue + sky logs\n-if [ \"$start_form\" -le 5 ]; then\n+if [ \"$start_from\" -le 5 ]; then\n conda activate sky-back-compat-master\n rm -r  ~/.sky/wheels || true\n sky launch -y -c ${CLUSTER_NAME}-5 examples/minimal.yaml\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": true,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_get_or_generate_keys_does_not_check_private_key_path_is_none PASSED [100%]\n\n=============================== warnings summary ===============================\n../usr/local/lib/python3.10/site-packages/ray/dag/input_node.py:13\n  /usr/local/lib/python3.10/site-packages/ray/dag/input_node.py:13: DeprecationWarning: invalid escape sequence '\\ '\n    \"\"\"Ray dag node used in DAG building API to mark entrypoints of a DAG.\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n========================= 1 passed, 1 warning in 1.23s =========================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "\\'][\\'ssh_public_key\\'] = PUBLIC_SSH_KEY_PATH\\n\\n    file_mounts = config[\\'file_mounts\\']\\n    file_mounts[PUBLIC_SSH_KEY_PATH] = PUBLIC_SSH_KEY_PATH\\n    config[\\'file_mounts\\'] = file_mounts\\n\\n    return config\\n' or 'Returns the absolute public and private key paths.' in '\"\"\"Module to enable a single SkyPilot key for all VMs in each cloud.\"\"\"\\nimport copy\\nimport functools\\nimport os\\nimport re\\nimport subprocess\\nimport sys\\nimport textwrap\\nimport time\\nfrom typing import Any, Dict, Tuple\\n\\nimport colorama\\nfrom cryptography.hazmat.primitives import serialization\\nfrom cryptography.hazmat.primitives.asymmetric import rsa\\nfrom cryptography.hazmat.backends import default_backend\\n\\nfrom sky import clouds\\nfrom sky import sky_logging\\nfrom sky.adaptors import gcp\\nfrom sky.utils import common_utils\\nfrom sky.utils import subprocess_utils\\nfrom sky.utils import ux_utils\\n\\nlogger = sky_logging.init_logger(__name__)\\n\\n# TODO: Should tolerate if gcloud is not installed. Also,\\n# https://pypi.org/project/google-api-python-client/ recommends\\n# using Cloud Client Libraries for Python, where possible, for new code\\n# development.\\n\\nMAX_TRIALS = 64\\n# TODO(zhwu): Support user specified key pair.\\nPRIVATE_SSH_KEY_PATH = \\'~/.ssh/sky-key\\'\\nPUBLIC_SSH_KEY_PATH = \\'~/.ssh/sky-key.pub\\'\\n\\n\\ndef _generate_rsa_key_pair() -> Tuple[str, str]:\\n    key = rsa.generate_private_key(backend=default_backend(),\\n                                   public_exponent=6...      assert len(ssh_key_index) <= 1\\n\\n        if len(ssh_key_index) == 0:\\n            metadata.append({\\'key\\': \\'ssh-keys\\', \\'value\\': new_ssh_key})\\n        else:\\n            ssh_key_index = ssh_key_index[0]\\n            metadata[ssh_key_index][\\'value\\'] += \\'\\\\n\\' + new_ssh_key\\n\\n        project[\\'commonInstanceMetadata\\'][\\'items\\'] = metadata\\n\\n        operation = compute.projects().setCommonInstanceMetadata(\\n            project=project[\\'name\\'],\\n            body=project[\\'commonInstanceMetadata\\']).execute()\\n        _wait_for_compute_global_operation(project[\\'name\\'], operation[\\'name\\'],\\n                                           compute)\\n    return config\\n\\n\\ndef setup_azure_authentication(config: Dict[str, Any]) -> Dict[str, Any]:\\n    get_or_generate_keys()\\n    config = copy.deepcopy(config)\\n    # Need to use ~ relative path because Ray uses the same\\n    # path for finding the public key path on both local and head node.\\n    config[\\'auth\\'][\\'ssh_public_key\\'] = PUBLIC_SSH_KEY_PATH\\n\\n    file_mounts = config[\\'file_mounts\\']\\n    file_mounts[PUBLIC_SSH_KEY_PATH] = PUBLIC_SSH_KEY_PATH\\n    config[\\'file_mounts\\'] = file_mounts\\n\\n    return config\\n')\n=========================== short test summary info ============================\nFAILED ../dev::test_get_or_generate_keys_docstring_spells_absolute_correctly\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 1,
+  "num_tests_passed": 1,
+  "test_pass_rate": 0.5,
+  "seconds": 938.3,
+  "log": [
+    "13:17:26 history: 206 threads from PRs merged before 2022-11-17",
+    "13:17:27 repo map [jedi]: 5 symbols, 4 defs, 12 refs",
+    "13:17:27 precedents: [(1297, 25.15), (1302, 23.831), (1297, 22.437), (1297, 22.253)]",
+    "13:17:35 intent: fix_bug \u2014 Add `config = copy.deepcopy(config)` at the top of `setup_azure_authentication` to prevent mutating the caller's config dict in-place.",
+    "13:17:38   tool find_definition: {\"symbol\": \"sky.authentication.setup_azure_authentication\"}",
+    "13:17:39   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 286, \"end_line\": 320}",
+    "13:17:50   tool submit: accepted",
+    "13:17:56 repo map [jedi]: 5 symbols, 3 defs, 11 refs",
+    "13:17:56 precedents: [(1297, 47.567), (1297, 47.539), (1297, 45.815), (1318, 29.877)]",
+    "13:18:19 intent: fix_bug \u2014 Fix two bugs in the cloud-init UserData approach for AWS SSH key injection: (1) keys are only applied on first boot so stopped-then-restarted instances miss re-generated keys, and (2) the cloud-init `users` directive for a pre-existing user (e.g. `ubuntu`) may not write to `authorized_keys` without `no_create_home: true` and `lock_passwd: false`.",
+    "13:19:04   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 83, \"end_line\": 105}",
+    "13:20:08   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 83, \"end_line\": 99}",
+    "13:20:34   tool submit: accepted",
+    "13:21:00 repo map [jedi]: 3 symbols, 1 defs, 3 refs",
+    "13:21:00 precedents: [(1384, 21.208), (1302, 19.45), (1379, 17.389), (1379, 17.288)]",
+    "13:21:10 intent: fix_bug \u2014 Add .strip() to the f.read() call that reads the public key in setup_aws_authentication so that any trailing newline is removed before the value is interpolated into the cloud-init YAML UserData block.",
+    "13:21:13   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 83, \"end_line\": 105}",
+    "13:21:45   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:f.read(): reviewer asked to remove/replace `f.read()` but the fix keeps it",
+    "13:22:25   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:f.read(): reviewer asked to remove/replace `f.read()` but the fix keeps it",
+    "13:22:56   tool search_review_history: {\"query\": \"f.read() strip trailing newline public key read file\"}",
+    "13:23:21   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:f.read(): reviewer asked to remove/replace `f.read()` but the fix keeps it",
+    "13:23:59   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 83, \"end_line\": 92}",
+    "13:25:13   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 85, \"end_line\": 91}",
+    "13:25:36   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:f.read(): reviewer asked to remove/replace `f.read()` but the fix keeps it",
+    "13:26:05   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:f.read(): reviewer asked to remove/replace `f.read()` but the fix keeps it",
+    "13:26:44   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: sky/authentication.py: `old` text found 2 times; it must match exactly once (include surrounding lines)",
+    "13:26:53   tool search_code: {\"pattern\": \"public_key = f\\\\.read\\\\(\\\\)\"}",
+    "13:26:56   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 253, \"end_line\": 260}",
+    "13:27:19 repo map [jedi]: 5 symbols, 0 defs, 12 refs",
+    "13:27:19 precedents: [(1302, 23.779), (1356, 20.392), (1330, 20.261), (1302, 19.025)]",
+    "13:27:27 intent: fix_bug \u2014 Add `config = copy.deepcopy(config)` at the top of `setup_aws_authentication` (and `setup_azure_authentication`) so the function never mutates the caller's dict in-place, matching the behaviour that `setup_gcp_authentication` already has.",
+    "13:27:30   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 80, \"end_line\": 130}",
+    "13:27:30   tool search_code: {\"pattern\": \"def setup_azure_authentication\"}",
+    "13:27:32   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 296, \"end_line\": 325}",
+    "13:27:43   tool submit: accepted",
+    "13:28:01 repo map [jedi]: 5 symbols, 1 defs, 2 refs",
+    "13:28:01 precedents: [(1366, 19.086), (1366, 18.785), (1330, 17.43), (1366, 16.197)]",
+    "13:28:10 intent: fix_bug \u2014 Remove the dead `private_key_path is None` sub-expression from the condition on line 74 in `get_or_generate_keys`, since `private_key_path` is always a non-None string after being assigned via `os.path.expanduser`.",
+    "13:28:15   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 70, \"end_line\": 81}",
+    "13:28:23   tool submit: accepted",
+    "13:28:30 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "13:28:30 precedents: [(1302, 16.958), (1377, 12.581), (1302, 11.715), (1302, 11.646)]",
+    "13:28:39 intent: fix_bug \u2014 Fix the typo \"abosulte\" \u2192 \"absolute\" and reorder the docstring description to say \"private and public key paths\" to match the actual return order `(private_key_path, public_key_path)` on line 80.",
+    "13:28:43   tool read_file: {\"path\": \"sky/authentication.py\", \"start_line\": 69, \"end_line\": 82}",
+    "13:28:51   tool submit: accepted",
+    "13:28:58 repo map [jedi]: 3 symbols, 2 defs, 4 refs",
+    "13:28:58 precedents: [(1356, 54.808), (1356, 48.474), (1356, 30.685), (1390, 29.665)]",
+    "13:29:15 intent: question \u2014 The reviewer flags that ssh_user is no longer injected into non-Local cloud templates via auth_config, warning that any future Jinja2 template using {{ssh_user}} will silently fail.",
+    "13:29:23   tool read_file: {\"path\": \"sky/backends/backend_utils.py\", \"start_line\": 740, \"end_line\": 810}",
+    "13:29:23   tool search_code: {\"pattern\": \"ssh_user\"}",
+    "13:29:49   tool submit: accepted",
+    "13:29:59 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "13:29:59 precedents: [(1337, 27.447), (1384, 27.397), (1384, 26.233), (1384, 22.888)]",
+    "13:30:05 intent: fix_bug \u2014 Fix the typo on line 96 where `$start_form` should be `$start_from` to match the variable name used throughout the rest of the script.",
+    "13:30:09   tool read_file: {\"path\": \"tests/backward_comaptibility_tests.sh\", \"start_line\": 93, \"end_line\": 98}",
+    "13:30:18   tool submit: accepted"
+  ]
+}

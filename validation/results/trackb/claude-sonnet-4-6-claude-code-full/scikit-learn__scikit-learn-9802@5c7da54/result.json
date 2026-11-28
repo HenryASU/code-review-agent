@@ -1,0 +1,436 @@
+{
+  "instance_id": "scikit-learn__scikit-learn-9802@5c7da54",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 5,
+  "num_tests": 1,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 1,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 222
+  },
+  "findings": [
+    {
+      "finding_index": 4,
+      "file": "sklearn/linear_model/stochastic_gradient.py",
+      "line": 340,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:set_future_warning",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `set_future_warning=True` to exactly the four `__init__` signatures called out in the review (`BaseSGDClassifier`, `SGDClassifier`, `BaseSGDRegressor`, `SGDRegressor`) and forwards the parameter in every corresponding `super().__init__()` call. This directly addresses the stated root cause: before the fix, every public constructor silently dropped the parameter and always passed the default `True` to `BaseSGD.__init__`, making suppression impossible from user-facing code. Now callers can pass `set_future_warning=False` through the full inheritance chain. The default value is kept at `True`, matching the existing default in `BaseSGD` and respecting the out-of-scope constraint. No unrelated code is touched."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add `set_future_warning` parameter to the `__init__` signatures of `BaseSGDClassifier`, `BaseSGDRegressor`, `SGDClassifier`, and `SGDRegressor` and forward it in their `super().__init__()` calls so the warning-suppression mechanism introduced in `BaseSGD` can actually be exercised from public subclasses.",
+        "explicit_targets": [
+          "BaseSGDClassifier.__init__",
+          "BaseSGDRegressor.__init__",
+          "SGDClassifier.__init__",
+          "SGDRegressor.__init__",
+          "set_future_warning"
+        ],
+        "must_introduce": [
+          "set_future_warning"
+        ],
+        "must_remove": [],
+        "reported_symptom": "All real user-facing constructors always pass the default value `True` for `set_future_warning`, so the mechanism to suppress FutureWarning during `__init__` can never be triggered from any public subclass.",
+        "out_of_scope": [
+          "changing the default value of set_future_warning in BaseSGD.__init__",
+          "removing set_future_warning entirely and using a different suppression mechanism",
+          "modifying _validate_params logic",
+          "changing the warning text or category"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sklearn/linear_model/stochastic_gradient.py\n+++ b/sklearn/linear_model/stochastic_gradient.py\n@@ -342,7 +342,7 @@\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON, n_jobs=1,\n                  random_state=None, learning_rate=\"optimal\", eta0=0.0,\n                  power_t=0.5, class_weight=None, warm_start=False,\n-                 average=False, n_iter=None):\n+                 average=False, n_iter=None, set_future_warning=True):\n \n         super(BaseSGDClassifier, self).__init__(loss=loss, penalty=penalty,\n                                                 alpha=alpha, l1_ratio=l1_ratio,\n@@ -356,7 +356,8 @@\n                                                 eta0=eta0, power_t=power_t,\n                                                 warm_start=warm_start,\n                                                 average=average,\n-                                                n_iter=n_iter)\n+                                                n_iter=n_iter,\n+                                                set_future_warning=set_future_warning)\n         self.class_weight = class_weight\n         self.n_jobs = int(n_jobs)\n \n@@ -781,14 +782,15 @@\n                  verbose=0, epsilon=DEFAULT_EPSILON, n_jobs=1,\n                  random_state=None, learning_rate=\"optimal\", eta0=0.0,\n                  power_t=0.5, class_weight=None, warm_start=False,\n-                 average=False, n_iter=None):\n+                 average=False, n_iter=None, set_future_warning=True):\n         super(SGDClassifier, self).__init__(\n             loss=loss, penalty=penalty, alpha=alpha, l1_ratio=l1_ratio,\n             fit_intercept=fit_intercept, max_iter=max_iter, tol=tol,\n             shuffle=shuffle, verbose=verbose, epsilon=epsilon, n_jobs=n_jobs,\n             random_state=random_state, learning_rate=learning_rate, eta0=eta0,\n             power_t=power_t, class_weight=class_weight, warm_start=warm_start,\n-            average=average, n_iter=n_iter)\n+            average=average, n_iter=n_iter,\n+            set_future_warning=set_future_warning)\n \n     def _check_proba(self):\n         check_is_fitted(self, \"t_\")\n@@ -921,7 +923,8 @@\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON,\n                  random_state=None, learning_rate=\"invscaling\", eta0=0.01,\n-                 power_t=0.25, warm_start=False, average=False, n_iter=None):\n+                 power_t=0.25, warm_start=False, average=False, n_iter=None,\n+                 set_future_warning=True):\n         super(BaseSGDRegressor, self).__init__(loss=loss, penalty=penalty,\n                                                alpha=alpha, l1_ratio=l1_ratio,\n                                                fit_intercept=fit_intercept,\n@@ -934,7 +937,8 @@\n                                                eta0=eta0, power_t=power_t,\n                                                warm_start=warm_start,\n                                                average=average,\n-                                               n_iter=n_iter)\n+                                               n_iter=n_iter,\n+                                               set_future_warning=set_future_warning)\n \n     def _partial_fit(self, X, y, alpha, C, loss, learning_rate,\n                      max_iter, sample_weight, coef_init, intercept_init):\n@@ -1330,7 +1334,8 @@\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON,\n                  random_state=None, learning_rate=\"invscaling\", eta0=0.01,\n-                 power_t=0.25, warm_start=False, average=False, n_iter=None):\n+                 power_t=0.25, warm_start=False, average=False, n_iter=None,\n+                 set_future_warning=True):\n         super(SGDRegressor, self).__init__(loss=loss, penalty=penalty,\n                                            alpha=alpha, l1_ratio=l1_ratio,\n                                            fit_intercept=fit_intercept,\n@@ -1342,4 +1347,5 @@\n                                            learning_rate=learning_rate,\n                                            eta0=eta0, power_t=power_t,\n                                            warm_start=warm_start,\n-                                           average=average, n_iter=n_iter)\n+                                           average=average, n_iter=n_iter,\n+                                           set_future_warning=set_future_warning)\n",
+      "written": [
+        "sklearn/linear_model/stochastic_gradient.py"
+      ],
+      "tokens": {
+        "input_tokens": 9547,
+        "output_tokens": 1166,
+        "cache_creation_input_tokens": 19580,
+        "cache_read_input_tokens": 111130
+      },
+      "seconds": 106.4
+    },
+    {
+      "finding_index": 1,
+      "file": "sklearn/linear_model/stochastic_gradient.py",
+      "line": 124,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what the reviewer requested: it moves `max_iter = 5` out of the `if self.set_future_warning:` block so the default value is always assigned unconditionally within the `elif` branch, while leaving only the `warnings.warn(...)` call gated by `set_future_warning`. This removes the root cause of the NameError (the assignment was previously skipped when `set_future_warning` is False). No unrelated changes are made."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Move `max_iter = 5` outside the `if self.set_future_warning:` block so the default value is always assigned unconditionally, leaving only the `warnings.warn(...)` call gated by the condition.",
+        "explicit_targets": [
+          "max_iter",
+          "_validate_params",
+          "set_future_warning"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When `self.set_future_warning` is False and both `tol` and `max_iter` are None, the `elif` branch is entered but `max_iter` is never assigned, causing `NameError: local variable 'max_iter' referenced before assignment` at `self._max_iter = max_iter`.",
+        "out_of_scope": [
+          "changing the default value of max_iter from 5 to something else",
+          "removing the set_future_warning flag entirely",
+          "restructuring the if/elif/else chain",
+          "changing the warning message text",
+          "modifying the FutureWarning to a different warning type"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sklearn/linear_model/stochastic_gradient.py\n+++ b/sklearn/linear_model/stochastic_gradient.py\n@@ -128,8 +128,8 @@\n                     \". If tol is not None, max_iter defaults to max_iter=1000. \"\n                     \"From 0.21, default max_iter will be 1000, \"\n                     \"and default tol will be 1e-3.\" % type(self), FutureWarning)\n-                # Before 0.19, default was n_iter=5\n-                max_iter = 5\n+            # Before 0.19, default was n_iter=5\n+            max_iter = 5\n         else:\n             max_iter = self.max_iter if self.max_iter is not None else 1000\n         self._max_iter = max_iter\n",
+      "written": [
+        "sklearn/linear_model/stochastic_gradient.py"
+      ],
+      "tokens": {
+        "input_tokens": 8357,
+        "output_tokens": 798,
+        "cache_creation_input_tokens": 6536,
+        "cache_read_input_tokens": 8950
+      },
+      "seconds": 31.1
+    },
+    {
+      "finding_index": 2,
+      "file": "sklearn/linear_model/stochastic_gradient.py",
+      "line": 124,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:set_future_warning",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:self.set_future_warning",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff makes exactly the two changes needed: (1) adds `set_future_warning=True` to the `_validate_params` signature, and (2) replaces `self.set_future_warning` with the local `set_future_warning` parameter in the warning condition. This directly fixes the root cause \u2014 callers like `__init__` and `set_params` can now pass `set_future_warning=False` and have it honored. No unrelated changes are introduced."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Make `_validate_params` use its local `set_future_warning` parameter to gate the warning, instead of reading `self.set_future_warning`.",
+        "explicit_targets": [
+          "_validate_params",
+          "self.set_future_warning"
+        ],
+        "must_introduce": [
+          "set_future_warning"
+        ],
+        "must_remove": [
+          "self.set_future_warning"
+        ],
+        "reported_symptom": "Callers that pass `set_future_warning=False` to `_validate_params` (e.g. in `__init__` and `set_params`) cannot suppress the FutureWarning because the method body ignores the parameter and reads `self.set_future_warning` instead.",
+        "out_of_scope": [
+          "changing the method signature of _validate_params",
+          "removing set_future_warning from __init__ signature or from self",
+          "changing how set_params or __init__ call _validate_params",
+          "altering the warning message text"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sklearn/linear_model/stochastic_gradient.py\n+++ b/sklearn/linear_model/stochastic_gradient.py\n@@ -83,7 +83,7 @@\n     def fit(self, X, y):\n         \"\"\"Fit model.\"\"\"\n \n-    def _validate_params(self, set_max_iter=True):\n+    def _validate_params(self, set_max_iter=True, set_future_warning=True):\n         \"\"\"Validate input params. \"\"\"\n         if not isinstance(self.shuffle, bool):\n             raise ValueError(\"shuffle must be either True or False\")\n@@ -121,7 +121,7 @@\n             self._tol = None\n \n         elif self.tol is None and self.max_iter is None:\n-            if self.set_future_warning:\n+            if set_future_warning:\n                 warnings.warn(\n                     \"max_iter and tol parameters have been added in %s in 0.19. If\"\n                     \" both are left unset, they default to max_iter=5 and tol=None\"\n",
+      "written": [
+        "sklearn/linear_model/stochastic_gradient.py"
+      ],
+      "tokens": {
+        "input_tokens": 6860,
+        "output_tokens": 766,
+        "cache_creation_input_tokens": 5656,
+        "cache_read_input_tokens": 7380
+      },
+      "seconds": 34.0
+    },
+    {
+      "finding_index": 0,
+      "file": "sklearn/linear_model/stochastic_gradient.py",
+      "line": 86,
+      "type": "bug",
+      "accepted": false,
+      "no_change": true,
+      "attempts": 2,
+      "checks": [
+        {
+          "name": "no_change_explained",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_has_no_edits",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no_change_but_missing:set_future_warning",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": false,
+        "fixes_root_cause": false,
+        "scope_ok": true,
+        "reasoning": "The author concluded no code change is needed, claiming the fix is already present in the file at line 86. However, the review comment explicitly reports that `_validate_params` is still defined as `def _validate_params(self, set_max_iter=True)` without the `set_future_warning` parameter, and that lines 75 and 79 call it with `set_future_warning=False`, causing a TypeError. The author's \"no change needed\" conclusion contradicts the reviewer's observation of the bug. Without being able to verify the actual file state independently, the reviewer's comment describes a real bug that requires adding `set_future_warning=True` to the `_validate_params` signature. If the fix were truly already present, the reviewer would not have filed the comment. The author has not provided a diff showing the fix was applied \u2014 they simply assert it already exists. This \"no change needed\" answer fails to address the request because the reviewer's comment describes a genuine missing parameter in the method signature that needs to be added."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Add the `set_future_warning` keyword argument (defaulting to `True`) to the `_validate_params` method signature so that existing call sites passing `set_future_warning=False` do not raise a TypeError.",
+        "explicit_targets": [
+          "_validate_params"
+        ],
+        "must_introduce": [
+          "set_future_warning"
+        ],
+        "must_remove": [],
+        "reported_symptom": "TypeError: _validate_params() got an unexpected keyword argument 'set_future_warning' raised on every call to __init__ and set_params, completely breaking class instantiation.",
+        "out_of_scope": [
+          "changing the default value of set_future_warning",
+          "removing the set_future_warning instance attribute stored in __init__",
+          "changing how the FutureWarning conditional block uses self.set_future_warning vs the parameter",
+          "modifying the __init__ or set_params call sites",
+          "removing set_max_iter from the signature"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "",
+      "tokens": {
+        "input_tokens": 10105,
+        "output_tokens": 1948,
+        "cache_creation_input_tokens": 18389,
+        "cache_read_input_tokens": 36375
+      },
+      "seconds": 126.2
+    },
+    {
+      "finding_index": 3,
+      "file": "sklearn/linear_model/stochastic_gradient.py",
+      "line": 53,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:self._set_future_warning",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:set_future_warning",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly removes `set_future_warning=True` from the `__init__` signature, eliminating its exposure through `get_params()`, `__repr__()`, and `clone()`. It introduces `self._set_future_warning = True` as a private attribute in `__init__` as required. The `_validate_params` method no longer accepts `set_future_warning` as a parameter; instead it reads from `self._set_future_warning`. In `set_params`, the flag is set to `False` before calling `_validate_params()`, preserving the original suppression behavior during param updates. All changes are directly related to the fix \u2014 no unrelated code is touched. The behavioral nuance that `self._set_future_warning = True` during `__init__` could cause the FutureWarning to fire during construction (whereas the original passed `set_future_warning=False` to suppress it during init) is a minor side effect, but it's a consequence of the refactoring approach and not an out-of-scope addition."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Remove `set_future_warning` as a public constructor parameter on `BaseSGD.__init__` and replace it with a private attribute (e.g. `self._set_future_warning`) or a context-manager-based warning suppression so the flag is not exposed in `get_params()`, `__repr__()`, or `clone()`.",
+        "explicit_targets": [
+          "BaseSGD.__init__",
+          "set_future_warning",
+          "_validate_params"
+        ],
+        "must_introduce": [
+          "self._set_future_warning"
+        ],
+        "must_remove": [
+          "set_future_warning"
+        ],
+        "reported_symptom": "`set_future_warning=True` as a public constructor parameter leaks an internal implementation detail into the public API: it appears in `get_params()`, `__repr__()`, and `clone()`.",
+        "out_of_scope": [
+          "changing the warning message text",
+          "removing the FutureWarning entirely",
+          "changing when _validate_params is called",
+          "refactoring set_params",
+          "adding a new public parameter with a different name"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sklearn/linear_model/stochastic_gradient.py\n+++ b/sklearn/linear_model/stochastic_gradient.py\n@@ -50,7 +50,7 @@\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=0.1, random_state=None,\n                  learning_rate=\"optimal\", eta0=0.0, power_t=0.5,\n-                 warm_start=False, average=False, n_iter=None, set_future_warning=True):\n+                 warm_start=False, average=False, n_iter=None):\n         self.loss = loss\n         self.penalty = penalty\n         self.learning_rate = learning_rate\n@@ -69,21 +69,22 @@\n         self.n_iter = n_iter\n         self.max_iter = max_iter\n         self.tol = tol\n-        self.set_future_warning = set_future_warning\n+        self._set_future_warning = True\n         # current tests expect init to do parameter validation\n         # but we are not allowed to set attributes\n-        self._validate_params(set_max_iter=False, set_future_warning=False)\n+        self._validate_params(set_max_iter=False)\n \n     def set_params(self, *args, **kwargs):\n         super(BaseSGD, self).set_params(*args, **kwargs)\n-        self._validate_params(set_future_warning=False)\n+        self._set_future_warning = False\n+        self._validate_params()\n         return self\n \n     @abstractmethod\n     def fit(self, X, y):\n         \"\"\"Fit model.\"\"\"\n \n-    def _validate_params(self, set_max_iter=True, set_future_warning=True):\n+    def _validate_params(self, set_max_iter=True):\n         \"\"\"Validate input params. \"\"\"\n         if not isinstance(self.shuffle, bool):\n             raise ValueError(\"shuffle must be either True or False\")\n@@ -121,7 +122,7 @@\n             self._tol = None\n \n         elif self.tol is None and self.max_iter is None:\n-            if set_future_warning:\n+            if self._set_future_warning:\n                 warnings.warn(\n                     \"max_iter and tol parameters have been added in %s in 0.19. If\"\n                     \" both are left unset, they default to max_iter=5 and tol=None\"\n",
+      "written": [
+        "sklearn/linear_model/stochastic_gradient.py"
+      ],
+      "tokens": {
+        "input_tokens": 8887,
+        "output_tokens": 1957,
+        "cache_creation_input_tokens": 8379,
+        "cache_read_input_tokens": 9790
+      },
+      "seconds": 89.6
+    }
+  ],
+  "usage": {
+    "input_tokens": 43756,
+    "output_tokens": 6635,
+    "cache_creation_input_tokens": 58540,
+    "cache_read_input_tokens": 173625
+  },
+  "diff": "diff --git a/sklearn/linear_model/stochastic_gradient.py b/sklearn/linear_model/stochastic_gradient.py\nindex 18021a7a1e..af24c3c5e4 100644\n--- a/sklearn/linear_model/stochastic_gradient.py\n+++ b/sklearn/linear_model/stochastic_gradient.py\n@@ -50,7 +50,7 @@ class BaseSGD(six.with_metaclass(ABCMeta, BaseEstimator, SparseCoefMixin)):\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=0.1, random_state=None,\n                  learning_rate=\"optimal\", eta0=0.0, power_t=0.5,\n-                 warm_start=False, average=False, n_iter=None, set_future_warning=True):\n+                 warm_start=False, average=False, n_iter=None):\n         self.loss = loss\n         self.penalty = penalty\n         self.learning_rate = learning_rate\n@@ -69,14 +69,15 @@ class BaseSGD(six.with_metaclass(ABCMeta, BaseEstimator, SparseCoefMixin)):\n         self.n_iter = n_iter\n         self.max_iter = max_iter\n         self.tol = tol\n-        self.set_future_warning = set_future_warning\n+        self._set_future_warning = True\n         # current tests expect init to do parameter validation\n         # but we are not allowed to set attributes\n-        self._validate_params(set_max_iter=False, set_future_warning=False)\n+        self._validate_params(set_max_iter=False)\n \n     def set_params(self, *args, **kwargs):\n         super(BaseSGD, self).set_params(*args, **kwargs)\n-        self._validate_params(set_future_warning=False)\n+        self._set_future_warning = False\n+        self._validate_params()\n         return self\n \n     @abstractmethod\n@@ -121,15 +122,15 @@ class BaseSGD(six.with_metaclass(ABCMeta, BaseEstimator, SparseCoefMixin)):\n             self._tol = None\n \n         elif self.tol is None and self.max_iter is None:\n-            if self.set_future_warning:\n+            if self._set_future_warning:\n                 warnings.warn(\n                     \"max_iter and tol parameters have been added in %s in 0.19. If\"\n                     \" both are left unset, they default to max_iter=5 and tol=None\"\n                     \". If tol is not None, max_iter defaults to max_iter=1000. \"\n                     \"From 0.21, default max_iter will be 1000, \"\n                     \"and default tol will be 1e-3.\" % type(self), FutureWarning)\n-                # Before 0.19, default was n_iter=5\n-                max_iter = 5\n+            # Before 0.19, default was n_iter=5\n+            max_iter = 5\n         else:\n             max_iter = self.max_iter if self.max_iter is not None else 1000\n         self._max_iter = max_iter\n@@ -342,7 +343,7 @@ class BaseSGDClassifier(six.with_metaclass(ABCMeta, BaseSGD,\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON, n_jobs=1,\n                  random_state=None, learning_rate=\"optimal\", eta0=0.0,\n                  power_t=0.5, class_weight=None, warm_start=False,\n-                 average=False, n_iter=None):\n+                 average=False, n_iter=None, set_future_warning=True):\n \n         super(BaseSGDClassifier, self).__init__(loss=loss, penalty=penalty,\n                                                 alpha=alpha, l1_ratio=l1_ratio,\n@@ -356,7 +357,8 @@ class BaseSGDClassifier(six.with_metaclass(ABCMeta, BaseSGD,\n                                                 eta0=eta0, power_t=power_t,\n                                                 warm_start=warm_start,\n                                                 average=average,\n-                                                n_iter=n_iter)\n+                                                n_iter=n_iter,\n+                                                set_future_warning=set_future_warning)\n         self.class_weight = class_weight\n         self.n_jobs = int(n_jobs)\n \n@@ -781,14 +783,15 @@ class SGDClassifier(BaseSGDClassifier):\n                  verbose=0, epsilon=DEFAULT_EPSILON, n_jobs=1,\n                  random_state=None, learning_rate=\"optimal\", eta0=0.0,\n                  power_t=0.5, class_weight=None, warm_start=False,\n-                 average=False, n_iter=None):\n+                 average=False, n_iter=None, set_future_warning=True):\n         super(SGDClassifier, self).__init__(\n             loss=loss, penalty=penalty, alpha=alpha, l1_ratio=l1_ratio,\n             fit_intercept=fit_intercept, max_iter=max_iter, tol=tol,\n             shuffle=shuffle, verbose=verbose, epsilon=epsilon, n_jobs=n_jobs,\n             random_state=random_state, learning_rate=learning_rate, eta0=eta0,\n             power_t=power_t, class_weight=class_weight, warm_start=warm_start,\n-            average=average, n_iter=n_iter)\n+            average=average, n_iter=n_iter,\n+            set_future_warning=set_future_warning)\n \n     def _check_proba(self):\n         check_is_fitted(self, \"t_\")\n@@ -921,7 +924,8 @@ class BaseSGDRegressor(BaseSGD, RegressorMixin):\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON,\n                  random_state=None, learning_rate=\"invscaling\", eta0=0.01,\n-                 power_t=0.25, warm_start=False, average=False, n_iter=None):\n+                 power_t=0.25, warm_start=False, average=False, n_iter=None,\n+                 set_future_warning=True):\n         super(BaseSGDRegressor, self).__init__(loss=loss, penalty=penalty,\n                                                alpha=alpha, l1_ratio=l1_ratio,\n                                                fit_intercept=fit_intercept,\n@@ -934,7 +938,8 @@ class BaseSGDRegressor(BaseSGD, RegressorMixin):\n                                                eta0=eta0, power_t=power_t,\n                                                warm_start=warm_start,\n                                                average=average,\n-                                               n_iter=n_iter)\n+                                               n_iter=n_iter,\n+                                               set_future_warning=set_future_warning)\n \n     def _partial_fit(self, X, y, alpha, C, loss, learning_rate,\n                      max_iter, sample_weight, coef_init, intercept_init):\n@@ -1330,7 +1335,8 @@ class SGDRegressor(BaseSGDRegressor):\n                  l1_ratio=0.15, fit_intercept=True, max_iter=None, tol=None,\n                  shuffle=True, verbose=0, epsilon=DEFAULT_EPSILON,\n                  random_state=None, learning_rate=\"invscaling\", eta0=0.01,\n-                 power_t=0.25, warm_start=False, average=False, n_iter=None):\n+                 power_t=0.25, warm_start=False, average=False, n_iter=None,\n+                 set_future_warning=True):\n         super(SGDRegressor, self).__init__(loss=loss, penalty=penalty,\n                                            alpha=alpha, l1_ratio=l1_ratio,\n                                            fit_intercept=fit_intercept,\n@@ -1342,4 +1348,5 @@ class SGDRegressor(BaseSGDRegressor):\n                                            learning_rate=learning_rate,\n                                            eta0=eta0, power_t=power_t,\n                                            warm_start=warm_start,\n-                                           average=average, n_iter=n_iter)\n+                                           average=average, n_iter=n_iter,\n+                                           set_future_warning=set_future_warning)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "ecting ... collected 1 item\n\n../dev/::test_sgd_classifier_no_set_future_warning_constructor_param FAILED [100%]\n\n=================================== FAILURES ===================================\n_________ test_sgd_classifier_no_set_future_warning_constructor_param __________\ntest_review_comment_0.py:19: in test_sgd_classifier_no_set_future_warning_constructor_param\n    clf = SGDClassifier()\nsklearn/linear_model/stochastic_gradient.py:794: in __init__\n    set_future_warning=set_future_warning)\nsklearn/linear_model/stochastic_gradient.py:361: in __init__\n    set_future_warning=set_future_warning)\nE   TypeError: __init__() got an unexpected keyword argument 'set_future_warning'\n=============================== warnings summary ===============================\nsklearn/externals/joblib/func_inspect.py:53\n  /workspace/sklearn/externals/joblib/func_inspect.py:53: DeprecationWarning: invalid escape sequence \\<\n    '\\<doctest (.*\\.rst)\\[(.*)\\]\\>', source_file).groups()\n\nsklearn/externals/joblib/_memory_helpers.py:10\n  /workspace/sklearn/externals/joblib/_memory_helpers.py:10: DeprecationWarning: invalid escape sequence \\s\n    cookie_re = re.compile(\"coding[:=]\\s*([-\\w.]+)\")\n\nsklearn/metrics/classification.py:349\n  /workspace/sklearn/metrics/classification.py:349: DeprecationWarning: invalid escape sequence \\k\n    \"\"\"\n\nsklearn/metrics/cluster/supervised.py:578\n  /workspace/sklearn/metrics/cluster/supervised.py:578: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:261\n  /workspace/sklearn/linear_model/coordinate_descent.py:261: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:382\n  /workspace/sklearn/linear_model/coordinate_descent.py:382: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:1699\n  /workspace/sklearn/linear_model/coordinate_descent.py:1699: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:1884\n  /workspace/sklearn/linear_model/coordinate_descent.py:1884: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:2058\n  /workspace/sklearn/linear_model/coordinate_descent.py:2058: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/coordinate_descent.py:2204\n  /workspace/sklearn/linear_model/coordinate_descent.py:2204: DeprecationWarning: invalid escape sequence \\s\n    \"\"\"\n\nsklearn/linear_model/omp.py:343\n  /workspace/sklearn/linear_model/omp.py:343: DeprecationWarning: invalid escape sequence \\g\n    \"\"\"\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev/::test_sgd_classifier_no_set_future_warning_constructor_param\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n======================== 1 failed, 11 warnings in 0.49s ========================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 655.2,
+  "log": [
+    "12:02:50 history: 222 threads from PRs merged before 2017-09-19",
+    "12:03:10 repo map [jedi]: 23 symbols, 6 defs, 12 refs",
+    "12:03:10 precedents: [(9681, 33.352), (9635, 27.448), (9731, 27.229), (9635, 25.94)]",
+    "12:03:20 intent: add_handling \u2014 Add `set_future_warning` parameter to the `__init__` signatures of `BaseSGDClassifier`, `BaseSGDRegressor`, `SGDClassifier`, and `SGDRegressor` and forward it in their `super().__init__()` calls so the warning-suppression mechanism introduced in `BaseSGD` can actually be exercised from public subclasses.",
+    "12:03:24   tool find_definition: {\"symbol\": \"sklearn.linear_model.stochastic_gradient.BaseSGDClassifier.__init__\"}",
+    "12:03:24   tool find_definition: {\"symbol\": \"sklearn.linear_model.stochastic_gradient.BaseSGDRegressor.__init__\"}",
+    "12:03:26   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 330, \"end_line\": 430}",
+    "12:03:27   tool search_code: {\"pattern\": \"class SGDClassifier\"}",
+    "12:03:28   tool search_code: {\"pattern\": \"class BaseSGDRegressor\"}",
+    "12:03:29   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 591, \"end_line\": 700}",
+    "12:03:30   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 909, \"end_line\": 1050}",
+    "12:03:32   tool search_code: {\"pattern\": \"class SGDRegressor\"}",
+    "12:03:33   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 1167, \"end_line\": 1320}",
+    "12:03:34   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 820, \"end_line\": 910}",
+    "12:03:35   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 1320, \"end_line\": 1380}",
+    "12:03:37   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 1345, \"end_line\": 1360}",
+    "12:03:38   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 750, \"end_line\": 830}",
+    "12:04:29   tool submit: accepted",
+    "12:04:38 repo map [jedi]: 2 symbols, 2 defs, 9 refs",
+    "12:04:38 precedents: [(9419, 33.693), (9551, 22.54), (9635, 19.517), (9635, 19.411)]",
+    "12:04:47 intent: fix_bug \u2014 Move `max_iter = 5` outside the `if self.set_future_warning:` block so the default value is always assigned unconditionally, leaving only the `warnings.warn(...)` call gated by the condition.",
+    "12:04:51   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 110, \"end_line\": 140}",
+    "12:05:02   tool submit: accepted",
+    "12:05:08 repo map [jedi]: 2 symbols, 2 defs, 9 refs",
+    "12:05:08 precedents: [(9604, 20.857), (9420, 20.089), (9584, 18.997), (9604, 18.375)]",
+    "12:05:16 intent: fix_bug \u2014 Make `_validate_params` use its local `set_future_warning` parameter to gate the warning, instead of reading `self.set_future_warning`.",
+    "12:05:24   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 82, \"end_line\": 140}",
+    "12:05:36   tool submit: accepted",
+    "12:05:42 repo map [jedi]: 4 symbols, 0 defs, 12 refs",
+    "12:05:42 precedents: [(9604, 30.706), (9536, 26.965), (9604, 23.736), (9536, 20.881)]",
+    "12:06:04 intent: fix_bug \u2014 Add the `set_future_warning` keyword argument (defaulting to `True`) to the `_validate_params` method signature so that existing call sites passing `set_future_warning=False` do not raise a TypeError.",
+    "12:06:15   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 70, \"end_line\": 140}",
+    "12:07:02   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 86, \"end_line\": 86}",
+    "12:07:13   tool submit: accepted",
+    "12:07:20 judge rejected attempt 1: The author claims no code change is needed because the fix is already present in the file. However, the review comment was filed precisely because the `set_future_warning` keyword argument was *missing* from the `_validate_params` signature \u2014 the method was still defined as `def _validate_params(self, set_max_iter=True)`. If the fix were already in the file, the review comment would not have been raised. The author has not provided a diff showing any change, nor any evidence that the file was updated independently of this review. Simply asserting \"the fix is already present\" without a verifiable code change does not satisfy the reviewer's request to add `set_future_warning` to the method signature. Because no actual change was made and the author's justification cannot be verified from the information provided, all three criteria fail.",
+    "12:07:23   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 118, \"end_line\": 130}",
+    "12:07:24   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 86, \"end_line\": 92}",
+    "12:07:40   tool submit: accepted",
+    "12:07:48 judge rejected attempt 2: The author concluded no code change is needed, claiming the fix is already present in the file at line 86. However, the review comment explicitly reports that `_validate_params` is still defined as `def _validate_params(self, set_max_iter=True)` without the `set_future_warning` parameter, and that lines 75 and 79 call it with `set_future_warning=False`, causing a TypeError. The author's \"no change needed\" conclusion contradicts the reviewer's observation of the bug. Without being able to verify the actual file state independently, the reviewer's comment describes a real bug that requires adding `set_future_warning=True` to the `_validate_params` signature. If the fix were truly already present, the reviewer would not have filed the comment. The author has not provided a diff showing the fix was applied \u2014 they simply assert it already exists. This \"no change needed\" answer fails to address the request because the reviewer's comment describes a genuine missing parameter in the method signature that needs to be added.",
+    "12:07:59 repo map [jedi]: 21 symbols, 4 defs, 12 refs",
+    "12:07:59 precedents: [(9681, 32.55), (9703, 31.809), (9703, 27.354), (9703, 25.996)]",
+    "12:08:07 intent: fix_bug \u2014 Remove `set_future_warning` as a public constructor parameter on `BaseSGD.__init__` and replace it with a private attribute (e.g. `self._set_future_warning`) or a context-manager-based warning suppression so the flag is not exposed in `get_params()`, `__repr__()`, or `clone()`.",
+    "12:08:10   tool read_file: {\"path\": \"sklearn/linear_model/stochastic_gradient.py\", \"start_line\": 46, \"end_line\": 145}",
+    "12:08:53   tool submit: accepted"
+  ]
+}

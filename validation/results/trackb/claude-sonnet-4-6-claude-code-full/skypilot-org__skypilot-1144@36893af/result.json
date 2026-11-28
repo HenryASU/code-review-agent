@@ -1,0 +1,491 @@
+{
+  "instance_id": "skypilot-org__skypilot-1144@36893af",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 6,
+  "num_tests": 4,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 4,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 147
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "sky/backends/wheel_utils.py",
+      "line": 94,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:StopIteration",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:RuntimeError",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff wraps exactly the `next(tmp_dir.glob(wheel_name))` call in a try/except StopIteration block and raises a RuntimeError that includes both the expected pattern and the actual `.whl` files found in tmp_dir. This directly addresses the reported symptom (bare StopIteration with no diagnostic), fixes the root cause (unhandled StopIteration propagating to the user), and introduces both required elements (StopIteration catch, RuntimeError raise). The change is minimal and confined to the exact lines called out \u2014 no glob pattern changes, no modifications to _get_latest_wheel_and_cleanup(), and no unrelated edits."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Wrap the bare `next(tmp_dir.glob(wheel_name))` call in a try/except StopIteration block that catches the exception and raises a RuntimeError listing the actual files found in tmp_dir.",
+        "explicit_targets": [
+          "wheel_path",
+          "tmp_dir.glob(wheel_name)"
+        ],
+        "must_introduce": [
+          "StopIteration",
+          "RuntimeError"
+        ],
+        "must_remove": [],
+        "reported_symptom": "bare StopIteration with no message is raised if pip3 wheel produces a file that doesn't match the expected pattern (e.g., version mismatch or differently named build artefact)",
+        "out_of_scope": [
+          "changing the glob pattern",
+          "switching from next() to max()",
+          "modifying _get_latest_wheel_and_cleanup()",
+          "changing the wheel_name format string",
+          "adding logging instead of raising"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/backends/wheel_utils.py\n+++ b/sky/backends/wheel_utils.py\n@@ -91,7 +91,13 @@\n \n         wheel_name = (f'{_PACKAGE_WHEEL_NAME}-'\n                       f'{version.parse(sky.__version__)}-*.whl')\n-        wheel_path = next(tmp_dir.glob(wheel_name))\n+        try:\n+            wheel_path = next(tmp_dir.glob(wheel_name))\n+        except StopIteration:\n+            files_found = list(tmp_dir.glob('*.whl'))\n+            raise RuntimeError(\n+                f'Could not find built SkyPilot wheel matching {wheel_name!r} '\n+                f'in {str(tmp_dir)!r}. Files found: {files_found}') from None\n \n         # Use a unique temporary dir per wheel hash, because there may be many\n         # concurrent 'sky launch' happening.  The path should be stable if the\n",
+      "written": [
+        "sky/backends/wheel_utils.py"
+      ],
+      "tokens": {
+        "input_tokens": 12069,
+        "output_tokens": 725,
+        "cache_creation_input_tokens": 10554,
+        "cache_read_input_tokens": 12812
+      },
+      "seconds": 30.6
+    },
+    {
+      "finding_index": 3,
+      "file": "sky/backends/wheel_utils.py",
+      "line": 68,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:tmp_path",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff introduces `tmp_path = pathlib.Path(tmp_dir)` on the first line inside the `with` block, exactly as requested, and updates all subsequent references from `tmp_dir` to `tmp_path` within the block. This removes the shadowing of the context-manager variable `tmp_dir`, which was the root cause identified in the review comment. No unrelated changes are made \u2014 only the reassignment pattern and its downstream uses within that block are touched."
+      },
+      "intent": {
+        "requested_action": "refactor",
+        "directive": "Replace the reassignment of the context-manager variable `tmp_dir` with a separate variable name (e.g., `tmp_path`) so that the `TemporaryDirectory` context-manager variable is not shadowed.",
+        "explicit_targets": [
+          "tmp_dir"
+        ],
+        "must_introduce": [
+          "tmp_path"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Inside `with tempfile.TemporaryDirectory() as tmp_dir:`, `tmp_dir` is immediately reassigned to `pathlib.Path(tmp_dir)`, shadowing the context-manager variable and making the code confusing and error-prone.",
+        "out_of_scope": [
+          "Changing the type or scope of TemporaryDirectory usage",
+          "Refactoring other variables in _build_sky_wheel",
+          "Adding or removing error handling around TemporaryDirectory",
+          "Renaming tmp_dir elsewhere in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/backends/wheel_utils.py\n+++ b/sky/backends/wheel_utils.py\n@@ -65,22 +65,22 @@\n     \"\"\"Build a wheel for Sky.\"\"\"\n     with tempfile.TemporaryDirectory() as tmp_dir:\n         # prepare files\n-        tmp_dir = pathlib.Path(tmp_dir)\n-        (tmp_dir / 'sky').symlink_to(SKY_PACKAGE_PATH, target_is_directory=True)\n+        tmp_path = pathlib.Path(tmp_dir)\n+        (tmp_path / 'sky').symlink_to(SKY_PACKAGE_PATH, target_is_directory=True)\n         setup_files_dir = SKY_PACKAGE_PATH / 'setup_files'\n         for f in setup_files_dir.iterdir():\n             if f.is_file():\n-                shutil.copy(str(f), str(tmp_dir))\n+                shutil.copy(str(f), str(tmp_path))\n \n         # It is important to normalize the path, otherwise 'pip wheel' would\n         # treat the directory as a file and generate an empty wheel.\n-        norm_path = str(tmp_dir) + os.sep\n+        norm_path = str(tmp_path) + os.sep\n         try:\n             # TODO(suquark): For python>=3.7, 'subprocess.run' supports capture\n             # of the output.\n             subprocess.run([\n                 'pip3', 'wheel', '--no-deps', norm_path, '--wheel-dir',\n-                str(tmp_dir)\n+                str(tmp_path)\n             ],\n                            stdout=subprocess.DEVNULL,\n                            stderr=subprocess.PIPE,\n@@ -92,12 +92,12 @@\n         wheel_name = (f'{_PACKAGE_WHEEL_NAME}-'\n                       f'{version.parse(sky.__version__)}-*.whl')\n         try:\n-            wheel_path = next(tmp_dir.glob(wheel_name))\n+            wheel_path = next(tmp_path.glob(wheel_name))\n         except StopIteration:\n-            files_found = list(tmp_dir.glob('*.whl'))\n+            files_found = list(tmp_path.glob('*.whl'))\n             raise RuntimeError(\n                 f'Could not find built SkyPilot wheel matching {wheel_name!r} '\n-                f'in {str(tmp_dir)!r}. Files found: {files_found}') from None\n+                f'in {str(tmp_path)!r}. Files found: {files_found}') from None\n \n         # Use a unique temporary dir per wheel hash, because there may be many\n         # concurrent 'sky launch' happening.  The path should be stable if the\n",
+      "written": [
+        "sky/backends/wheel_utils.py"
+      ],
+      "tokens": {
+        "input_tokens": 28627,
+        "output_tokens": 1217,
+        "cache_creation_input_tokens": 8836,
+        "cache_read_input_tokens": 11127
+      },
+      "seconds": 38.2
+    },
+    {
+      "finding_index": 0,
+      "file": "sky/backends/wheel_utils.py",
+      "line": 44,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff changes `else:` to `elif f.name != 'current_sky_wheel_hash':` in the `_get_latest_wheel_and_cleanup()` function's cleanup loop. This is precisely what the reviewer requested: skip deleting the `current_sky_wheel_hash` file in the `else: f.unlink()` branch. The root cause (the file being deleted by `f.unlink()`) is directly removed \u2014 the hash file will now survive the cleanup loop. The change is minimal and surgical, touching only the one line needed to fix the issue without altering template ordering, hash-check logic, or any other surrounding code."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Skip deleting the `current_sky_wheel_hash` file in the `else: f.unlink()` branch of `_get_latest_wheel_and_cleanup()` so the hash file written by the cloud templates survives the cleanup and the `ray up` hash check does not spuriously fail.",
+        "explicit_targets": [
+          "_get_latest_wheel_and_cleanup",
+          "f.unlink",
+          "current_sky_wheel_hash"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "The `current_sky_wheel_hash` file written by the cloud template (step 1) is deleted by `clean_up_wheel_dir()` (step 2), so the subsequent `[ \"$(cat current_sky_wheel_hash)\" == \"hash\" ]` check always fails and forces a full wheel reinstallation on every `ray up`.",
+        "out_of_scope": [
+          "changing the template write-order (step 1 vs step 2)",
+          "removing or replacing the hash-check logic in the cloud templates",
+          "refactoring clean_up_wheel_dir to use a different locking strategy",
+          "changing how the hash file is named or located"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/backends/wheel_utils.py\n+++ b/sky/backends/wheel_utils.py\n@@ -40,7 +40,7 @@\n         if f != latest_wheel_dir_name:\n             if f.is_dir() and not f.is_symlink():\n                 shutil.rmtree(f, ignore_errors=True)\n-            else:\n+            elif f.name != 'current_sky_wheel_hash':\n                 f.unlink()\n     return latest_wheel\n \n",
+      "written": [
+        "sky/backends/wheel_utils.py"
+      ],
+      "tokens": {
+        "input_tokens": 13218,
+        "output_tokens": 990,
+        "cache_creation_input_tokens": 12224,
+        "cache_read_input_tokens": 13820
+      },
+      "seconds": 46.1
+    },
+    {
+      "finding_index": 2,
+      "file": "sky/backends/wheel_utils.py",
+      "line": 34,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:wheel_name",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds `{wheel_name!r}` back into the `FileNotFoundError` message in `_get_latest_wheel_and_cleanup()`, exactly as requested. This directly restores the diagnostic information that was accidentally dropped during refactoring \u2014 the root cause identified by the reviewer. The change is minimal and surgical: only the one line in question is modified, with no unrelated changes to glob patterns, cleanup logic, logger calls, or other error messages."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Include the `wheel_name` local variable in the `FileNotFoundError` message inside `_get_latest_wheel_and_cleanup()` so the searched pattern is visible in diagnostics.",
+        "explicit_targets": [
+          "_get_latest_wheel_and_cleanup",
+          "FileNotFoundError"
+        ],
+        "must_introduce": [
+          "wheel_name"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The FileNotFoundError message no longer shows the wheel name pattern that was searched, making it harder to diagnose why no wheel was found (e.g., wrong version string or package name).",
+        "out_of_scope": [
+          "changing the glob pattern itself",
+          "modifying the cleanup logic",
+          "altering the logger.error call in clean_up_wheel_dir",
+          "reformatting other error messages in the file"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/backends/wheel_utils.py\n+++ b/sky/backends/wheel_utils.py\n@@ -32,7 +32,7 @@\n         latest_wheel = max(WHEEL_DIR.glob(wheel_name), key=os.path.getctime)\n     except ValueError:\n         raise FileNotFoundError(f'Could not find built SkyPilot wheels '\n-                                f'under {WHEEL_DIR!r}') from None\n+                                f'{wheel_name!r} under {WHEEL_DIR!r}') from None\n \n     latest_wheel_dir_name = latest_wheel.parent\n     # Cleanup older wheels.\n",
+      "written": [
+        "sky/backends/wheel_utils.py"
+      ],
+      "tokens": {
+        "input_tokens": 11480,
+        "output_tokens": 698,
+        "cache_creation_input_tokens": 9838,
+        "cache_read_input_tokens": 12447
+      },
+      "seconds": 27.7
+    },
+    {
+      "finding_index": 5,
+      "file": "sky/setup_files/setup.py",
+      "line": 97,
+      "type": "suggestion",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds an inline comment directly above the `azure-core` entry in the `'azure'` extras_require list explaining that it is a direct dependency used in `sky/skylet/providers/azure/node_provider.py` to configure the `azure.core.pipeline.policies.http_logging_policy` logger. This addresses the reviewer's request to document why azure-core was promoted from a transitive to an explicit dependency. The reviewer's directive used \"(and/or)\" regarding the azure-cli bump comment, so covering just azure-core is acceptable. The comment reflects the actual root cause (a direct import in SkyPilot code), not a superficial placeholder. No unrelated changes are introduced \u2014 the diff is minimal and scoped to adding the explanatory comment."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add an inline comment next to the `azure-core` explicit dependency (and/or the `azure-cli` version bump) explaining why each change was made.",
+        "explicit_targets": [
+          "extras_require",
+          "'azure'"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Undocumented version pins and transitive-dependency promotions in extras_require make future upgrades harder to reason about.",
+        "out_of_scope": [
+          "Reverting the azure-cli version bump from 2.31.0 back to 2.30.0",
+          "Removing azure-core from the dependency list",
+          "Pinning azure-core to a specific version",
+          "Adding a TODO or issue tracker link for azure-cli size (a separate existing comment already covers that)"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/setup_files/setup.py\n+++ b/sky/setup_files/setup.py\n@@ -94,7 +94,13 @@\n     ],\n     # TODO(zongheng): azure-cli is huge and takes a long time to install.\n     # Tracked in: https://github.com/Azure/azure-cli/issues/7387\n-    'azure': ['azure-cli==2.31.0', 'azure-core'],\n+    'azure': [\n+        'azure-cli==2.31.0',\n+        # azure-core is a direct dependency: used in\n+        # sky/skylet/providers/azure/node_provider.py to configure the\n+        # azure.core.pipeline.policies.http_logging_policy logger.\n+        'azure-core',\n+    ],\n     'gcp': ['google-api-python-client', 'google-cloud-storage'],\n     'docker': ['docker'],\n }\n",
+      "written": [
+        "sky/setup_files/setup.py"
+      ],
+      "tokens": {
+        "input_tokens": 9211,
+        "output_tokens": 975,
+        "cache_creation_input_tokens": 7575,
+        "cache_read_input_tokens": 18475
+      },
+      "seconds": 43.0
+    },
+    {
+      "finding_index": 4,
+      "file": "sky/templates/local-ray.yml.j2",
+      "line": 32,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:current_sky_wheel_hash",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:sky_wheel_hash",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly addresses all three aspects of the reviewer's request:\n\n1. **addresses_request**: The change adds both required identifiers \u2014 `current_sky_wheel_hash` (read via `cat` for the guard check) and `{{sky_wheel_hash}}` (the template variable for comparison and writing after install). It also adds the `clean_up_wheel_dir()` call. Both `must_introduce` items are present.\n\n2. **fixes_root_cause**: The root cause was the unconditional uninstall+reinstall on every launch. The fix wraps the entire install block in an idempotency guard (`[ \"$(cat ...)\" == \"{{sky_wheel_hash}}\" ] || (...)`) so the wheel is only reinstalled when the hash changes. The hash file is written after a successful install to persist state across launches. The cleanup call prevents stale wheel accumulation. This directly removes the underlying cause rather than masking it.\n\n3. **scope_ok**: Only the single install line in `sky/templates/local-ray.yml.j2` is changed. The flat-path structure (`{{sky_remote_path}}/skypilot-*.whl`) is preserved as the reviewer explicitly requested \u2014 no hash subdirectory layout was introduced. No changes to `wheel_utils.py` or cloud templates were made. The `echo` subshell wrapper around the glob is a minimal technical necessity to allow quoting the glob expansion correctly, not an out-of-scope change."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add the idempotency hash check (guarding reinstall with `current_sky_wheel_hash`) and stale-wheel cleanup to the local cluster template's wheel install command, matching what was added to the cloud templates.",
+        "explicit_targets": [
+          "sky/templates/local-ray.yml.j2",
+          "setup_commands"
+        ],
+        "must_introduce": [
+          "current_sky_wheel_hash",
+          "sky_wheel_hash"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Local clusters always reinstall the wheel on every launch and accumulate stale wheels because the idempotency check and cleanup present in cloud templates are absent from the local template.",
+        "out_of_scope": [
+          "changing the flat path structure (sky_remote_path/skypilot-*.whl) to a hash subdirectory layout \u2014 the reviewer explicitly states the local template mounts differently and the flat path is correct",
+          "modifying file_mounts to add {{sky_wheel_hash}} subdir (that is a cloud-template pattern not applicable here)",
+          "changes to wheel_utils.py or clean_up_wheel_dir outside the template"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/sky/templates/local-ray.yml.j2\n+++ b/sky/templates/local-ray.yml.j2\n@@ -29,7 +29,7 @@\n   - (type -a python | grep -q python3) || echo 'alias python=python3' >> ~/.bashrc;\n     (type -a pip | grep -q pip3) || echo 'alias pip=pip3' >> ~/.bashrc;\n   - pip3 install -U ray[default]=={{ray_version}} && mkdir -p ~/sky_workdir && mkdir -p ~/.sky/sky_app;\n-  - pip3 uninstall skypilot -y &> /dev/null; pip3 install {{sky_remote_path}}/skypilot-*.whl;\n+  - [ \"$(cat {{sky_remote_path}}/current_sky_wheel_hash)\" == \"{{sky_wheel_hash}}\" ] || (pip3 uninstall skypilot -y; pip3 install \"$(echo {{sky_remote_path}}/skypilot-*.whl)\" || exit 1; echo \"{{sky_wheel_hash}}\" > {{sky_remote_path}}/current_sky_wheel_hash; python3 -u -c \"import sky; sky.backends.wheel_utils.clean_up_wheel_dir()\");\n \n head_setup_commands: []\n \n",
+      "written": [
+        "sky/templates/local-ray.yml.j2"
+      ],
+      "tokens": {
+        "input_tokens": 8771,
+        "output_tokens": 1548,
+        "cache_creation_input_tokens": 10276,
+        "cache_read_input_tokens": 9472
+      },
+      "seconds": 70.1
+    }
+  ],
+  "usage": {
+    "input_tokens": 83376,
+    "output_tokens": 6153,
+    "cache_creation_input_tokens": 59303,
+    "cache_read_input_tokens": 78153
+  },
+  "diff": "diff --git a/sky/backends/wheel_utils.py b/sky/backends/wheel_utils.py\nindex 752bdf3ad..d6b07979e 100644\n--- a/sky/backends/wheel_utils.py\n+++ b/sky/backends/wheel_utils.py\n@@ -32,7 +32,7 @@ def _get_latest_wheel_and_cleanup() -> pathlib.Path:\n         latest_wheel = max(WHEEL_DIR.glob(wheel_name), key=os.path.getctime)\n     except ValueError:\n         raise FileNotFoundError(f'Could not find built SkyPilot wheels '\n-                                f'under {WHEEL_DIR!r}') from None\n+                                f'{wheel_name!r} under {WHEEL_DIR!r}') from None\n \n     latest_wheel_dir_name = latest_wheel.parent\n     # Cleanup older wheels.\n@@ -40,7 +40,7 @@ def _get_latest_wheel_and_cleanup() -> pathlib.Path:\n         if f != latest_wheel_dir_name:\n             if f.is_dir() and not f.is_symlink():\n                 shutil.rmtree(f, ignore_errors=True)\n-            else:\n+            elif f.name != 'current_sky_wheel_hash':\n                 f.unlink()\n     return latest_wheel\n \n@@ -65,22 +65,22 @@ def _build_sky_wheel():\n     \"\"\"Build a wheel for Sky.\"\"\"\n     with tempfile.TemporaryDirectory() as tmp_dir:\n         # prepare files\n-        tmp_dir = pathlib.Path(tmp_dir)\n-        (tmp_dir / 'sky').symlink_to(SKY_PACKAGE_PATH, target_is_directory=True)\n+        tmp_path = pathlib.Path(tmp_dir)\n+        (tmp_path / 'sky').symlink_to(SKY_PACKAGE_PATH, target_is_directory=True)\n         setup_files_dir = SKY_PACKAGE_PATH / 'setup_files'\n         for f in setup_files_dir.iterdir():\n             if f.is_file():\n-                shutil.copy(str(f), str(tmp_dir))\n+                shutil.copy(str(f), str(tmp_path))\n \n         # It is important to normalize the path, otherwise 'pip wheel' would\n         # treat the directory as a file and generate an empty wheel.\n-        norm_path = str(tmp_dir) + os.sep\n+        norm_path = str(tmp_path) + os.sep\n         try:\n             # TODO(suquark): For python>=3.7, 'subprocess.run' supports capture\n             # of the output.\n             subprocess.run([\n                 'pip3', 'wheel', '--no-deps', norm_path, '--wheel-dir',\n-                str(tmp_dir)\n+                str(tmp_path)\n             ],\n                            stdout=subprocess.DEVNULL,\n                            stderr=subprocess.PIPE,\n@@ -91,7 +91,13 @@ def _build_sky_wheel():\n \n         wheel_name = (f'{_PACKAGE_WHEEL_NAME}-'\n                       f'{version.parse(sky.__version__)}-*.whl')\n-        wheel_path = next(tmp_dir.glob(wheel_name))\n+        try:\n+            wheel_path = next(tmp_path.glob(wheel_name))\n+        except StopIteration:\n+            files_found = list(tmp_path.glob('*.whl'))\n+            raise RuntimeError(\n+                f'Could not find built SkyPilot wheel matching {wheel_name!r} '\n+                f'in {str(tmp_path)!r}. Files found: {files_found}') from None\n \n         # Use a unique temporary dir per wheel hash, because there may be many\n         # concurrent 'sky launch' happening.  The path should be stable if the\ndiff --git a/sky/setup_files/setup.py b/sky/setup_files/setup.py\nindex 09fdac6bf..1111fa421 100644\n--- a/sky/setup_files/setup.py\n+++ b/sky/setup_files/setup.py\n@@ -94,7 +94,13 @@ extras_require = {\n     ],\n     # TODO(zongheng): azure-cli is huge and takes a long time to install.\n     # Tracked in: https://github.com/Azure/azure-cli/issues/7387\n-    'azure': ['azure-cli==2.31.0', 'azure-core'],\n+    'azure': [\n+        'azure-cli==2.31.0',\n+        # azure-core is a direct dependency: used in\n+        # sky/skylet/providers/azure/node_provider.py to configure the\n+        # azure.core.pipeline.policies.http_logging_policy logger.\n+        'azure-core',\n+    ],\n     'gcp': ['google-api-python-client', 'google-cloud-storage'],\n     'docker': ['docker'],\n }\ndiff --git a/sky/templates/local-ray.yml.j2 b/sky/templates/local-ray.yml.j2\nindex 8311c69a5..193a4ab66 100644\n--- a/sky/templates/local-ray.yml.j2\n+++ b/sky/templates/local-ray.yml.j2\n@@ -29,7 +29,7 @@ setup_commands:\n   - (type -a python | grep -q python3) || echo 'alias python=python3' >> ~/.bashrc;\n     (type -a pip | grep -q pip3) || echo 'alias pip=pip3' >> ~/.bashrc;\n   - pip3 install -U ray[default]=={{ray_version}} && mkdir -p ~/sky_workdir && mkdir -p ~/.sky/sky_app;\n-  - pip3 uninstall skypilot -y &> /dev/null; pip3 install {{sky_remote_path}}/skypilot-*.whl;\n+  - [ \"$(cat {{sky_remote_path}}/current_sky_wheel_hash)\" == \"{{sky_wheel_hash}}\" ] || (pip3 uninstall skypilot -y; pip3 install \"$(echo {{sky_remote_path}}/skypilot-*.whl)\" || exit 1; echo \"{{sky_wheel_hash}}\" > {{sky_remote_path}}/current_sky_wheel_hash; python3 -u -c \"import sky; sky.backends.wheel_utils.clean_up_wheel_dir()\");\n \n head_setup_commands: []\n \n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_missing_wheel_error_includes_glob_pattern FAILED            [100%]\n\n=================================== FAILURES ===================================\n________________ test_missing_wheel_error_includes_glob_pattern ________________\ntest_review_comment_0.py:27: in test_missing_wheel_error_includes_glob_pattern\n    assert \"with glob pattern\" in msg, (\nE   AssertionError: Expected FileNotFoundError to include the wheel glob pattern for debugging (i.e., contain 'with glob pattern ... under ...'). Got: \"Could not find built SkyPilot wheels '**/skypilot-1.0.0.dev0-*.whl' under PosixPath('/tmp/pytest-of-root/pytest-0/test_missing_wheel_error_inclu0')\"\nE   assert 'with glob pattern' in \"Could not find built SkyPilot wheels '**/skypilot-1.0.0.dev0-*.whl' under PosixPath('/tmp/pytest-of-root/pytest-0/test_missing_wheel_error_inclu0')\"\n=============================== warnings summary ===============================\n../usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11\n  /usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11: DeprecationWarning: invalid escape sequence '\\ '\n    \"\"\"Ray dag node used in DAG building API to mark entrypoints of a DAG.\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_missing_wheel_error_includes_glob_pattern - AssertionErro...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.18s =========================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_cleanup_does_not_unlink_non_symlink_files FAILED            [100%]\n\n=================================== FAILURES ===================================\n________________ test_cleanup_does_not_unlink_non_symlink_files ________________\ntest_review_comment_1.py:50: in test_cleanup_does_not_unlink_non_symlink_files\n    assert sentinel.exists(), (\nE   AssertionError: Cleanup must not unlink regular files in WHEEL_DIR (only remove old wheel directories). The old implementation deleted non-directory entries.\nE   assert False\nE    +  where False = exists()\nE    +    where exists = PosixPath('/tmp/pytest-of-root/pytest-1/test_cleanup_does_not_unlink_n0/wheels/.sentinel').exists\n=============================== warnings summary ===============================\n../usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11\n  /usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11: DeprecationWarning: invalid escape sequence '\\ '\n    \"\"\"Ray dag node used in DAG building API to mark entrypoints of a DAG.\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_cleanup_does_not_unlink_non_symlink_files - AssertionErro...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.12s =========================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_build_sky_wheel_raises_runtimeerror_if_no_wheel_generated FAILED [100%]\n\n=================================== FAILURES ===================================\n________ test_build_sky_wheel_raises_runtimeerror_if_no_wheel_generated ________\ntest_review_comment_2.py:53: in test_build_sky_wheel_raises_runtimeerror_if_no_wheel_generated\n    wheel_utils.build_sky_wheel()\nsky/backends/wheel_utils.py:148: in build_sky_wheel\n    _build_sky_wheel()\nsky/backends/wheel_utils.py:98: in _build_sky_wheel\n    raise RuntimeError(\nE   RuntimeError: Could not find built SkyPilot wheel matching 'skypilot-1.0.0.dev0-*.whl' in '/tmp/tmple_1p0sl'. Files found: []\n\nDuring handling of the above exception, another exception occurred:\ntest_review_comment_2.py:49: in test_build_sky_wheel_raises_runtimeerror_if_no_wheel_generated\n    with pytest.raises(\nE   AssertionError: Regex pattern did not match.\nE     Expected regex: 'No wheel file is generated'\nE     Actual message: \"Could not find built SkyPilot wheel matching 'skypilot-1.0.0.dev0-*.whl' in '/tmp/tmple_1p0sl'. Files found: []\"\n=============================== warnings summary ===============================\n../usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11\n  /usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11: DeprecationWarning: invalid escape sequence '\\ '\n    \"\"\"Ray dag node used in DAG building API to mark entrypoints of a DAG.\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_build_sky_wheel_raises_runtimeerror_if_no_wheel_generated\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.12s =========================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 3,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_private_helper_renamed_to_get_latest_wheel_and_remove_all_others FAILED [100%]\n\n=================================== FAILURES ===================================\n____ test_private_helper_renamed_to_get_latest_wheel_and_remove_all_others _____\ntest_review_comment_3.py:15: in test_private_helper_renamed_to_get_latest_wheel_and_remove_all_others\n    assert hasattr(\nE   AssertionError: Expected wheel_utils to define the helper function `_get_latest_wheel_and_remove_all_others()` (as per review comment), but it was not found.\nE   assert False\nE    +  where False = hasattr(<module 'sky.backends.wheel_utils' from '/workspace/sky/backends/wheel_utils.py'>, '_get_latest_wheel_and_remove_all_others')\n=============================== warnings summary ===============================\n../usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11\n  /usr/local/lib/python3.10/site-packages/ray/experimental/dag/input_node.py:11: DeprecationWarning: invalid escape sequence '\\ '\n    \"\"\"Ray dag node used in DAG building API to mark entrypoints of a DAG.\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ============================\nFAILED ../dev::test_private_helper_renamed_to_get_latest_wheel_and_remove_all_others\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n========================= 1 failed, 1 warning in 1.11s =========================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 429.1,
+  "log": [
+    "13:10:25 history: 147 threads from PRs merged before 2022-08-31",
+    "13:10:25 repo map [jedi]: 5 symbols, 2 defs, 8 refs",
+    "13:10:25 precedents: [(1087, 38.449), (1103, 36.124), (1139, 35.827), (1103, 35.371)]",
+    "13:10:33 intent: add_handling \u2014 Wrap the bare `next(tmp_dir.glob(wheel_name))` call in a try/except StopIteration block that catches the exception and raises a RuntimeError listing the actual files found in tmp_dir.",
+    "13:10:36   tool read_file: {\"path\": \"sky/backends/wheel_utils.py\", \"start_line\": 65, \"end_line\": 110}",
+    "13:10:48   tool submit: accepted",
+    "13:10:55 repo map [jedi]: 4 symbols, 0 defs, 8 refs",
+    "13:10:55 precedents: [(1139, 34.15), (1086, 17.833), (1086, 17.145), (1103, 15.461)]",
+    "13:11:07 intent: refactor \u2014 Replace the reassignment of the context-manager variable `tmp_dir` with a separate variable name (e.g., `tmp_path`) so that the `TemporaryDirectory` context-manager variable is not shadowed.",
+    "13:11:10   tool read_file: {\"path\": \"sky/backends/wheel_utils.py\", \"start_line\": 64, \"end_line\": 105}",
+    "13:11:27   tool submit: accepted",
+    "13:11:34 repo map [jedi]: 2 symbols, 1 defs, 10 refs",
+    "13:11:34 precedents: [(1103, 63.319), (1103, 62.799), (1103, 62.706), (1103, 61.381)]",
+    "13:11:44 intent: fix_bug \u2014 Skip deleting the `current_sky_wheel_hash` file in the `else: f.unlink()` branch of `_get_latest_wheel_and_cleanup()` so the hash file written by the cloud templates survives the cleanup and the `ray up` hash check does not spuriously fail.",
+    "13:11:55   tool read_file: {\"path\": \"sky/backends/wheel_utils.py\", \"start_line\": 25, \"end_line\": 55}",
+    "13:11:55   tool search_code: {\"pattern\": \"current_sky_wheel_hash\"}",
+    "13:12:11   tool submit: accepted",
+    "13:12:20 repo map [jedi]: 3 symbols, 2 defs, 12 refs",
+    "13:12:20 precedents: [(1139, 25.117), (1075, 23.897), (1075, 23.822), (1103, 22.212)]",
+    "13:12:28 intent: fix_bug \u2014 Include the `wheel_name` local variable in the `FileNotFoundError` message inside `_get_latest_wheel_and_cleanup()` so the searched pattern is visible in diagnostics.",
+    "13:12:33   tool read_file: {\"path\": \"sky/backends/wheel_utils.py\", \"start_line\": 28, \"end_line\": 36}",
+    "13:12:41   tool submit: accepted",
+    "13:12:47 repo map [jedi]: 1 symbols, 1 defs, 3 refs",
+    "13:12:47 precedents: [(1077, 21.453), (1113, 20.728), (1076, 19.551), (1066, 19.425)]",
+    "13:12:55 intent: add_handling \u2014 Add an inline comment next to the `azure-core` explicit dependency (and/or the `azure-cli` version bump) explaining why each change was made.",
+    "13:12:59   tool read_file: {\"path\": \"sky/setup_files/setup.py\", \"start_line\": 85, \"end_line\": 105}",
+    "13:13:00   tool search_code: {\"pattern\": \"azure.core|azure_core|from azure.core|import azure.core\"}",
+    "13:13:02   tool read_file: {\"path\": \"sky/skylet/providers/azure/node_provider.py\", \"start_line\": 25, \"end_line\": 40}",
+    "13:13:20   tool submit: accepted",
+    "13:13:31 repo map [jedi]: 9 symbols, 0 defs, 8 refs",
+    "13:13:31 precedents: [(1139, 99.199), (1139, 90.43), (1092, 58.211), (1092, 50.116)]",
+    "13:13:43 intent: add_handling \u2014 Add the idempotency hash check (guarding reinstall with `current_sky_wheel_hash`) and stale-wheel cleanup to the local cluster template's wheel install command, matching what was added to the cloud templates.",
+    "13:13:48   tool read_file: {\"path\": \"sky/templates/local-ray.yml.j2\", \"start_line\": 1, \"end_line\": 45}",
+    "13:13:49   tool read_file: {\"path\": \"sky/templates/aws-ray.yml.j2\", \"start_line\": 1, \"end_line\": 160}",
+    "13:14:23   tool submit: accepted"
+  ]
+}

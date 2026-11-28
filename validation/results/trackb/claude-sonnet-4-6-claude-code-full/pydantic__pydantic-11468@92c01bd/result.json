@@ -1,0 +1,696 @@
+{
+  "instance_id": "pydantic__pydantic-11468@92c01bd",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 9,
+  "num_tests": 3,
+  "reviews": "claude-code",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 3,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 20,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 108
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "pydantic/_internal/_config.py",
+      "line": 187,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:config.get('validate_by_alias') is None",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds exactly the guard condition `if config.get('validate_by_alias') is None:` around the `config['validate_by_alias'] = True` assignment, which is precisely what the reviewer requested. This prevents an explicit `validate_by_alias=False` from being silently overridden when a user also sets the deprecated `populate_by_name=True`. The fix removes the root cause (unconditional assignment) rather than masking the symptom. The change is minimal and touches only the specific line in question, with no unrequested modifications to surrounding logic."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Guard the `config['validate_by_alias'] = True` assignment in the `populate_by_name` backward-compat patch so it only fires when `validate_by_alias` has not already been explicitly set.",
+        "explicit_targets": [
+          "config['validate_by_alias']",
+          "config.get('validate_by_alias')"
+        ],
+        "must_introduce": [
+          "config.get('validate_by_alias') is None"
+        ],
+        "must_remove": [],
+        "reported_symptom": "A user who sets both `populate_by_name=True` and `validate_by_alias=False` has their explicit `validate_by_alias=False` silently overridden because the patch unconditionally writes `config['validate_by_alias'] = True`.",
+        "out_of_scope": [
+          "changing the guard condition on validate_by_name",
+          "removing the populate_by_name deprecation warning",
+          "altering the PydanticUserError check below",
+          "restructuring the if/else logic beyond adding the guard"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/_internal/_config.py\n+++ b/pydantic/_internal/_config.py\n@@ -179,7 +179,8 @@\n             # We include this patch for backwards compatibility purposes, but this config setting will be officially removed in v3.0.\n             # Thus, the above warning and this patch can be removed then as well.\n             if config.get('validate_by_name') is None:\n-                config['validate_by_alias'] = True\n+                if config.get('validate_by_alias') is None:\n+                    config['validate_by_alias'] = True\n                 config['validate_by_name'] = populate_by_name\n \n         if (not config.get('validate_by_alias', True)) and (not config.get('validate_by_name', False)):\n",
+      "written": [
+        "pydantic/_internal/_config.py"
+      ],
+      "tokens": {
+        "input_tokens": 12551,
+        "output_tokens": 781,
+        "cache_creation_input_tokens": 11111,
+        "cache_read_input_tokens": 13057
+      },
+      "seconds": 42.7
+    },
+    {
+      "finding_index": 1,
+      "file": "pydantic/_internal/_config.py",
+      "line": 183,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:dict(self.config_dict)",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff replaces `config = self.config_dict` with `config = dict(self.config_dict)` exactly at the requested location inside `core_config()`. This is precisely what the reviewer asked for. It fixes the root cause (reference assignment causing in-place mutation of `self.config_dict`) by making a shallow copy, so any subsequent writes to `config[...]` only affect the local variable and leave `self.config_dict` untouched. The change is minimal and surgical \u2014 no unrelated code was touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the reference assignment `config = self.config_dict` with a shallow copy `config = dict(self.config_dict)` inside `core_config()` so that the `populate_by_name` back-compat patch does not mutate the original `config_dict`.",
+        "explicit_targets": [
+          "core_config",
+          "config_dict"
+        ],
+        "must_introduce": [
+          "dict(self.config_dict)"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Calling `core_config()` more than once, or inspecting `ConfigWrapper.config_dict` afterwards, may observe the patched `validate_by_alias`/`validate_by_name` keys because the method mutates `self.config_dict` in place via a reference assignment.",
+        "out_of_scope": [
+          "Changing the patch logic for populate_by_name compatibility",
+          "Switching to a deep copy instead of a shallow copy",
+          "Removing the populate_by_name deprecation patch entirely",
+          "Modifying the PydanticUserError validation check"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/_internal/_config.py\n+++ b/pydantic/_internal/_config.py\n@@ -166,7 +166,7 @@\n         Returns:\n             A `CoreConfig` object created from config.\n         \"\"\"\n-        config = self.config_dict\n+        config = dict(self.config_dict)\n \n         if config.get('schema_generator') is not None:\n             warnings.warn(\n",
+      "written": [
+        "pydantic/_internal/_config.py"
+      ],
+      "tokens": {
+        "input_tokens": 10675,
+        "output_tokens": 772,
+        "cache_creation_input_tokens": 8806,
+        "cache_read_input_tokens": 11146
+      },
+      "seconds": 28.0
+    },
+    {
+      "finding_index": 2,
+      "file": "pydantic/_internal/_config.py",
+      "line": 183,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:PydanticDeprecatedSince211",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:warnings.warn",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the request: it imports `PydanticDeprecatedSince211` and inserts a `warnings.warn(...)` call in the `populate_by_name` block, exactly mirroring the established `schema_generator` pattern. This removes the root cause (the missing `warnings.warn` call) rather than masking a symptom. The changes are tightly scoped \u2014 only the import line and the new `warnings.warn` block are added; the backwards-compatibility patch mapping `populate_by_name` \u2192 `validate_by_name` is left intact, no other legacy keys are touched, and the `PydanticUserError` logic is unchanged. The minor comment update (\"the above warning and this patch\") is a natural consequence of adding the warning and does not constitute out-of-scope change."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Emit a PydanticDeprecatedSince211 deprecation warning when the legacy `populate_by_name` config key is used, mirroring the existing pattern for `schema_generator`.",
+        "explicit_targets": [
+          "populate_by_name",
+          "core_config"
+        ],
+        "must_introduce": [
+          "PydanticDeprecatedSince211",
+          "warnings.warn"
+        ],
+        "must_remove": [],
+        "reported_symptom": "No runtime deprecation warning is emitted when `populate_by_name` is used, so users have no signal to migrate to `validate_by_name`.",
+        "out_of_scope": [
+          "Removing the backwards-compatibility patch that maps populate_by_name to validate_by_name",
+          "Changing the PydanticUserError for validate-by-alias-and-name-false",
+          "Adding a deprecation warning to other legacy keys",
+          "Updating the inline comment text"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/_internal/_config.py\n+++ b/pydantic/_internal/_config.py\n@@ -17,7 +17,7 @@\n from ..aliases import AliasGenerator\n from ..config import ConfigDict, ExtraValues, JsonDict, JsonEncoder, JsonSchemaExtraCallable\n from ..errors import PydanticUserError\n-from ..warnings import PydanticDeprecatedSince20, PydanticDeprecatedSince210\n+from ..warnings import PydanticDeprecatedSince20, PydanticDeprecatedSince210, PydanticDeprecatedSince211\n \n if not TYPE_CHECKING:\n     # See PyCharm issues https://youtrack.jetbrains.com/issue/PY-21915\n@@ -176,6 +176,11 @@\n             )\n \n         if (populate_by_name := config.get('populate_by_name')) is not None:\n+            warnings.warn(\n+                'The `populate_by_name` setting has been deprecated since v2.11. Use `validate_by_name` instead.',\n+                PydanticDeprecatedSince211,\n+                stacklevel=2,\n+            )\n             # We include this patch for backwards compatibility purposes, but this config setting will be officially removed in v3.0.\n             # Thus, the above warning and this patch can be removed then as well.\n             if config.get('validate_by_name') is None:\n",
+      "written": [
+        "pydantic/_internal/_config.py"
+      ],
+      "tokens": {
+        "input_tokens": 9455,
+        "output_tokens": 1040,
+        "cache_creation_input_tokens": 8816,
+        "cache_read_input_tokens": 19745
+      },
+      "seconds": 37.3
+    },
+    {
+      "finding_index": 3,
+      "file": "pydantic/_internal/_model_construction.py",
+      "line": 638,
+      "type": "bug",
+      "error": "LLMError: no accepted submit_fix_plan within 300000 input tokens",
+      "tokens": {
+        "input_tokens": 7509,
+        "output_tokens": 893,
+        "cache_creation_input_tokens": 24226,
+        "cache_read_input_tokens": 293342
+      },
+      "seconds": 138.2
+    },
+    {
+      "finding_index": 8,
+      "file": "pydantic/errors.py",
+      "line": 75,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:validate-by-alias-and-name-false",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff precisely implements the requested split: it removes the shared 'validate-by-alias-and-name-false' code from errors.py and introduces exactly two new codes \u2014 'config-validate-alias-and-name-false' (used in _config.py for the schema-building/config-level check) and 'call-validate-alias-and-name-false' (used in all six call-site locations across main.py and type_adapter.py). The root cause \u2014 a single error code masking two distinct error origins \u2014 is removed by replacing it with two semantically distinct codes, allowing callers to programmatically distinguish config errors from runtime invocation errors. No unrelated code is touched: error messages remain unchanged, the PydanticErrorMixin infrastructure is untouched, no other error codes are renamed, and no extra codes beyond the two requested are introduced."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Split the single 'validate-by-alias-and-name-false' error code into two distinct codes \u2014 one for the config-level scenario (both validate_by_alias=False and validate_by_name=False set in config) and one for the runtime call-site scenario (model_validate/model_validate_json/model_validate_strings invoked with by_alias=False and by_name not True).",
+        "explicit_targets": [
+          "validate-by-alias-and-name-false"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "validate-by-alias-and-name-false"
+        ],
+        "reported_symptom": "Sharing one error code makes it harder to distinguish whether the error originated from a config-level setting or a runtime call-site invocation when handling or programmatically checking errors.",
+        "out_of_scope": [
+          "Renaming other existing error codes for consistency",
+          "Changing the error messages or descriptions associated with the codes",
+          "Modifying the PydanticErrorMixin class or error infrastructure",
+          "Adding more than two new codes to replace the single code"
+        ],
+        "is_ambiguous": true,
+        "clarifying_question": "The reviewer asks for two distinct codes but does not specify exact names \u2014 should they follow a convention like 'validate-by-alias-and-name-false-config' and 'validate-by-alias-and-name-false-call', or do you have preferred naming for these two codes?"
+      },
+      "diff": "--- a/pydantic/errors.py\n+++ b/pydantic/errors.py\n@@ -72,7 +72,8 @@\n     'unpack-typed-dict',\n     'overlapping-unpack-typed-dict',\n     'invalid-self-type',\n-    'validate-by-alias-and-name-false',\n+    'config-validate-alias-and-name-false',\n+    'call-validate-alias-and-name-false',\n ]\n \n \n--- a/pydantic/_internal/_config.py\n+++ b/pydantic/_internal/_config.py\n@@ -191,7 +191,7 @@\n         if (not config.get('validate_by_alias', True)) and (not config.get('validate_by_name', False)):\n             raise PydanticUserError(\n                 'At least one of `validate_by_alias` or `validate_by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='config-validate-alias-and-name-false',\n             )\n \n         return core_schema.CoreConfig(\n--- a/pydantic/main.py\n+++ b/pydantic/main.py\n@@ -687,7 +687,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_python(\n@@ -728,7 +728,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_json(\n@@ -763,7 +763,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_strings(\n--- a/pydantic/type_adapter.py\n+++ b/pydantic/type_adapter.py\n@@ -415,7 +415,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_python(\n@@ -462,7 +462,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_json(\n@@ -505,7 +505,7 @@\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_strings(\n",
+      "written": [
+        "pydantic/errors.py",
+        "pydantic/_internal/_config.py",
+        "pydantic/main.py",
+        "pydantic/type_adapter.py"
+      ],
+      "tokens": {
+        "input_tokens": 24393,
+        "output_tokens": 1675,
+        "cache_creation_input_tokens": 19679,
+        "cache_read_input_tokens": 95939
+      },
+      "seconds": 121.1
+    },
+    {
+      "finding_index": 7,
+      "file": "pydantic/json_schema.py",
+      "line": 2158,
+      "type": "info",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The reviewer's intent was to have the behavioral change explicitly called out in documentation (PR description, migration guide, or changelog/docstring). The diff adds a clear `Note:` section to the `encode_default()` docstring that explicitly describes the new behavior: when `by_alias=True`, default values for structured types are serialized using alias names rather than field names, and it identifies this as a behavioral change compared to previous versions. This directly addresses the request. The root cause (undocumented behavioral change) is resolved by the note. The diff is minimal \u2014 only the docstring is modified, with no unrelated changes."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Call out explicitly \u2014 in the PR description, migration guide, or changelog \u2014 that encode_default() now serializes default values using alias names when by_alias is True, because this silently changes generated JSON schema output for existing models.",
+        "explicit_targets": [
+          "encode_default",
+          "by_alias",
+          "TypeAdapter.dump_python",
+          "pydantic_core.to_jsonable_python"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "Default values for fields with aliases are now serialized using alias names (instead of field names) when by_alias=True, which silently alters generated JSON schemas for existing models without any mention in the diff or PR description.",
+        "out_of_scope": [
+          "Reverting the by_alias propagation in encode_default()",
+          "Guarding the by_alias propagation behind a new config flag",
+          "Adding a deprecation warning for the old behavior",
+          "Changing the default value of by_alias in encode_default()"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/json_schema.py\n+++ b/pydantic/json_schema.py\n@@ -2144,6 +2144,15 @@\n         \"\"\"Encode a default value to a JSON-serializable value.\n \n         This is used to encode default values for fields in the generated JSON schema.\n+\n+        Note:\n+            When `by_alias` is `True` (i.e. when the schema is generated with\n+            ``GenerateJsonSchema(by_alias=True)``), default values that are themselves\n+            structured types (e.g. nested models or dataclasses) will be serialized\n+            using **alias names** rather than field names. This means the generated\n+            JSON schema ``default`` for such fields will contain alias keys instead\n+            of Python field-name keys \u2014 a behavioral change compared to previous\n+            versions where defaults were always serialized with field names.\n \n         Args:\n             dft: The default value to encode.\n",
+      "written": [
+        "pydantic/json_schema.py"
+      ],
+      "tokens": {
+        "input_tokens": 9378,
+        "output_tokens": 1212,
+        "cache_creation_input_tokens": 9282,
+        "cache_read_input_tokens": 21474
+      },
+      "seconds": 54.8
+    },
+    {
+      "finding_index": 5,
+      "file": "pydantic/main.py",
+      "line": 415,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "removes:bool | None = None",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff reverts `by_alias: bool | None = None` back to `by_alias: bool = False` in exactly the five methods called out in the review: `model_dump` and `model_dump_json` in `pydantic/main.py`, `TypeAdapter.dump_python` and `TypeAdapter.dump_json` in `pydantic/type_adapter.py`, and `RootModel.model_dump` in `pydantic/root_model.py`. No out-of-scope items are touched \u2014 `by_name` parameters and `model_validate` methods are left alone, and no migration guide entry is added or removed. The fix restores the original public annotation rather than masking the problem with casts or ignores, so it addresses the root cause (the widened public type contract) directly."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Revert the `by_alias` parameter type in serialization methods from `bool | None = None` back to `bool = False` to avoid a breaking type-annotation change.",
+        "explicit_targets": [
+          "model_dump",
+          "model_dump_json",
+          "TypeAdapter.dump_python",
+          "TypeAdapter.dump_json",
+          "RootModel.model_dump"
+        ],
+        "must_introduce": [],
+        "must_remove": [
+          "bool | None = None"
+        ],
+        "reported_symptom": "Callers typed as passing `bool` to `by_alias` will see a widened signature, and downstream typed code that expected `by_alias` to always be `bool` may produce type errors.",
+        "out_of_scope": [
+          "changing the default value of by_alias to True (planned for v3)",
+          "adding a migration guide entry for this change",
+          "reverting the by_alias/by_name parameters added to model_validate methods",
+          "reverting the bool | None = None type on by_name parameters"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/main.py\n+++ b/pydantic/main.py\n@@ -415,7 +415,7 @@\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n         context: Any | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n@@ -473,7 +473,7 @@\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n         context: Any | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n--- a/pydantic/type_adapter.py\n+++ b/pydantic/type_adapter.py\n@@ -537,7 +537,7 @@\n         mode: Literal['json', 'python'] = 'python',\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n@@ -593,7 +593,7 @@\n         indent: int | None = None,\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n--- a/pydantic/root_model.py\n+++ b/pydantic/root_model.py\n@@ -125,7 +125,7 @@\n             include: Any = None,\n             exclude: Any = None,\n             context: dict[str, Any] | None = None,\n-            by_alias: bool | None = None,\n+            by_alias: bool = False,\n             exclude_unset: bool = False,\n             exclude_defaults: bool = False,\n             exclude_none: bool = False,\n",
+      "written": [
+        "pydantic/main.py",
+        "pydantic/type_adapter.py",
+        "pydantic/root_model.py"
+      ],
+      "tokens": {
+        "input_tokens": 11483,
+        "output_tokens": 1083,
+        "cache_creation_input_tokens": 14850,
+        "cache_read_input_tokens": 71325
+      },
+      "seconds": 62.3
+    },
+    {
+      "finding_index": 4,
+      "file": "pydantic/mypy.py",
+      "line": 862,
+      "type": "bug",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:config.populate_by_name",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what the reviewer requested: it adds `config.populate_by_name` to the `requires_dynamic_aliases` computation so that legacy models with `populate_by_name=True` (where `validate_by_name` is None) no longer incorrectly trigger dynamic-alias warnings. It also correctly adds `populate_by_name` as a field to `ModelConfigData` so the attribute is available. The fix addresses the root cause (the missing `populate_by_name` check) rather than masking the symptom. The scope is appropriately narrow \u2014 `use_alias` is left untouched, no other unrelated changes are introduced, and the fix is confined to `requires_dynamic_aliases` and the `ModelConfigData` class as intended."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix `requires_dynamic_aliases` to also check `config.populate_by_name` so that legacy models with `populate_by_name=True` (where `validate_by_name` is None) do not incorrectly trigger spurious dynamic-alias warnings.",
+        "explicit_targets": [
+          "requires_dynamic_aliases",
+          "config.validate_by_name",
+          "config.populate_by_name"
+        ],
+        "must_introduce": [
+          "config.populate_by_name"
+        ],
+        "must_remove": [],
+        "reported_symptom": "For legacy models that set `populate_by_name=True` without `validate_by_name=True`, `config.validate_by_name` is None, so `not None` evaluates to True and `requires_dynamic_aliases` becomes True even though the model resolves aliases, producing spurious mypy plugin warnings about required dynamic aliases.",
+        "out_of_scope": [
+          "changing the use_alias computation",
+          "removing populate_by_name from ModelConfigData",
+          "adding populate_by_name to the FIELD_SPECIFIERS set",
+          "fixing the same pattern at line 565 or 777"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/pydantic/mypy.py\n+++ b/pydantic/mypy.py\n@@ -846,7 +846,7 @@\n         typed = self.plugin_config.init_typed\n         model_strict = bool(config.strict)\n         use_alias = config.validate_by_name is not True\n-        requires_dynamic_aliases = bool(config.has_alias_generator and not config.validate_by_name)\n+        requires_dynamic_aliases = bool(config.has_alias_generator and not config.validate_by_name and not config.populate_by_name)\n         args = self.get_field_arguments(\n             fields,\n             typed=typed,\n@@ -1149,6 +1149,7 @@\n         from_attributes: bool | None = None,\n         validate_by_alias: bool | None = None,\n         validate_by_name: bool | None = None,\n+        populate_by_name: bool | None = None,\n         has_alias_generator: bool | None = None,\n         strict: bool | None = None,\n     ):\n@@ -1157,6 +1158,7 @@\n         self.from_attributes = from_attributes\n         self.validate_by_alias = validate_by_alias\n         self.validate_by_name = validate_by_name\n+        self.populate_by_name = populate_by_name\n         self.has_alias_generator = has_alias_generator\n         self.strict = strict\n \n",
+      "written": [
+        "pydantic/mypy.py"
+      ],
+      "tokens": {
+        "input_tokens": 10468,
+        "output_tokens": 1431,
+        "cache_creation_input_tokens": 10552,
+        "cache_read_input_tokens": 22410
+      },
+      "seconds": 55.4
+    },
+    {
+      "finding_index": 6,
+      "file": "tests/test_aliases.py",
+      "line": 120,
+      "type": "warning",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:populate_by_name",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff adds a new `test_populate_by_name_backward_compat` function that uses `ConfigDict(populate_by_name=True)` and verifies that both alias (`lastUpdatedBy`) and field name (`last_updated_by`) are accepted during validation \u2014 exactly the backward-compatibility behavior the reviewer required. This directly addresses the request and removes the root cause (the absence of any test covering the legacy `populate_by_name=True` setting).\n\nThe diff also adds a field definition and assertions to `test_pop_by_field_name` (which retained `validate_by_name=True`). Without the field declaration and assertions, that test function was an empty shell that wouldn't actually test anything, so these additions are necessary collateral to make the existing test meaningful. Crucially, the diff does NOT revert `test_pop_by_field_name` to use `populate_by_name=True` and does NOT remove `validate_by_name=True`, keeping it within the reviewer's stated out-of-scope constraints."
+      },
+      "intent": {
+        "requested_action": "add_handling",
+        "directive": "Add a new test that asserts ConfigDict(populate_by_name=True) still validates by both alias and field name, covering the backward-compatibility behavior of the legacy setting that was removed when test_pop_by_field_name was rewritten.",
+        "explicit_targets": [
+          "test_pop_by_field_name",
+          "populate_by_name"
+        ],
+        "must_introduce": [
+          "populate_by_name"
+        ],
+        "must_remove": [],
+        "reported_symptom": "test_pop_by_field_name was rewritten to use validate_by_name=True instead of populate_by_name=True, removing the only concrete backward-compatibility regression test for the legacy populate_by_name setting.",
+        "out_of_scope": [
+          "changing test_pop_by_field_name back to use populate_by_name=True",
+          "adding a deprecation warning assertion for populate_by_name",
+          "removing validate_by_name from test_pop_by_field_name",
+          "testing populate_by_name=False behavior"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/tests/test_aliases.py\n+++ b/tests/test_aliases.py\n@@ -121,6 +121,28 @@\n def test_pop_by_field_name():\n     class Model(BaseModel):\n         model_config = ConfigDict(extra='forbid', validate_by_name=True)\n+        last_updated_by: Optional[str] = Field(None, alias='lastUpdatedBy')\n+\n+    assert Model(lastUpdatedBy='foo').model_dump() == {'last_updated_by': 'foo'}\n+    assert Model(last_updated_by='foo').model_dump() == {'last_updated_by': 'foo'}\n+    with pytest.raises(ValidationError) as exc_info:\n+        Model(lastUpdatedBy='foo', last_updated_by='bar')\n+    assert exc_info.value.errors(include_url=False) == [\n+        {\n+            'input': 'bar',\n+            'loc': ('last_updated_by',),\n+            'msg': 'Extra inputs are not permitted',\n+            'type': 'extra_forbidden',\n+        }\n+    ]\n+\n+\n+def test_populate_by_name_backward_compat():\n+    \"\"\"Regression test: the deprecated populate_by_name=True should still allow validation\n+    by both alias and field name, matching its prior documented behavior.\"\"\"\n+\n+    class Model(BaseModel):\n+        model_config = ConfigDict(extra='forbid', populate_by_name=True)\n         last_updated_by: Optional[str] = Field(None, alias='lastUpdatedBy')\n \n     assert Model(lastUpdatedBy='foo').model_dump() == {'last_updated_by': 'foo'}\n",
+      "written": [
+        "tests/test_aliases.py"
+      ],
+      "tokens": {
+        "input_tokens": 14237,
+        "output_tokens": 2169,
+        "cache_creation_input_tokens": 12108,
+        "cache_read_input_tokens": 14408
+      },
+      "seconds": 52.8
+    }
+  ],
+  "usage": {
+    "input_tokens": 110149,
+    "output_tokens": 11056,
+    "cache_creation_input_tokens": 119430,
+    "cache_read_input_tokens": 562846
+  },
+  "diff": "diff --git a/pydantic/_internal/_config.py b/pydantic/_internal/_config.py\nindex 45df16a85..015330e5d 100644\n--- a/pydantic/_internal/_config.py\n+++ b/pydantic/_internal/_config.py\n@@ -17,7 +17,7 @@ from typing_extensions import Self\n from ..aliases import AliasGenerator\n from ..config import ConfigDict, ExtraValues, JsonDict, JsonEncoder, JsonSchemaExtraCallable\n from ..errors import PydanticUserError\n-from ..warnings import PydanticDeprecatedSince20, PydanticDeprecatedSince210\n+from ..warnings import PydanticDeprecatedSince20, PydanticDeprecatedSince210, PydanticDeprecatedSince211\n \n if not TYPE_CHECKING:\n     # See PyCharm issues https://youtrack.jetbrains.com/issue/PY-21915\n@@ -166,7 +166,7 @@ class ConfigWrapper:\n         Returns:\n             A `CoreConfig` object created from config.\n         \"\"\"\n-        config = self.config_dict\n+        config = dict(self.config_dict)\n \n         if config.get('schema_generator') is not None:\n             warnings.warn(\n@@ -176,16 +176,22 @@ class ConfigWrapper:\n             )\n \n         if (populate_by_name := config.get('populate_by_name')) is not None:\n+            warnings.warn(\n+                'The `populate_by_name` setting has been deprecated since v2.11. Use `validate_by_name` instead.',\n+                PydanticDeprecatedSince211,\n+                stacklevel=2,\n+            )\n             # We include this patch for backwards compatibility purposes, but this config setting will be officially removed in v3.0.\n             # Thus, the above warning and this patch can be removed then as well.\n             if config.get('validate_by_name') is None:\n-                config['validate_by_alias'] = True\n+                if config.get('validate_by_alias') is None:\n+                    config['validate_by_alias'] = True\n                 config['validate_by_name'] = populate_by_name\n \n         if (not config.get('validate_by_alias', True)) and (not config.get('validate_by_name', False)):\n             raise PydanticUserError(\n                 'At least one of `validate_by_alias` or `validate_by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='config-validate-alias-and-name-false',\n             )\n \n         return core_schema.CoreConfig(\ndiff --git a/pydantic/errors.py b/pydantic/errors.py\nindex df2f364c2..f467b86fb 100644\n--- a/pydantic/errors.py\n+++ b/pydantic/errors.py\n@@ -72,7 +72,8 @@ PydanticErrorCodes = Literal[\n     'unpack-typed-dict',\n     'overlapping-unpack-typed-dict',\n     'invalid-self-type',\n-    'validate-by-alias-and-name-false',\n+    'config-validate-alias-and-name-false',\n+    'call-validate-alias-and-name-false',\n ]\n \n \ndiff --git a/pydantic/json_schema.py b/pydantic/json_schema.py\nindex ca031ea98..973bfa9ff 100644\n--- a/pydantic/json_schema.py\n+++ b/pydantic/json_schema.py\n@@ -2145,6 +2145,15 @@ class GenerateJsonSchema:\n \n         This is used to encode default values for fields in the generated JSON schema.\n \n+        Note:\n+            When `by_alias` is `True` (i.e. when the schema is generated with\n+            ``GenerateJsonSchema(by_alias=True)``), default values that are themselves\n+            structured types (e.g. nested models or dataclasses) will be serialized\n+            using **alias names** rather than field names. This means the generated\n+            JSON schema ``default`` for such fields will contain alias keys instead\n+            of Python field-name keys \u2014 a behavioral change compared to previous\n+            versions where defaults were always serialized with field names.\n+\n         Args:\n             dft: The default value to encode.\n \ndiff --git a/pydantic/main.py b/pydantic/main.py\nindex 1ea01ba01..25a1aeebe 100644\n--- a/pydantic/main.py\n+++ b/pydantic/main.py\n@@ -415,7 +415,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n         context: Any | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n@@ -473,7 +473,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n         context: Any | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n@@ -687,7 +687,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_python(\n@@ -728,7 +728,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_json(\n@@ -763,7 +763,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return cls.__pydantic_validator__.validate_strings(\ndiff --git a/pydantic/mypy.py b/pydantic/mypy.py\nindex de7edaa0b..2482b852a 100644\n--- a/pydantic/mypy.py\n+++ b/pydantic/mypy.py\n@@ -846,7 +846,7 @@ class PydanticModelTransformer:\n         typed = self.plugin_config.init_typed\n         model_strict = bool(config.strict)\n         use_alias = config.validate_by_name is not True\n-        requires_dynamic_aliases = bool(config.has_alias_generator and not config.validate_by_name)\n+        requires_dynamic_aliases = bool(config.has_alias_generator and not config.validate_by_name and not config.populate_by_name)\n         args = self.get_field_arguments(\n             fields,\n             typed=typed,\n@@ -1149,6 +1149,7 @@ class ModelConfigData:\n         from_attributes: bool | None = None,\n         validate_by_alias: bool | None = None,\n         validate_by_name: bool | None = None,\n+        populate_by_name: bool | None = None,\n         has_alias_generator: bool | None = None,\n         strict: bool | None = None,\n     ):\n@@ -1157,6 +1158,7 @@ class ModelConfigData:\n         self.from_attributes = from_attributes\n         self.validate_by_alias = validate_by_alias\n         self.validate_by_name = validate_by_name\n+        self.populate_by_name = populate_by_name\n         self.has_alias_generator = has_alias_generator\n         self.strict = strict\n \ndiff --git a/pydantic/root_model.py b/pydantic/root_model.py\nindex 8b3ff014e..0c9a95568 100644\n--- a/pydantic/root_model.py\n+++ b/pydantic/root_model.py\n@@ -125,7 +125,7 @@ class RootModel(BaseModel, typing.Generic[RootModelRootType], metaclass=_RootMod\n             include: Any = None,\n             exclude: Any = None,\n             context: dict[str, Any] | None = None,\n-            by_alias: bool | None = None,\n+            by_alias: bool = False,\n             exclude_unset: bool = False,\n             exclude_defaults: bool = False,\n             exclude_none: bool = False,\ndiff --git a/pydantic/type_adapter.py b/pydantic/type_adapter.py\nindex 24d89f58a..35cca0e8c 100644\n--- a/pydantic/type_adapter.py\n+++ b/pydantic/type_adapter.py\n@@ -415,7 +415,7 @@ class TypeAdapter(Generic[T]):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_python(\n@@ -462,7 +462,7 @@ class TypeAdapter(Generic[T]):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_json(\n@@ -505,7 +505,7 @@ class TypeAdapter(Generic[T]):\n         if by_alias is False and by_name is not True:\n             raise PydanticUserError(\n                 'At least one of `by_alias` or `by_name` must be set to True.',\n-                code='validate-by-alias-and-name-false',\n+                code='call-validate-alias-and-name-false',\n             )\n \n         return self.validator.validate_strings(\n@@ -537,7 +537,7 @@ class TypeAdapter(Generic[T]):\n         mode: Literal['json', 'python'] = 'python',\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\n@@ -593,7 +593,7 @@ class TypeAdapter(Generic[T]):\n         indent: int | None = None,\n         include: IncEx | None = None,\n         exclude: IncEx | None = None,\n-        by_alias: bool | None = None,\n+        by_alias: bool = False,\n         exclude_unset: bool = False,\n         exclude_defaults: bool = False,\n         exclude_none: bool = False,\ndiff --git a/tests/test_aliases.py b/tests/test_aliases.py\nindex ad0766290..66811ef73 100644\n--- a/tests/test_aliases.py\n+++ b/tests/test_aliases.py\n@@ -137,6 +137,28 @@ def test_pop_by_field_name():\n     ]\n \n \n+def test_populate_by_name_backward_compat():\n+    \"\"\"Regression test: the deprecated populate_by_name=True should still allow validation\n+    by both alias and field name, matching its prior documented behavior.\"\"\"\n+\n+    class Model(BaseModel):\n+        model_config = ConfigDict(extra='forbid', populate_by_name=True)\n+        last_updated_by: Optional[str] = Field(None, alias='lastUpdatedBy')\n+\n+    assert Model(lastUpdatedBy='foo').model_dump() == {'last_updated_by': 'foo'}\n+    assert Model(last_updated_by='foo').model_dump() == {'last_updated_by': 'foo'}\n+    with pytest.raises(ValidationError) as exc_info:\n+        Model(lastUpdatedBy='foo', last_updated_by='bar')\n+    assert exc_info.value.errors(include_url=False) == [\n+        {\n+            'input': 'bar',\n+            'loc': ('last_updated_by',),\n+            'msg': 'Extra inputs are not permitted',\n+            'type': 'extra_forbidden',\n+        }\n+    ]\n+\n+\n def test_alias_override_behavior():\n     class Parent(BaseModel):\n         # Use `gt` to demonstrate that using `Field` to override an alias does not preserve other attributes\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "mment_0.py:18: in test_mypy_plugin_collect_config_handles_populate_by_name_and_validate_flags\n    assert (\nE   AssertionError: Expected the plugin to track 'populate_by_name' in tracked_config_fields for backwards compatibility.\nE   assert \"'populate_by_name'\" in '\"\"\"This module includes classes and functions designed specifically for use with the mypy plugin.\"\"\"\\n\\nfrom __future__ import annotations\\n\\nimport sys\\nfrom collections.abc import Iterator\\nfrom configparser import ConfigParser\\nfrom typing import Any, Callable, cast\\n\\nfrom mypy.errorcodes import ErrorCode\\nfrom mypy.expandtype import expand_type, expand_type_by_instance\\nfrom mypy.nodes import (\\n    ARG_NAMED,\\n    ARG_NAMED_OPT,\\n    ARG_OPT,\\n    ARG_POS,\\n    ARG_STAR2,\\n    INVARIANT,\\n    MDEF,\\n    Argument,\\n    AssignmentStmt,\\n    Block,\\n    CallExpr,\\n    ClassDef,\\n    Context,\\n    Decorator,\\n    DictExpr,\\n    EllipsisExpr,\\n    Expression,\\n    FuncDef,\\n    IfStmt,\\n    JsonDict,\\n    MemberExpr,\\n    NameExpr,\\n    PassStmt,\\n    PlaceholderNode,\\n    RefExpr,\\n    Statement,\\n    StrExpr,\\n    SymbolTableNode,\\n    TempNode,\\n    TypeAlias,\\n    TypeInfo,\\n    Var,\\n)\\nfrom mypy.options import Options\\nfrom mypy.plugin import (\\n    CheckerPluginInterface,\\n    ClassDefContext,\\n    MethodContext,\\n    Plugin,\\n    ReportConfigContext,\\n    SemanticAnalyzerPluginInterface,\\n)\\nfrom mypy.plugins.common import (\\n    deserialize_and_fixup_type,\\n)\\nfrom myp...subclass of BaseModel.\\n    if is_classmethod:\\n        func.is_decorated = True\\n        v = Var(name, func.type)\\n        v.info = info\\n        v._fullname = func._fullname\\n        v.is_classmethod = True\\n        dec = Decorator(func, [NameExpr(\\'classmethod\\')], v)\\n        dec.line = info.line\\n        sym = SymbolTableNode(MDEF, dec)\\n    else:\\n        sym = SymbolTableNode(MDEF, func)\\n    sym.plugin_generated = True\\n    info.names[name] = sym\\n\\n    info.defn.defs.body.append(func)\\n\\n\\ndef parse_toml(config_file: str) -> dict[str, Any] | None:\\n    \"\"\"Returns a dict of config keys to values.\\n\\n    It reads configs from toml file and returns `None` if the file is not a toml file.\\n    \"\"\"\\n    if not config_file.endswith(\\'.toml\\'):\\n        return None\\n\\n    if sys.version_info >= (3, 11):\\n        import tomllib as toml_\\n    else:\\n        try:\\n            import tomli as toml_\\n        except ImportError:  # pragma: no cover\\n            import warnings\\n\\n            warnings.warn(\\'No TOML parser installed, cannot read configuration from `pyproject.toml`.\\')\\n            return None\\n\\n    with open(config_file, \\'rb\\') as rf:\\n        return toml_.load(rf)\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_mypy_plugin_collect_config_handles_populate_by_name_and_validate_flags\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "0>(\"---\\ndescription: Migrating from Pydantic V1.\\n---\\n\\nPydantic V2 introduces a number of changes to the API, including some breaking changes.\\n\\nThis page provides a guide highlighting the most\\nimportant changes to help you migrate your code from Pydantic V1 to Pydantic V2.\\n\\n## Install Pydantic V2\\n\\nPydantic V2 is now the current production release of Pydantic.\\nYou can install Pydantic V2 from PyPI:\\n\\n```bash\\npip install -U pydantic\\n```\\n\\nIf you encounter any issues, please [create an issue in GitHub](https://github.com/pydantic/pydantic/issues) using\\nthe `bug V2` label. This will help us to actively monitor and track errors, and to continue to improve the library's\\nperformance.\\n\\nIf you need to use latest Pydantic V1 for any reason, see the [Continue using Pydantic V1 features](#continue-using-pydantic-v1-features) section below for details on installation and imports from `pydantic.v1`.\\n\\n## Code transformation tool\\n\\nWe have created a tool to help you migrate your code. This tool is still in beta, but we hope it will help you to\\nmigrate your code more quickly.\\n\\nYou can install the tool from PyPI:\\n\\n```bash\\npip install bump-pydantic\\n```\\n\\nThe usage is simp...ing.display_as_type`\\n- `pydantic.typing.get_all_type_hints`\\n- `pydantic.typing.get_args`\\n- `pydantic.typing.get_origin`\\n- `pydantic.typing.get_sub_types`\\n- `pydantic.typing.is_callable_type`\\n- `pydantic.typing.is_classvar`\\n- `pydantic.typing.is_finalvar`\\n- `pydantic.typing.is_literal_type`\\n- `pydantic.typing.is_namedtuple`\\n- `pydantic.typing.is_new_type`\\n- `pydantic.typing.is_none_type`\\n- `pydantic.typing.is_typeddict`\\n- `pydantic.typing.is_typeddict_special`\\n- `pydantic.typing.is_union`\\n- `pydantic.typing.new_type_supertype`\\n- `pydantic.typing.resolve_annotations`\\n- `pydantic.typing.typing_base`\\n- `pydantic.typing.update_field_forward_refs`\\n- `pydantic.typing.update_model_forward_refs`\\n- `pydantic.utils.ClassAttribute`\\n- `pydantic.utils.DUNDER_ATTRIBUTES`\\n- `pydantic.utils.PyObjectStr`\\n- `pydantic.utils.ValueItems`\\n- `pydantic.utils.almost_equal_floats`\\n- `pydantic.utils.get_discriminator_alias_and_values`\\n- `pydantic.utils.get_model`\\n- `pydantic.utils.get_unique_discriminator_alias`\\n- `pydantic.utils.in_ipython`\\n- `pydantic.utils.is_valid_identifier`\\n- `pydantic.utils.path_type`\\n- `pydantic.utils.validate_field_name`\\n- `pydantic.validate_model`\\n\")\nE    +    where <built-in method search of re.Pattern object at 0x555555bb99d0> = re.compile('^\\\\s*\\\\*\\\\s*`allow_population_by_field_name`\\\\s*\u2192\\\\s*`populate_by_name`\\\\s*\\\\(or\\\\s*`validate_by_name`\\\\s*starting\\\\s*in\\\\s*v2\\\\.11\\\\)\\\\s*$', re.MULTILINE).search\n=========================== short test summary info ============================\nFAILED ../dev::test_migration_docs_allow_population_by_field_name_mapping_mentions_both_names\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 2,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_usage_errors_validate_by_alias_and_name_section_not_model_specific FAILED [100%]\n\n=================================== FAILURES ===================================\n___ test_usage_errors_validate_by_alias_and_name_section_not_model_specific ____\ntest_review_comment_2.py:17: in test_usage_errors_validate_by_alias_and_name_section_not_model_specific\n    assert \"model's configuration\" not in paragraph, (\nE   AssertionError: Docs for this error should not describe it as specific to a model's configuration; it should refer to configuration in general (e.g. TypeAdapter/dataclass/BaseModel config). Found paragraph: \"This error is raised when you set `validate_by_alias` and `validate_by_name` to `False` in a model's configuration.\"\nE   assert \"model's configuration\" not in 'This error ...nfiguration.'\nE     \nE     \"model's configuration\" is contained here:\nE       This error is raised when you set `validate_by_alias` and `validate_by_name` to `False` in a model's configuration.\nE     ?                                                                                              +++++++++++++++++++++\n=========================== short test summary info ============================\nFAILED ../dev::test_usage_errors_validate_by_alias_and_name_section_not_model_specific\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 715.2,
+  "log": [
+    "04:58:10 history: 108 threads from PRs merged before 2025-02-19",
+    "04:58:16 repo map [jedi]: 2 symbols, 2 defs, 3 refs",
+    "04:58:16 precedents: [(11258, 15.374), (11432, 15.138), (11255, 14.492), (11432, 14.372)]",
+    "04:58:25 intent: fix_bug \u2014 Guard the `config['validate_by_alias'] = True` assignment in the `populate_by_name` backward-compat patch so it only fires when `validate_by_alias` has not already been explicitly set.",
+    "04:58:37   tool read_file: {\"path\": \"pydantic/_internal/_config.py\", \"start_line\": 172, \"end_line\": 200}",
+    "04:58:47   tool submit: accepted",
+    "04:58:53 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "04:58:53 precedents: [(11394, 19.166), (11394, 17.089), (11394, 16.897), (11394, 16.785)]",
+    "04:59:03 intent: fix_bug \u2014 Replace the reference assignment `config = self.config_dict` with a shallow copy `config = dict(self.config_dict)` inside `core_config()` so that the `populate_by_name` back-compat patch does not mutate the original `config_dict`.",
+    "04:59:06   tool read_file: {\"path\": \"pydantic/_internal/_config.py\", \"start_line\": 160, \"end_line\": 200}",
+    "04:59:16   tool submit: accepted",
+    "04:59:22 repo map [jedi]: 1 symbols, 1 defs, 0 refs",
+    "04:59:22 precedents: [(11388, 16.725), (11432, 15.855), (11388, 15.792), (11388, 14.831)]",
+    "04:59:30 intent: add_handling \u2014 Emit a PydanticDeprecatedSince211 deprecation warning when the legacy `populate_by_name` config key is used, mirroring the existing pattern for `schema_generator`.",
+    "04:59:34   tool read_file: {\"path\": \"pydantic/_internal/_config.py\", \"start_line\": 160, \"end_line\": 200}",
+    "04:59:34   tool search_code: {\"pattern\": \"PydanticDeprecatedSince2\"}",
+    "04:59:37   tool read_file: {\"path\": \"pydantic/_internal/_config.py\", \"start_line\": 18, \"end_line\": 26}",
+    "04:59:48   tool submit: accepted",
+    "05:00:03 repo map [jedi]: 15 symbols, 12 defs, 12 refs",
+    "05:00:03 precedents: [(11388, 35.468), (11432, 30.037), (11432, 29.829), (11432, 29.241)]",
+    "05:00:12 intent: fix_bug \u2014 Also pass `validate_by_alias=config_wrapper.validate_by_alias` to the `generate_pydantic_signature` call so that the generated `__init__` signature uses the field name (not the alias) when `validate_by_alias=False`.",
+    "05:00:15   tool find_definition: {\"symbol\": \"pydantic._internal._signature.generate_pydantic_signature\"}",
+    "05:00:15   tool read_file: {\"path\": \"pydantic/_internal/_model_construction.py\", \"start_line\": 632, \"end_line\": 645}",
+    "05:00:17   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 164, \"end_line\": 200}",
+    "05:00:19   tool search_code: {\"pattern\": \"_generate_signature_parameters\"}",
+    "05:00:21   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 80, \"end_line\": 163}",
+    "05:00:31   tool search_code: {\"pattern\": \"_field_name_for_signature\"}",
+    "05:00:33   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 25, \"end_line\": 79}",
+    "05:00:37   tool search_code: {\"pattern\": \"validate_by_alias\"}",
+    "05:00:41   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 80, \"end_line\": 115}",
+    "05:01:10   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: pydantic/_internal/_signature.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "05:01:11   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 94, \"end_line\": 125}",
+    "05:01:30   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: pydantic/_internal/_signature.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "05:01:32   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 94, \"end_line\": 115}",
+    "05:01:34   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 164, \"end_line\": 190}",
+    "05:01:54   tool submit: Submission rejected \u2014 revise and resubmit:\n- edits_apply: pydantic/_internal/_signature.py: `old` text not found; it must match exactly once (include surrounding lines)",
+    "05:01:56   tool search_code: {\"pattern\": \"for param in islice\"}",
+    "05:01:58   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 1, \"end_line\": 25}",
+    "05:02:01   tool read_file: {\"path\": \"pydantic/_internal/_signature.py\", \"start_line\": 97, \"end_line\": 114}",
+    "05:02:17 repo map [jedi]: 2 symbols, 1 defs, 8 refs",
+    "05:02:17 precedents: [(11258, 18.93), (11258, 17.809), (11432, 17.062), (11258, 16.536)]",
+    "05:02:31 intent: add_handling \u2014 Split the single 'validate-by-alias-and-name-false' error code into two distinct codes \u2014 one for the config-level scenario (both validate_by_alias=False and validate_by_name=False set in config) and one for the runtime call-site scenario (model_validate/model_validate_json/model_validate_strings invoked with by_alias=False and by_name not True).",
+    "05:02:37   tool search_code: {\"pattern\": \"validate-by-alias-and-name-false\"}",
+    "05:02:37   tool read_file: {\"path\": \"pydantic/errors.py\", \"start_line\": 26, \"end_line\": 80}",
+    "05:02:39   tool read_file: {\"path\": \"pydantic/_internal/_config.py\", \"start_line\": 188, \"end_line\": 200}",
+    "05:02:40   tool read_file: {\"path\": \"pydantic/main.py\", \"start_line\": 685, \"end_line\": 775}",
+    "05:02:43   tool read_file: {\"path\": \"pydantic/type_adapter.py\", \"start_line\": 413, \"end_line\": 515}",
+    "05:03:06   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:validate-by-alias-and-name-false: reviewer asked to remove/replace `validate-by-alias-and-name-false` but the fix keeps it",
+    "05:03:09   tool read_file: {\"path\": \"pydantic/errors.py\", \"start_line\": 71, \"end_line\": 77}",
+    "05:03:25   tool submit: Submission rejected \u2014 revise and resubmit:\n- removes:validate-by-alias-and-name-false: reviewer asked to remove/replace `validate-by-alias-and-name-false` but the fix keeps it",
+    "05:04:07   tool submit: accepted",
+    "05:04:22 repo map [jedi]: 15 symbols, 10 defs, 12 refs",
+    "05:04:22 precedents: [(11394, 32.157), (11275, 31.288), (11394, 31.152), (11394, 30.962)]",
+    "05:04:38 intent: add_handling \u2014 Call out explicitly \u2014 in the PR description, migration guide, or changelog \u2014 that encode_default() now serializes default values using alias names when by_alias is True, because this silently changes generated JSON schema output for existing models.",
+    "05:04:48   tool read_file: {\"path\": \"pydantic/json_schema.py\", \"start_line\": 2140, \"end_line\": 2175}",
+    "05:04:48   tool search_code: {\"pattern\": \"encode_default\"}",
+    "05:04:50   tool search_code: {\"pattern\": \"## .*alias.*\\\\|.*JSON schema\"}",
+    "05:04:50   tool search_code: {\"pattern\": \"by_alias.*JSON schema\\\\|JSON schema.*by_alias\"}",
+    "05:05:05   tool submit: accepted",
+    "05:05:16 repo map [jedi]: 21 symbols, 12 defs, 12 refs",
+    "05:05:16 precedents: [(11394, 34.319), (11394, 32.834), (11394, 31.636), (11394, 31.165)]",
+    "05:05:26 intent: fix_bug \u2014 Revert the `by_alias` parameter type in serialization methods from `bool | None = None` back to `bool = False` to avoid a breaking type-annotation change.",
+    "05:05:31   tool read_file: {\"path\": \"pydantic/main.py\", \"start_line\": 411, \"end_line\": 530}",
+    "05:05:32   tool find_definition: {\"symbol\": \"pydantic.type_adapter.TypeAdapter.dump_python\"}",
+    "05:05:33   tool read_file: {\"path\": \"pydantic/type_adapter.py\", \"start_line\": 532, \"end_line\": 620}",
+    "05:05:34   tool find_definition: {\"symbol\": \"pydantic.root_model.RootModel.model_dump\"}",
+    "05:05:36   tool search_code: {\"pattern\": \"def model_dump.*root_model\"}",
+    "05:05:36   tool read_file: {\"path\": \"pydantic/type_adapter.py\", \"start_line\": 620, \"end_line\": 670}",
+    "05:05:37   tool search_code: {\"pattern\": \"def model_dump\"}",
+    "05:05:39   tool read_file: {\"path\": \"pydantic/root_model.py\", \"start_line\": 121, \"end_line\": 175}",
+    "05:06:06   tool submit: accepted",
+    "05:06:16 repo map [jedi]: 6 symbols, 4 defs, 12 refs",
+    "05:06:16 precedents: [(11388, 29.286), (11432, 22.874), (11432, 21.829), (11258, 21.158)]",
+    "05:06:31 intent: fix_bug \u2014 Fix `requires_dynamic_aliases` to also check `config.populate_by_name` so that legacy models with `populate_by_name=True` (where `validate_by_name` is None) do not incorrectly trigger spurious dynamic-alias warnings.",
+    "05:06:38   tool read_file: {\"path\": \"pydantic/mypy.py\", \"start_line\": 840, \"end_line\": 870}",
+    "05:06:39   tool read_file: {\"path\": \"pydantic/mypy.py\", \"start_line\": 1140, \"end_line\": 1175}",
+    "05:06:45   tool read_file: {\"path\": \"pydantic/mypy.py\", \"start_line\": 1175, \"end_line\": 1200}",
+    "05:07:03   tool submit: accepted",
+    "05:07:10 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "05:07:10 precedents: [(11258, 24.401), (11258, 22.167), (11394, 19.319), (11394, 19.141)]",
+    "05:07:19 intent: add_handling \u2014 Add a new test that asserts ConfigDict(populate_by_name=True) still validates by both alias and field name, covering the backward-compatibility behavior of the legacy setting that was removed when test_pop_by_field_name was rewritten.",
+    "05:07:24   tool read_file: {\"path\": \"tests/test_aliases.py\", \"start_line\": 119, \"end_line\": 155}",
+    "05:07:36   tool submit: accepted"
+  ]
+}
