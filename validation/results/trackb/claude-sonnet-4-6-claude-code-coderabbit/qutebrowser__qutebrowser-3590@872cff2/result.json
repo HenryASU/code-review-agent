@@ -1,0 +1,349 @@
+{
+  "instance_id": "qutebrowser__qutebrowser-3590@872cff2",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 4,
+  "num_tests": 1,
+  "reviews": "coderabbit",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 1,
+    "num_tests_passed": 1,
+    "test_pass_rate": 1.0
+  },
+  "config": {
+    "max_fix_turns": 12,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 193
+  },
+  "findings": [
+    {
+      "finding_index": 1,
+      "file": "qutebrowser/keyinput/modeman.py",
+      "line": 304,
+      "type": "minor: Functional Correctness",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff directly addresses the reviewer's directive. It introduces `_prev_mode_tab` to associate the suspended mode with the tab that entered the prompt (saved in `enter()` when a prompt mode is entered). In `leave()`, it gates restoration on whether the current tab matches `_prev_mode_tab`:\n\n1. **Same tab**: restores `_prev_mode` as before \u2014 correct, the original behaviour is preserved when no tab switch occurred.\n2. **Tab changed + `mode_on_change == 'restore'`**: enters `current_tab.data.input_mode`, applying the new tab's saved policy \u2014 correct.\n3. **Tab changed + other policy (e.g. `normal`)**: neither branch fires, so no mode is entered \u2014 this directly fixes the reported bug where insert mode was wrongly restored onto the destination tab.\n\nThe root cause (untagged scalar `_prev_mode` carrying the wrong tab's mode across a tab switch) is removed by tagging `_prev_mode` with `_prev_mode_tab` and using a strict identity check (`is`) before restoring.\n\nScope is clean: only `_prev_mode` handling in `enter()` and `leave()` is touched. No renaming, no changes to prompt_modes detection, no changes to tab-focus mode-saving logic, and no alterations to `tabs.mode_on_change` handling elsewhere \u2014 all explicitly listed as out-of-scope."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Associate _prev_mode with the tab that entered the prompt, and only restore it when the current tab has not changed; apply the current tab's mode policy instead when the tab has switched.",
+        "explicit_targets": [
+          "_prev_mode",
+          "leave",
+          "enter"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "With tabs.mode_on_change=normal, entering a prompt from insert mode, switching tabs, then dismissing the prompt causes the new (destination) tab to be incorrectly put into insert mode, because _prev_mode carries over the previous tab's saved mode.",
+        "out_of_scope": [
+          "Renaming _prev_mode",
+          "Changing prompt_modes detection logic",
+          "Altering how mode is saved on tab focus",
+          "Modifying the tabs.mode_on_change config option handling elsewhere"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/qutebrowser/keyinput/modeman.py\n+++ b/qutebrowser/keyinput/modeman.py\n@@ -116,6 +116,7 @@\n         mode: The mode we're currently in.\n         _win_id: The window ID of this ModeManager\n         _prev_mode: mode before a prompt poped up\n+        _prev_mode_tab: tab widget that was active when _prev_mode was saved\n         _parsers: A dictionary of modes and their keyparsers.\n         _forward_unbound_keys: If we should forward unbound keys.\n         _releaseevents_to_pass: A set of KeyEvents where the keyPressEvent was\n@@ -140,6 +141,7 @@\n         self._win_id = win_id\n         self._parsers = {}\n         self._prev_mode = usertypes.KeyMode.normal\n+        self._prev_mode_tab = None\n         self.mode = usertypes.KeyMode.normal\n         self._releaseevents_to_pass = set()\n \n@@ -250,10 +252,17 @@\n             log.modes.debug(\"Overriding mode {}.\".format(self.mode))\n             self.left.emit(self.mode, mode, self._win_id)\n         if mode in prompt_modes:\n-            # save previous mode when being prompted\n+            # save previous mode and the active tab when being prompted\n             self._prev_mode = self.mode\n+            try:\n+                tabbed_browser = objreg.get('tabbed-browser', scope='window',\n+                                            window=self._win_id)\n+                self._prev_mode_tab = tabbed_browser.currentWidget()\n+            except KeyError:\n+                self._prev_mode_tab = None\n         else:\n             self._prev_mode = usertypes.KeyMode.normal\n+            self._prev_mode_tab = None\n         self.mode = mode\n         self.entered.emit(mode, self._win_id)\n \n@@ -301,8 +310,23 @@\n         self.mode = usertypes.KeyMode.normal\n         self.left.emit(mode, self.mode, self._win_id)\n         if mode in [usertypes.KeyMode.prompt, usertypes.KeyMode.yesno]:\n-            self.enter(self._prev_mode,\n-                       reason='restore mode before {}'.format(mode.name))\n+            try:\n+                tabbed_browser = objreg.get('tabbed-browser', scope='window',\n+                                            window=self._win_id)\n+                current_tab = tabbed_browser.currentWidget()\n+            except KeyError:\n+                current_tab = None\n+                tabbed_browser = None\n+            if self._prev_mode_tab is None or current_tab is self._prev_mode_tab:\n+                # same tab: restore the mode that was active before the prompt\n+                self.enter(self._prev_mode,\n+                           reason='restore mode before {}'.format(mode.name))\n+            elif (current_tab is not None and\n+                  config.val.tabs.mode_on_change == 'restore'):\n+                # tab changed while prompt was active; apply the new tab's policy\n+                self.enter(current_tab.data.input_mode,\n+                           reason='restore after tab change with {}'.format(\n+                               mode.name))\n \n     @cmdutils.register(instance='mode-manager', name='leave-mode',\n                        not_modes=[usertypes.KeyMode.normal], scope='window')\n",
+      "written": [
+        "qutebrowser/keyinput/modeman.py"
+      ],
+      "tokens": {
+        "input_tokens": 8034,
+        "output_tokens": 2046,
+        "cache_creation_input_tokens": 24054,
+        "cache_read_input_tokens": 121842
+      },
+      "seconds": 182.6
+    },
+    {
+      "finding_index": 2,
+      "file": "qutebrowser/keyinput/modeman.py",
+      "line": 304,
+      "type": "minor: Functional Correctness",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff targets exactly the right location: inside the `maybe=True` early-return branch of `leave()`, where navigation's `leave(insert, maybe=True)` silently does nothing because a prompt is active. The added guard checks two conditions before invalidating `_prev_mode`: (1) the current mode is prompt/yesno, and (2) the mode being left equals `_prev_mode`. This correctly identifies the stale-insert-mode scenario (navigation requested to leave insert, which was the saved pre-prompt mode) and resets `_prev_mode` to normal, so that subsequently dismissing the prompt restores normal instead of the stale insert mode. The root cause\u2014`_prev_mode` retaining a stale insert mode after a navigation event\u2014is removed at the exact point it goes stale, not masked downstream. The same-page prompt case is unaffected: no navigation `leave(insert, maybe=True)` call is made in that path, so the new block is never reached and prompt dismissal still restores insert mode correctly. No unrelated code is touched."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "When navigation starts and `leave(insert, maybe=True)` is ignored because a prompt is active, also invalidate `_prev_mode` so that dismissing the prompt does not restore the stale insert mode; leave same-page prompt dismissal unchanged.",
+        "explicit_targets": [
+          "leave",
+          "_prev_mode",
+          "on_cur_load_started"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "If navigation starts while a prompt interrupts insert mode, `on_cur_load_started` calls `leave(insert, maybe=True)` which does nothing because prompt mode is active; dismissing the prompt then erroneously restores the stale insert mode.",
+        "out_of_scope": [
+          "changing the prompt restore logic for same-page navigation",
+          "removing `_prev_mode` entirely",
+          "modifying the `enter` method's prompt-mode saving logic",
+          "altering `maybe=True` early-return behaviour for non-navigation cases"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/qutebrowser/keyinput/modeman.py\n+++ b/qutebrowser/keyinput/modeman.py\n@@ -298,6 +298,13 @@\n                 log.modes.debug(\"Ignoring leave request for {} (reason {}) as \"\n                                 \"we're in mode {}\".format(\n                                     mode, reason, self.mode))\n+                if (self.mode in [usertypes.KeyMode.prompt,\n+                                   usertypes.KeyMode.yesno] and\n+                        mode == self._prev_mode):\n+                    # Navigation requested leaving the mode that was saved\n+                    # before the prompt; invalidate it so dismissing the\n+                    # prompt does not restore a stale mode.\n+                    self._prev_mode = usertypes.KeyMode.normal\n                 return\n             else:\n                 raise NotInModeError(\"Not in mode {}!\".format(mode))\n",
+      "written": [
+        "qutebrowser/keyinput/modeman.py"
+      ],
+      "tokens": {
+        "input_tokens": 9160,
+        "output_tokens": 1858,
+        "cache_creation_input_tokens": 8799,
+        "cache_read_input_tokens": 18706
+      },
+      "seconds": 62.3
+    },
+    {
+      "finding_index": 0,
+      "file": "qutebrowser/mainwindow/tabbedbrowser.py",
+      "line": 658,
+      "type": "minor: Functional Correctness",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff captures `dest_input_mode = tab.data.input_mode` immediately before the `modes_to_leave` loop and then passes `dest_input_mode` to `modeman.enter` instead of re-reading `tab.data.input_mode` after the loop. This is exactly the fix requested: preserve the destination tab's saved mode before the loop so the synchronous `on_mode_left` slot (triggered by leaving caret or hint mode) cannot overwrite it and corrupt the subsequent restore. The fix applies to both caret and hint mode since they both go through the same loop. The change is minimal \u2014 one new variable assignment and one substitution \u2014 with no unrequested modifications to surrounding logic, logging, or other methods."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Fix the race condition where the `on_mode_left` slot fires synchronously during the `modes_to_leave` loop in `on_current_changed`, causing it to overwrite the destination tab's saved `input_mode` with `normal` before the `restore` branch reads it; also check the same sequence for hint mode.",
+        "explicit_targets": [
+          "on_mode_left",
+          "on_current_changed",
+          "tab.data.input_mode",
+          "modes_to_leave"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When switching from tab A in caret mode to tab B with a saved insert mode, the `on_mode_left` elif branch sets the destination tab's `input_mode` to `normal`, so the subsequent `modeman.enter` restores normal instead of insert.",
+        "out_of_scope": [
+          "Changing the list of modes in `modes_to_leave`",
+          "Altering `on_mode_entered` logic",
+          "Refactoring the `prompt_modes` guard already added for `modeman.enter`",
+          "Changing log statements",
+          "Adding tests"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/qutebrowser/mainwindow/tabbedbrowser.py\n+++ b/qutebrowser/mainwindow/tabbedbrowser.py\n@@ -683,10 +683,16 @@\n         if mode_on_change == 'normal':\n             modes_to_leave += [usertypes.KeyMode.insert,\n                                usertypes.KeyMode.passthrough]\n+        # Save the destination tab's input mode before the modes_to_leave loop,\n+        # because leaving caret/hint mode fires on_mode_left synchronously (Qt\n+        # signal), which overwrites currentWidget().data.input_mode with normal.\n+        # After tab.setFocus() above, currentWidget() already returns this tab,\n+        # so without this snapshot the restore branch would read 'normal'.\n+        dest_input_mode = tab.data.input_mode\n         for mode in modes_to_leave:\n             modeman.leave(self._win_id, mode, 'tab changed', maybe=True)\n         if mode_on_change == 'restore' and current_mode not in prompt_modes:\n-            modeman.enter(self._win_id, tab.data.input_mode, 'restore')\n+            modeman.enter(self._win_id, dest_input_mode, 'restore')\n         if self._now_focused is not None:\n             objreg.register('last-focused-tab', self._now_focused, update=True,\n                             scope='window', window=self._win_id)\n",
+      "written": [
+        "qutebrowser/mainwindow/tabbedbrowser.py"
+      ],
+      "tokens": {
+        "input_tokens": 8245,
+        "output_tokens": 1460,
+        "cache_creation_input_tokens": 7806,
+        "cache_read_input_tokens": 9073
+      },
+      "seconds": 60.0
+    },
+    {
+      "finding_index": 3,
+      "file": "qutebrowser/mainwindow/tabbedbrowser.py",
+      "line": 655,
+      "type": "minor: Functional Correctness",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:usertypes.KeyMode.prompt",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:usertypes.KeyMode.yesno",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff precisely implements what was requested: (1) it updates the `@pyqtSlot` decorator to accept two `KeyMode` arguments, (2) it adds a `new_mode` parameter to `on_mode_left`, and (3) it guards the `tab.data.input_mode = KeyMode.normal` reset with a check that skips it when `new_mode` is `prompt` or `yesno`. This directly addresses the root cause \u2014 the slot was ignoring the second argument already present in the `left` signal, making it impossible to distinguish a real exit from insert mode from a temporary suspension for a prompt. The fix consumes that second argument (as `statusbar/bar.py` already does) rather than racing against signal ordering. No out-of-scope methods (`on_mode_entered`, `on_current_changed`, the signal definition in `modeman.py`) are touched, and the elif branch is preserved (not removed), keeping the reset for actual exits from input mode."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "In `on_mode_left`, accept the destination mode from the `left` signal and skip resetting `tab.data.input_mode` to `KeyMode.normal` when that destination mode is `prompt` or `yesno`, while keeping the reset for actual exits from input mode.",
+        "explicit_targets": [
+          "on_mode_left",
+          "tab.data.input_mode"
+        ],
+        "must_introduce": [
+          "usertypes.KeyMode.prompt",
+          "usertypes.KeyMode.yesno"
+        ],
+        "must_remove": [],
+        "reported_symptom": "Entering a prompt from insert mode emits left(insert, prompt, win_id), causing the elif branch in on_mode_left to overwrite the source tab's saved insert mode with normal; if the user switches tabs before dismissing the prompt, the source tab cannot restore insert mode.",
+        "out_of_scope": [
+          "changing on_mode_entered",
+          "modifying on_current_changed",
+          "fixing prompt restoration on the destination tab",
+          "altering the left signal's existing parameters in modeman.py",
+          "removing the elif branch entirely"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/qutebrowser/mainwindow/tabbedbrowser.py\n+++ b/qutebrowser/mainwindow/tabbedbrowser.py\n@@ -641,8 +641,8 @@\n             if tab and tab is not None:\n                 tab.data.input_mode = mode\n \n-    @pyqtSlot(usertypes.KeyMode)\n-    def on_mode_left(self, mode):\n+    @pyqtSlot(usertypes.KeyMode, usertypes.KeyMode)\n+    def on_mode_left(self, mode, new_mode):\n         \"\"\"Give focus to current tab if command mode was left.\"\"\"\n         if mode in [usertypes.KeyMode.command, usertypes.KeyMode.prompt,\n                     usertypes.KeyMode.yesno]:\n@@ -653,9 +653,11 @@\n                 return\n             widget.setFocus()\n         elif config.val.tabs.mode_on_change == 'restore':\n-            tab = self.currentWidget()\n-            if tab and tab is not None:\n-                tab.data.input_mode = usertypes.KeyMode.normal\n+            prompt_modes = [usertypes.KeyMode.prompt, usertypes.KeyMode.yesno]\n+            if new_mode not in prompt_modes:\n+                tab = self.currentWidget()\n+                if tab and tab is not None:\n+                    tab.data.input_mode = usertypes.KeyMode.normal\n \n     @pyqtSlot(int)\n     def on_current_changed(self, idx):\n",
+      "written": [
+        "qutebrowser/mainwindow/tabbedbrowser.py"
+      ],
+      "tokens": {
+        "input_tokens": 8916,
+        "output_tokens": 2027,
+        "cache_creation_input_tokens": 8678,
+        "cache_read_input_tokens": 28051
+      },
+      "seconds": 68.0
+    }
+  ],
+  "usage": {
+    "input_tokens": 34355,
+    "output_tokens": 7391,
+    "cache_creation_input_tokens": 49337,
+    "cache_read_input_tokens": 177672
+  },
+  "diff": "diff --git a/qutebrowser/keyinput/modeman.py b/qutebrowser/keyinput/modeman.py\nindex 585742d36..851261e2e 100644\n--- a/qutebrowser/keyinput/modeman.py\n+++ b/qutebrowser/keyinput/modeman.py\n@@ -116,6 +116,7 @@ class ModeManager(QObject):\n         mode: The mode we're currently in.\n         _win_id: The window ID of this ModeManager\n         _prev_mode: mode before a prompt poped up\n+        _prev_mode_tab: tab widget that was active when _prev_mode was saved\n         _parsers: A dictionary of modes and their keyparsers.\n         _forward_unbound_keys: If we should forward unbound keys.\n         _releaseevents_to_pass: A set of KeyEvents where the keyPressEvent was\n@@ -140,6 +141,7 @@ class ModeManager(QObject):\n         self._win_id = win_id\n         self._parsers = {}\n         self._prev_mode = usertypes.KeyMode.normal\n+        self._prev_mode_tab = None\n         self.mode = usertypes.KeyMode.normal\n         self._releaseevents_to_pass = set()\n \n@@ -250,10 +252,17 @@ class ModeManager(QObject):\n             log.modes.debug(\"Overriding mode {}.\".format(self.mode))\n             self.left.emit(self.mode, mode, self._win_id)\n         if mode in prompt_modes:\n-            # save previous mode when being prompted\n+            # save previous mode and the active tab when being prompted\n             self._prev_mode = self.mode\n+            try:\n+                tabbed_browser = objreg.get('tabbed-browser', scope='window',\n+                                            window=self._win_id)\n+                self._prev_mode_tab = tabbed_browser.currentWidget()\n+            except KeyError:\n+                self._prev_mode_tab = None\n         else:\n             self._prev_mode = usertypes.KeyMode.normal\n+            self._prev_mode_tab = None\n         self.mode = mode\n         self.entered.emit(mode, self._win_id)\n \n@@ -289,6 +298,13 @@ class ModeManager(QObject):\n                 log.modes.debug(\"Ignoring leave request for {} (reason {}) as \"\n                                 \"we're in mode {}\".format(\n                                     mode, reason, self.mode))\n+                if (self.mode in [usertypes.KeyMode.prompt,\n+                                   usertypes.KeyMode.yesno] and\n+                        mode == self._prev_mode):\n+                    # Navigation requested leaving the mode that was saved\n+                    # before the prompt; invalidate it so dismissing the\n+                    # prompt does not restore a stale mode.\n+                    self._prev_mode = usertypes.KeyMode.normal\n                 return\n             else:\n                 raise NotInModeError(\"Not in mode {}!\".format(mode))\n@@ -301,8 +317,23 @@ class ModeManager(QObject):\n         self.mode = usertypes.KeyMode.normal\n         self.left.emit(mode, self.mode, self._win_id)\n         if mode in [usertypes.KeyMode.prompt, usertypes.KeyMode.yesno]:\n-            self.enter(self._prev_mode,\n-                       reason='restore mode before {}'.format(mode.name))\n+            try:\n+                tabbed_browser = objreg.get('tabbed-browser', scope='window',\n+                                            window=self._win_id)\n+                current_tab = tabbed_browser.currentWidget()\n+            except KeyError:\n+                current_tab = None\n+                tabbed_browser = None\n+            if self._prev_mode_tab is None or current_tab is self._prev_mode_tab:\n+                # same tab: restore the mode that was active before the prompt\n+                self.enter(self._prev_mode,\n+                           reason='restore mode before {}'.format(mode.name))\n+            elif (current_tab is not None and\n+                  config.val.tabs.mode_on_change == 'restore'):\n+                # tab changed while prompt was active; apply the new tab's policy\n+                self.enter(current_tab.data.input_mode,\n+                           reason='restore after tab change with {}'.format(\n+                               mode.name))\n \n     @cmdutils.register(instance='mode-manager', name='leave-mode',\n                        not_modes=[usertypes.KeyMode.normal], scope='window')\ndiff --git a/qutebrowser/mainwindow/tabbedbrowser.py b/qutebrowser/mainwindow/tabbedbrowser.py\nindex 389cc1dc4..54471f3d2 100644\n--- a/qutebrowser/mainwindow/tabbedbrowser.py\n+++ b/qutebrowser/mainwindow/tabbedbrowser.py\n@@ -641,8 +641,8 @@ class TabbedBrowser(tabwidget.TabWidget):\n             if tab and tab is not None:\n                 tab.data.input_mode = mode\n \n-    @pyqtSlot(usertypes.KeyMode)\n-    def on_mode_left(self, mode):\n+    @pyqtSlot(usertypes.KeyMode, usertypes.KeyMode)\n+    def on_mode_left(self, mode, new_mode):\n         \"\"\"Give focus to current tab if command mode was left.\"\"\"\n         if mode in [usertypes.KeyMode.command, usertypes.KeyMode.prompt,\n                     usertypes.KeyMode.yesno]:\n@@ -653,9 +653,11 @@ class TabbedBrowser(tabwidget.TabWidget):\n                 return\n             widget.setFocus()\n         elif config.val.tabs.mode_on_change == 'restore':\n-            tab = self.currentWidget()\n-            if tab and tab is not None:\n-                tab.data.input_mode = usertypes.KeyMode.normal\n+            prompt_modes = [usertypes.KeyMode.prompt, usertypes.KeyMode.yesno]\n+            if new_mode not in prompt_modes:\n+                tab = self.currentWidget()\n+                if tab and tab is not None:\n+                    tab.data.input_mode = usertypes.KeyMode.normal\n \n     @pyqtSlot(int)\n     def on_current_changed(self, idx):\n@@ -683,10 +685,16 @@ class TabbedBrowser(tabwidget.TabWidget):\n         if mode_on_change == 'normal':\n             modes_to_leave += [usertypes.KeyMode.insert,\n                                usertypes.KeyMode.passthrough]\n+        # Save the destination tab's input mode before the modes_to_leave loop,\n+        # because leaving caret/hint mode fires on_mode_left synchronously (Qt\n+        # signal), which overwrites currentWidget().data.input_mode with normal.\n+        # After tab.setFocus() above, currentWidget() already returns this tab,\n+        # so without this snapshot the restore branch would read 'normal'.\n+        dest_input_mode = tab.data.input_mode\n         for mode in modes_to_leave:\n             modeman.leave(self._win_id, mode, 'tab changed', maybe=True)\n         if mode_on_change == 'restore' and current_mode not in prompt_modes:\n-            modeman.enter(self._win_id, tab.data.input_mode, 'restore')\n+            modeman.enter(self._win_id, dest_input_mode, 'restore')\n         if self._now_focused is not None:\n             objreg.register('last-focused-tab', self._now_focused, update=True,\n                             scope='window', window=self._win_id)\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "============================= test session starts ==============================\ncollecting ... collected 1 item\n\n../dev::test_tab_none_check_does_not_use_truthiness_and_not_none_redundancy FAILED [100%]\n\n=================================== FAILURES ===================================\n_____ test_tab_none_check_does_not_use_truthiness_and_not_none_redundancy ______\ntest_review_comment_0.py:9: in test_tab_none_check_does_not_use_truthiness_and_not_none_redundancy\n    assert \"if tab and tab is not None:\" not in source, (\nE   AssertionError: TabbedBrowser should not use a redundant truthiness check like `if tab and tab is not None:` for currentWidget(); a null pointer maps to None in Python, so `if tab is not None:` is sufficient.\nE   assert 'if tab and ...is not None:' not in '# vim: ft=p...rmat(key))\\n'\nE     \nE     'if tab and tab is not None:' is contained here:\nE       # vim: ft=python fileencoding=utf-8 sts=4 sw=4 et:\nE       \nE       # Copyright 2014-2018 Florian Bruhin (The Compiler) <mail@qutebrowser.org>\nE       #\nE       # This file is part of qutebrowser....\nE     \nE     ...Full output truncated (874 lines hidden), use '-vv' to show\n=========================== short test summary info ============================\nFAILED ../dev::test_tab_none_check_does_not_use_truthiness_and_not_none_redundancy\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": true
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 480.0,
+  "log": [
+    "09:32:00 repo map [jedi]: 9 symbols, 5 defs, 12 refs",
+    "09:32:00 precedents: [(3484, 22.409), (3345, 21.562), (3521, 20.504), (3505, 20.082)]",
+    "09:32:14 intent: fix_bug \u2014 Associate _prev_mode with the tab that entered the prompt, and only restore it when the current tab has not changed; apply the current tab's mode policy instead when the tab has switched.",
+    "09:32:20   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 115, \"end_line\": 170}",
+    "09:32:21   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 224, \"end_line\": 310}",
+    "09:32:23   tool read_file: {\"path\": \"qutebrowser/mainwindow/tabbedbrowser.py\", \"start_line\": 1, \"end_line\": 50}",
+    "09:32:24   tool search_code: {\"pattern\": \"current_index\\\\|currentIndex\\\\|current_tab\\\\|_current_tab\"}",
+    "09:32:27   tool search_code: {\"pattern\": \"mode_on_change\\\\|on_tab_changed\\\\|tab_changed\\\\|current_changed\"}",
+    "09:32:28   tool search_code: {\"pattern\": \"objreg.get.*tabbed-browser\\\\|win_id.*tab\"}",
+    "09:32:29   tool search_code: {\"pattern\": \"mode_on_change\"}",
+    "09:32:29   tool search_code: {\"pattern\": \"_prev_mode\"}",
+    "09:32:31   tool read_file: {\"path\": \"qutebrowser/mainwindow/tabbedbrowser.py\", \"start_line\": 625, \"end_line\": 700}",
+    "09:32:44   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 1, \"end_line\": 115}",
+    "09:34:02   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 138, \"end_line\": 145}",
+    "09:34:03   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 115, \"end_line\": 120}",
+    "09:34:05   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 248, \"end_line\": 260}",
+    "09:34:05   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 298, \"end_line\": 310}",
+    "09:34:18   tool search_code: {\"pattern\": \"tab\\\\.data\\\\.input_mode\"}",
+    "09:34:18   tool search_code: {\"pattern\": \"input_mode\"}",
+    "09:34:40   tool submit: accepted",
+    "09:34:59 repo map [jedi]: 0 symbols, 0 defs, 0 refs",
+    "09:34:59 precedents: [(3345, 18.992), (3348, 17.649), (3370, 17.63), (3348, 16.536)]",
+    "09:35:12 intent: fix_bug \u2014 When navigation starts and `leave(insert, maybe=True)` is ignored because a prompt is active, also invalidate `_prev_mode` so that dismissing the prompt does not restore the stale insert mode; leave same-page prompt dismissal unchanged.",
+    "09:35:17   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 280, \"end_line\": 340}",
+    "09:35:17   tool search_code: {\"pattern\": \"on_cur_load_started\"}",
+    "09:35:19   tool read_file: {\"path\": \"qutebrowser/mainwindow/tabbedbrowser.py\", \"start_line\": 560, \"end_line\": 590}",
+    "09:35:20   tool read_file: {\"path\": \"qutebrowser/keyinput/modeman.py\", \"start_line\": 240, \"end_line\": 265}",
+    "09:35:42   tool submit: accepted",
+    "09:36:03 repo map [jedi]: 6 symbols, 3 defs, 12 refs",
+    "09:36:03 precedents: [(3478, 25.32), (3348, 24.241), (3525, 23.612), (3525, 22.286)]",
+    "09:36:19 intent: fix_bug \u2014 Fix the race condition where the `on_mode_left` slot fires synchronously during the `modes_to_leave` loop in `on_current_changed`, causing it to overwrite the destination tab's saved `input_mode` with `normal` before the `restore` branch reads it; also check the same sequence for hint mode.",
+    "09:36:31   tool read_file: {\"path\": \"qutebrowser/mainwindow/tabbedbrowser.py\", \"start_line\": 640, \"end_line\": 710}",
+    "09:36:51   tool submit: accepted",
+    "09:37:05 repo map [jedi]: 4 symbols, 2 defs, 11 refs",
+    "09:37:05 precedents: [(3478, 27.1), (3478, 26.052), (3525, 24.842), (3525, 24.842)]",
+    "09:37:28 intent: fix_bug \u2014 In `on_mode_left`, accept the destination mode from the `left` signal and skip resetting `tab.data.input_mode` to `KeyMode.normal` when that destination mode is `prompt` or `yesno`, while keeping the reset for actual exits from input mode.",
+    "09:37:34   tool read_file: {\"path\": \"qutebrowser/mainwindow/tabbedbrowser.py\", \"start_line\": 640, \"end_line\": 665}",
+    "09:37:34   tool search_code: {\"pattern\": \"left\\\\s*=\\\\s*pyqtSignal\"}",
+    "09:37:36   tool search_code: {\"pattern\": \"on_mode_left\"}",
+    "09:37:42   tool read_file: {\"path\": \"qutebrowser/mainwindow/statusbar/bar.py\", \"start_line\": 350, \"end_line\": 360}",
+    "09:37:58   tool submit: accepted"
+  ]
+}
