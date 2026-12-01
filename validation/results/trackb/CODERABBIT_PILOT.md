@@ -77,5 +77,7 @@ This is the first reported CodeRabbit number for c-CRAB, the gap `NEXT_STEPS.md`
   validated), published stock 6/22 (6/15). The pilot's 6 vs 5 did not repeat in the full run (5/14 vs 5/14 on
   sample10), so there is no crfix edge on Claude Code reviews either.
 - Claude Code wrote 70 comments on these 11 cases (63 on sample10 plus 7 on python-telegram-bot-3514); CodeRabbit wrote 28.
-- The per-case `result.json` files (`claude-sonnet-4-6-claude-code-coderabbit/`, `~/ccrab-work/stock_cr/`) are
-  not in the repository yet.
+- Recomputed from the per-case files now in the repository (`claude-sonnet-4-6-claude-code-coderabbit/`,
+  `stock-coderabbit/`, raw reviews in `stock-coderabbit/reviews/`): crfix 2/22 (2/15 validated), stock 2/22
+  (2/15 validated), passes on python-telegram-bot-3514 and scikit-learn-9802 for both; 28 findings, crfix
+  accepted 26; sympy-18605 and ansible-51415 reviews end with "No findings".
