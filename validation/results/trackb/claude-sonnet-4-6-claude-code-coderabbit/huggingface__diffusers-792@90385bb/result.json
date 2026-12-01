@@ -1,0 +1,198 @@
+{
+  "instance_id": "huggingface__diffusers-792@90385bb",
+  "model": "claude-sonnet-4-6",
+  "mode": "crfix",
+  "num_findings": 2,
+  "num_tests": 2,
+  "reviews": "coderabbit",
+  "published_baseline": {
+    "model": "claude-sonnet-4-6",
+    "num_tests": 2,
+    "num_tests_passed": 0,
+    "test_pass_rate": 0.0
+  },
+  "config": {
+    "max_fix_turns": 12,
+    "max_fix_input_tokens": 300000,
+    "use_repo_map": true,
+    "use_pr_context": true,
+    "history_prs": 30,
+    "history_threads": 85
+  },
+  "findings": [
+    {
+      "finding_index": 0,
+      "file": "src/diffusers/models/resnet.py",
+      "line": 45,
+      "type": "minor: Performance & Scalability",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "introduces:torch.__version__",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff does exactly what was requested: it introduces a module-level `_IS_TORCH_2_1_OR_HIGHER` flag derived from `torch.__version__`, then gates both the `hidden_states.to(torch.float32)` cast and the `hidden_states.to(dtype)` cast-back on `not _IS_TORCH_2_1_OR_HIGHER`. On PyTorch >= 2.1.0 the BF16 tensor flows through `F.interpolate` natively, eliminating the transient float32 allocation. On older versions the original cast-and-cast-back path is preserved for compatibility. The fix targets precisely the two explicit_targets (`hidden_states.to(torch.float32)` and `hidden_states.to(dtype)`) and introduces `torch.__version__` as required. No out-of-scope files are touched, the interpolation mode is unchanged, and no broader refactoring was done."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Replace the unconditional float32 cast around F.interpolate with a version-gated path that lets BF16 tensors pass through natively on PyTorch >= 2.1.0, keeping the float32 cast only for older PyTorch versions that lack native BF16 nearest-neighbor upsampling support.",
+        "explicit_targets": [
+          "hidden_states.to(torch.float32)",
+          "hidden_states.to(dtype)",
+          "F.interpolate"
+        ],
+        "must_introduce": [
+          "torch.__version__"
+        ],
+        "must_remove": [],
+        "reported_symptom": "The unconditional float32 cast before interpolation allocates an extra ~1.25 GiB transient tensor (vs ~640 MiB in BF16 for a [4, 320, 256, 256] 2x input), which can cause out-of-memory failures on memory-limited GPUs.",
+        "out_of_scope": [
+          "Changing the BF16 cast logic in pipeline_stable_diffusion.py or safety_checker.py",
+          "Removing the float32 cast entirely without a version check",
+          "Adding a minimum PyTorch version requirement to setup.py or pyproject.toml",
+          "Changing the interpolation mode from 'nearest' to something else",
+          "Refactoring the broader forward() method"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/diffusers/models/resnet.py\n+++ b/src/diffusers/models/resnet.py\n@@ -3,6 +3,10 @@\n import torch\n import torch.nn as nn\n import torch.nn.functional as F\n+\n+# BFloat16 nearest-neighbor upsampling on CUDA is natively supported since PyTorch 2.1.0.\n+# For older versions we must cast to float32 before F.interpolate and cast back afterward.\n+_IS_TORCH_2_1_OR_HIGHER = tuple(int(x) for x in torch.__version__.split(\"+\")[0].split(\".\")[:2]) >= (2, 1)\n \n \n class Upsample2D(nn.Module):\n@@ -40,9 +44,11 @@\n         if self.use_conv_transpose:\n             return self.conv(hidden_states)\n \n-        # Cast to float32 to as 'upsample_nearest2d_out_frame' op does not support bfloat16\n+        # Cast to float32 on PyTorch < 2.1.0 where 'upsample_nearest2d_out_frame' does\n+        # not support bfloat16 natively. On PyTorch >= 2.1.0 BF16 is dispatched natively,\n+        # avoiding the extra ~1.25 GiB transient float32 tensor for large activations.\n         dtype = hidden_states.dtype\n-        if dtype == torch.bfloat16:\n+        if dtype == torch.bfloat16 and not _IS_TORCH_2_1_OR_HIGHER:\n             hidden_states = hidden_states.to(torch.float32)\n \n         # if `output_size` is passed we force the interpolation output\n@@ -53,7 +59,7 @@\n             hidden_states = F.interpolate(hidden_states, size=output_size, mode=\"nearest\")\n \n         # If the input is bfloat16, we cast back to bfloat16\n-        if dtype == torch.bfloat16:\n+        if dtype == torch.bfloat16 and not _IS_TORCH_2_1_OR_HIGHER:\n             hidden_states = hidden_states.to(dtype)\n \n         # TODO(Suraj, Patrick) - clean up after weight dicts are correctly renamed\n",
+      "written": [
+        "src/diffusers/models/resnet.py"
+      ],
+      "tokens": {
+        "input_tokens": 9724,
+        "output_tokens": 1075,
+        "cache_creation_input_tokens": 7837,
+        "cache_read_input_tokens": 18357
+      },
+      "seconds": 76.4
+    },
+    {
+      "finding_index": 1,
+      "file": "src/diffusers/pipelines/stable_diffusion/safety_checker.py",
+      "line": 39,
+      "type": "minor: Functional Correctness",
+      "accepted": true,
+      "no_change": false,
+      "attempts": 1,
+      "checks": [
+        {
+          "name": "edits_apply",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "addresses_commented_code",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "not_just_a_limit_bump",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "verdict": {
+        "addresses_request": true,
+        "fixes_root_cause": true,
+        "scope_ok": true,
+        "reasoning": "The diff correctly implements what was requested: when `image_embeds` is BF16, it casts `image_embeds` to float32 *before* calling `cosine_distance`, and uses `.to(dtype=image_embeds.dtype)` to bring `special_care_embeds` and `concept_embeds` to the same (now float32) dtype. This means both `nn.functional.normalize` and `torch.mm` inside `cosine_distance` receive float32 inputs and run at full precision \u2014 which is the root cause the reviewer identified. The post-hoc `.float()` cast on the output is removed, since it is no longer needed (the output is already float32) and was only masking the symptom. The numpy conversion is simplified to a single code path since the dtype issue is resolved upstream. No unrelated changes are introduced."
+      },
+      "intent": {
+        "requested_action": "fix_bug",
+        "directive": "Cast both embedding inputs (image_embeds and the stored embeds) to float32 before calling cosine_distance when image_embeds is BF16, so the normalization and matrix multiplication run at float32 precision instead of BF16.",
+        "explicit_targets": [
+          "cosine_distance",
+          "image_embeds",
+          "special_care_embeds",
+          "concept_embeds"
+        ],
+        "must_introduce": [],
+        "must_remove": [],
+        "reported_symptom": "When image_embeds is BF16, cosine_distance runs normalization and matrix multiplication at BF16 precision; the post-hoc cast to float32 cannot restore lost precision, so a score near a concept threshold can land on the wrong side, changing the NSFW decision.",
+        "out_of_scope": [
+          "Moving the float32 cast to after cosine_distance (the current approach in the diff)",
+          "Changing the numpy conversion logic",
+          "Casting clip_input or pooled_output",
+          "Changing behavior for non-BF16 dtypes like float16"
+        ],
+        "is_ambiguous": false,
+        "clarifying_question": null
+      },
+      "diff": "--- a/src/diffusers/pipelines/stable_diffusion/safety_checker.py\n+++ b/src/diffusers/pipelines/stable_diffusion/safety_checker.py\n@@ -36,16 +36,19 @@\n         pooled_output = self.vision_model(clip_input)[1]  # pooled_output\n         image_embeds = self.visual_projection(pooled_output)\n \n-        special_cos_dist = cosine_distance(image_embeds, self.special_care_embeds).cpu()\n-        cos_dist = cosine_distance(image_embeds, self.concept_embeds).cpu()\n+        # Upcast to float32 before computing cosine distances so that normalization\n+        # and matrix multiplication run at full precision, not BF16.  A BF16 score\n+        # that sits near a concept threshold can otherwise land on the wrong side,\n+        # changing the NSFW decision.  float32 is also required by numpy.\n+        if image_embeds.dtype == torch.bfloat16:\n+            image_embeds = image_embeds.float()\n \n-        # cast to float32 to as numpy does not support bfloat16\n-        if image_embeds.dtype == torch.bfloat16:\n-            special_cos_dist = special_cos_dist.float().numpy()\n-            cos_dist = cos_dist.float().numpy()\n-        else:\n-            special_cos_dist = special_cos_dist.numpy()\n-            cos_dist = cos_dist.numpy()\n+        special_cos_dist = cosine_distance(\n+            image_embeds, self.special_care_embeds.to(dtype=image_embeds.dtype)\n+        ).cpu().numpy()\n+        cos_dist = cosine_distance(\n+            image_embeds, self.concept_embeds.to(dtype=image_embeds.dtype)\n+        ).cpu().numpy()\n \n         result = []\n         batch_size = image_embeds.shape[0]\n",
+      "written": [
+        "src/diffusers/pipelines/stable_diffusion/safety_checker.py"
+      ],
+      "tokens": {
+        "input_tokens": 9228,
+        "output_tokens": 1174,
+        "cache_creation_input_tokens": 8077,
+        "cache_read_input_tokens": 10131
+      },
+      "seconds": 125.2
+    }
+  ],
+  "usage": {
+    "input_tokens": 18952,
+    "output_tokens": 2249,
+    "cache_creation_input_tokens": 15914,
+    "cache_read_input_tokens": 28488
+  },
+  "diff": "diff --git a/src/diffusers/models/resnet.py b/src/diffusers/models/resnet.py\nindex 5b1f88e54..c37e09a79 100644\n--- a/src/diffusers/models/resnet.py\n+++ b/src/diffusers/models/resnet.py\n@@ -4,6 +4,10 @@ import torch\n import torch.nn as nn\n import torch.nn.functional as F\n \n+# BFloat16 nearest-neighbor upsampling on CUDA is natively supported since PyTorch 2.1.0.\n+# For older versions we must cast to float32 before F.interpolate and cast back afterward.\n+_IS_TORCH_2_1_OR_HIGHER = tuple(int(x) for x in torch.__version__.split(\"+\")[0].split(\".\")[:2]) >= (2, 1)\n+\n \n class Upsample2D(nn.Module):\n     \"\"\"\n@@ -40,9 +44,11 @@ class Upsample2D(nn.Module):\n         if self.use_conv_transpose:\n             return self.conv(hidden_states)\n \n-        # Cast to float32 to as 'upsample_nearest2d_out_frame' op does not support bfloat16\n+        # Cast to float32 on PyTorch < 2.1.0 where 'upsample_nearest2d_out_frame' does\n+        # not support bfloat16 natively. On PyTorch >= 2.1.0 BF16 is dispatched natively,\n+        # avoiding the extra ~1.25 GiB transient float32 tensor for large activations.\n         dtype = hidden_states.dtype\n-        if dtype == torch.bfloat16:\n+        if dtype == torch.bfloat16 and not _IS_TORCH_2_1_OR_HIGHER:\n             hidden_states = hidden_states.to(torch.float32)\n \n         # if `output_size` is passed we force the interpolation output\n@@ -53,7 +59,7 @@ class Upsample2D(nn.Module):\n             hidden_states = F.interpolate(hidden_states, size=output_size, mode=\"nearest\")\n \n         # If the input is bfloat16, we cast back to bfloat16\n-        if dtype == torch.bfloat16:\n+        if dtype == torch.bfloat16 and not _IS_TORCH_2_1_OR_HIGHER:\n             hidden_states = hidden_states.to(dtype)\n \n         # TODO(Suraj, Patrick) - clean up after weight dicts are correctly renamed\ndiff --git a/src/diffusers/pipelines/stable_diffusion/safety_checker.py b/src/diffusers/pipelines/stable_diffusion/safety_checker.py\nindex 68e4fef6b..4f8b7fd87 100644\n--- a/src/diffusers/pipelines/stable_diffusion/safety_checker.py\n+++ b/src/diffusers/pipelines/stable_diffusion/safety_checker.py\n@@ -36,16 +36,19 @@ class StableDiffusionSafetyChecker(PreTrainedModel):\n         pooled_output = self.vision_model(clip_input)[1]  # pooled_output\n         image_embeds = self.visual_projection(pooled_output)\n \n-        special_cos_dist = cosine_distance(image_embeds, self.special_care_embeds).cpu()\n-        cos_dist = cosine_distance(image_embeds, self.concept_embeds).cpu()\n-\n-        # cast to float32 to as numpy does not support bfloat16\n+        # Upcast to float32 before computing cosine distances so that normalization\n+        # and matrix multiplication run at full precision, not BF16.  A BF16 score\n+        # that sits near a concept threshold can otherwise land on the wrong side,\n+        # changing the NSFW decision.  float32 is also required by numpy.\n         if image_embeds.dtype == torch.bfloat16:\n-            special_cos_dist = special_cos_dist.float().numpy()\n-            cos_dist = cos_dist.float().numpy()\n-        else:\n-            special_cos_dist = special_cos_dist.numpy()\n-            cos_dist = cos_dist.numpy()\n+            image_embeds = image_embeds.float()\n+\n+        special_cos_dist = cosine_distance(\n+            image_embeds, self.special_care_embeds.to(dtype=image_embeds.dtype)\n+        ).cpu().numpy()\n+        cos_dist = cosine_distance(\n+            image_embeds, self.concept_embeds.to(dtype=image_embeds.dtype)\n+        ).cpu().numpy()\n \n         result = []\n         batch_size = image_embeds.shape[0]\n",
+  "test_results": [
+    {
+      "comment_index": 0,
+      "test_passed": false,
+      "test_output": "________\ntest_review_comment_0.py:13: in test_safety_checker_always_casts_to_float32_before_numpy\n    assert (\nE   AssertionError: Expected safety_checker forward() to always cast to float32 before numpy() via '.cpu().float().numpy()'\nE   assert '.cpu().float().numpy()' in 'import numpy as np\\nimport torch\\nimport torch.nn as nn\\n\\nfrom transformers import CLIPConfig, CLIPVisionModel, PreTrainedModel\\n\\nfrom ...utils import logging\\n\\n\\nlogger = logging.get_logger(__name__)\\n\\n\\ndef cosine_distance(image_embeds, text_embeds):\\n    normalized_image_embeds = nn.functional.normalize(image_embeds)\\n    normalized_text_embeds = nn.functional.normalize(text_embeds)\\n    return torch.mm(normalized_image_embeds, normalized_text_embeds.t())\\n\\n\\nclass StableDiffusionSafetyChecker(PreTrainedModel):\\n    config_class = CLIPConfig\\n\\n    def __init__(self, config: CLIPConfig):\\n        super().__init__(config)\\n\\n        self.vision_model = CLIPVisionModel(config.vision_config)\\n        self.visual_projection = nn.Linear(config.vision_config.hidden_size, config.projection_dim, bias=False)\\n\\n        self.concept_embeds = nn.Parameter(torch.ones(17, config.projection_dim), requires_grad=False)\\n        self.special_care_embeds = nn.Parameter(torch.ones(3, config.projection_dim), requires_grad=False)\\n\\n        self.register_buffer(\"concept_embeds_weights\", torch.ones(17))\\n        self.register_buffer(\"special_care_embeds_weights\", torch.ones(3))\\n\\n    @torch....nput: torch.FloatTensor, images: torch.FloatTensor):\\n        pooled_output = self.vision_model(clip_input)[1]  # pooled_output\\n        image_embeds = self.visual_projection(pooled_output)\\n\\n        special_cos_dist = cosine_distance(image_embeds, self.special_care_embeds)\\n        cos_dist = cosine_distance(image_embeds, self.concept_embeds)\\n\\n        # increase this value to create a stronger `nsfw` filter\\n        # at the cost of increasing the possibility of filtering benign images\\n        adjustment = 0.0\\n\\n        special_scores = special_cos_dist - self.special_care_embeds_weights + adjustment\\n        # special_scores = special_scores.round(decimals=3)\\n        special_care = torch.any(special_scores > 0, dim=1)\\n        special_adjustment = special_care * 0.01\\n        special_adjustment = special_adjustment.unsqueeze(1).expand(-1, cos_dist.shape[1])\\n\\n        concept_scores = (cos_dist - self.concept_embeds_weights) + special_adjustment\\n        # concept_scores = concept_scores.round(decimals=3)\\n        has_nsfw_concepts = torch.any(concept_scores > 0, dim=1)\\n\\n        images[has_nsfw_concepts] = 0.0  # black image\\n\\n        return images, has_nsfw_concepts\\n'\n=========================== short test summary info ============================\nFAILED ../dev::test_safety_checker_always_casts_to_float32_before_numpy - Ass...\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.03s ===============================\n\n",
+      "validated": true
+    },
+    {
+      "comment_index": 1,
+      "test_passed": false,
+      "test_output": "ranching.\nE   assert None\nE    +  where None = <function search at 0x7ffffee30160>('image\\\\s*=\\\\s*image\\\\.cpu\\\\(\\\\)\\\\.permute\\\\(\\\\s*0\\\\s*,\\\\s*2\\\\s*,\\\\s*3\\\\s*,\\\\s*1\\\\s*\\\\)\\\\.float\\\\(\\\\)\\\\.numpy\\\\(\\\\)', 'import inspect\\nfrom typing import Callable, List, Optional, Union\\n\\nimport torch\\n\\nfrom transformers import CLIPFeatureExtractor, CLIPTextModel, CLIPTokenizer\\n\\nfrom ...configuration_utils import FrozenDict\\nfrom ...models import AutoencoderKL, UNet2DConditionModel\\nfrom ...pipeline_utils import DiffusionPipeline\\nfrom ...schedulers import DDIMScheduler, LMSDiscreteScheduler, PNDMScheduler\\nfrom ...utils import deprecate, logging\\nfrom . import StableDiffusionPipelineOutput\\nfrom .safety_checker import StableDiffusionSafetyChecker\\n\\n\\nlogger = logging.get_logger(__name__)  # pylint: disable=invalid-name\\n\\n\\nclass StableDiffusionPipeline(DiffusionPipeline):\\n    r\"\"\"\\n    Pipeline for text-to-image generation using Stable Diffusion.\\n\\n    This model inherits from [`DiffusionPipeline`]. Check the superclass documentation for the generic methods the\\n    library implements for all the pipelines (such as downloading or saving, running on a particular device, etc.)\\n\\n    Args:\\n        vae ([`AutoencoderKL`]):\\n            Variational Auto-Encoder (VAE) Model to encode and decode images to and from latent representations.\\n        text_encoder ([`CLIPTextModel`]):\\n          ...      latents = self.scheduler.step(noise_pred, t, latents, **extra_step_kwargs).prev_sample\\n\\n            # call the callback, if provided\\n            if callback is not None and i % callback_steps == 0:\\n                callback(i, t, latents)\\n\\n        latents = 1 / 0.18215 * latents\\n        image = self.vae.decode(latents).sample\\n\\n        image = (image / 2 + 0.5).clamp(0, 1)\\n        image = image.cpu().permute(0, 2, 3, 1)\\n\\n        # cast to float32 to as numpy doesn\\'t support bfloat16\\n        if image.dtype == torch.bfloat16:\\n            image = image.to(torch.float32).numpy()\\n        else:\\n            image = image.numpy()\\n\\n        safety_checker_input = self.feature_extractor(self.numpy_to_pil(image), return_tensors=\"pt\").to(self.device)\\n        image, has_nsfw_concept = self.safety_checker(\\n            images=image, clip_input=safety_checker_input.pixel_values.to(text_embeddings.dtype)\\n        )\\n\\n        if output_type == \"pil\":\\n            image = self.numpy_to_pil(image)\\n\\n        if not return_dict:\\n            return (image, has_nsfw_concept)\\n\\n        return StableDiffusionPipelineOutput(images=image, nsfw_content_detected=has_nsfw_concept)\\n')\nE    +    where <function search at 0x7ffffee30160> = re.search\n=========================== short test summary info ============================\nFAILED ../dev::test_stable_diffusion_pipeline_always_casts_image_to_float32_before_numpy\n!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!\n============================== 1 failed in 0.02s ===============================\n\n",
+      "validated": false
+    }
+  ],
+  "num_validated_tests": 1,
+  "num_validated_tests_passed": 0,
+  "num_tests_passed": 0,
+  "test_pass_rate": 0.0,
+  "seconds": 378.5,
+  "log": [
+    "09:53:55 repo map [jedi]: 3 symbols, 1 defs, 0 refs",
+    "09:53:55 precedents: [(677, 63.039), (677, 62.641), (749, 25.354), (764, 19.855)]",
+    "09:54:06 intent: fix_bug \u2014 Replace the unconditional float32 cast around F.interpolate with a version-gated path that lets BF16 tensors pass through natively on PyTorch >= 2.1.0, keeping the float32 cast only for older PyTorch versions that lack native BF16 nearest-neighbor upsampling support.",
+    "09:54:11   tool read_file: {\"path\": \"src/diffusers/models/resnet.py\", \"start_line\": 37, \"end_line\": 70}",
+    "09:54:15   tool read_file: {\"path\": \"src/diffusers/models/resnet.py\", \"start_line\": 1, \"end_line\": 20}",
+    "09:54:44   tool submit: accepted",
+    "09:55:59 repo map [jedi]: 6 symbols, 4 defs, 12 refs",
+    "09:55:59 precedents: [(748, 21.075), (764, 20.133), (744, 19.17), (659, 18.828)]",
+    "09:56:08 intent: fix_bug \u2014 Cast both embedding inputs (image_embeds and the stored embeds) to float32 before calling cosine_distance when image_embeds is BF16, so the normalization and matrix multiplication run at float32 precision instead of BF16.",
+    "09:56:11   tool read_file: {\"path\": \"src/diffusers/pipelines/stable_diffusion/safety_checker.py\", \"start_line\": 1, \"end_line\": 60}",
+    "09:56:47   tool submit: accepted"
+  ]
+}
