@@ -112,6 +112,48 @@ def human_findings(rec: dict) -> list[dict]:
     return out
 
 
+_ANSI = re.compile(r"\x1b\]8;;[^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def parse_coderabbit_plain(raw: str) -> list[dict]:
+    """Findings from `coderabbit review --plain` as printed by CLI 0.9.x.
+
+    Each finding is a block between rule lines: `severity [Category]`, then `-> file:line` (a terminal
+    hyperlink), then the text. c-CRAB's parser expects an older `File:/Line:` layout and finds nothing here."""
+    out = []
+    for block in re.split(r"(?m)^\s*─{10,}\s*$", _ANSI.sub("", raw)):
+        m = re.match(r"\s*(\w+) \[([^\]\n]+)\]\s*\n\s*→ (\S+?)(?::(\d+))?(?:-\d+)?\s*\n(.*)", block, re.S)
+        if not m:
+            continue
+        body = "\n".join(l.strip() for l in m.group(5).strip().split("\n"))
+        out.append({"file": m.group(3), "line": int(m.group(4)) if m.group(4) else None,
+                    "type": f"{m.group(1)}: {m.group(2)}", "comment": re.sub(r"\n{3,}", "\n\n", body),
+                    "proposed_fix": None})
+    return out
+
+
+def coderabbit_findings(path: Path) -> list[dict]:
+    """CodeRabbit's findings for one instance, in the shape of Claude Code's.
+
+    `path` is `<dir>/<instance>/result.json` as written by c-CRAB's `run_batch_baselines.py --tools coderabbit`.
+    The raw `coderabbit.txt` next to it is parsed first (c-CRAB's own parse finds nothing with CLI 0.9.x);
+    its stored findings are the fallback. A proposed fix is appended to the description, as a suggestion in
+    a human comment would be."""
+    raw = path.with_name("coderabbit.txt")
+    found = parse_coderabbit_plain(raw.read_text()) if raw.exists() else []
+    if not found:
+        found = ((json.loads(path.read_text()).get("tools") or {}).get("coderabbit") or {}).get("findings") or []
+    out = []
+    for f in found:
+        text = (f.get("comment") or "").strip()
+        if f.get("proposed_fix"):
+            text += "\n\nCodeRabbit's proposed fix:\n" + f["proposed_fix"].strip()
+        if f.get("file") and text:
+            out.append({"file": f["file"], "line": f.get("line"), "type": f.get("type") or "coderabbit",
+                        "description": text})
+    return out
+
+
 def validated_indices(tests_path: Path, rec: dict) -> set[int]:
     """Indices of the tests whose comment survived c-CRAB's validation stage (the paper's 234 tests).
 
@@ -335,6 +377,12 @@ def run_instance(iid: str, src: dict, args, budget: Budget) -> dict:
     tests = stage3_tests(src["tests"])
     if args.reviews == "human":
         findings = human_findings(rec)
+    elif args.reviews == "coderabbit":
+        cr = args.coderabbit_dir / iid.replace("/", "__") / "result.json"
+        if not cr.exists():
+            print(f"[trackb] {iid}: no CodeRabbit review at {cr}", file=sys.stderr)
+            return {}
+        findings = coderabbit_findings(cr)
     else:
         findings = json.loads(src["review"].read_text())["tools"]["claude-code"].get("findings", [])
     published = json.loads(src["published"].read_text()) if src["published"].exists() else {}
@@ -451,6 +499,8 @@ def run_dir(args) -> Path:
         return OUT / (f"gold-{args.tag}" if args.tag else "gold")
     # Subscription runs get their own folder: their prompts differ slightly (tool-name note) from API runs.
     name = args.model if args.backend == "api" else f"{args.model}-claude-code"
+    if args.reviews == "coderabbit":  # a different review source is a different grid cell; never mix folders
+        name += "-coderabbit"
     return OUT / (f"{name}-{args.tag}" if args.tag else name)
 
 
@@ -481,9 +531,14 @@ def main() -> None:
     ap.add_argument("--history-prs", type=int, default=30,
                     help="review history from this many earlier merged PRs (needs GITHUB_TOKEN); 0 turns it off")
     ap.add_argument("--tag", default="", help="suffix for the results folder, e.g. v2 -> claude-sonnet-4-6-v2")
-    ap.add_argument("--reviews", choices=["claude-code", "human"], default="claude-code",
-                    help="review comments to resolve: Claude Code's published reviews, or the original human ones")
+    ap.add_argument("--reviews", choices=["claude-code", "human", "coderabbit"], default="claude-code",
+                    help="review comments to resolve: Claude Code's published reviews, the original human ones, "
+                         "or CodeRabbit's (needs --coderabbit-dir)")
+    ap.add_argument("--coderabbit-dir", type=Path,
+                    help="output dir of run_batch_baselines.py --tools coderabbit (<dir>/<instance>/result.json)")
     args = ap.parse_args()
+    if args.reviews == "coderabbit" and not args.coderabbit_dir:
+        ap.error("--reviews coderabbit needs --coderabbit-dir")
     recs = load(args.data, args.stage4)
     ids = sorted(recs) if args.instances == ["all"] else args.instances
     spent = 0.0 if args.replay_baseline else spent_so_far(args)
